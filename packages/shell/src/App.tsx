@@ -41,6 +41,7 @@ class Refused extends Error {
 
 export function App() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [sessionEnded, setSessionEnded] = useState(false);
   /** A viewer asking again, after the share went quiet. */
   const [retries, retry] = useReducer((count: number) => count + 1, 0);
   /**
@@ -51,6 +52,7 @@ export function App() {
   const misses = useRef(0);
 
   useEffect(() => {
+    if (sessionEnded) return;
     let cancelled = false;
 
     const read = (signal: AbortSignal) =>
@@ -120,7 +122,11 @@ export function App() {
       cancelled = true;
       stop();
     };
-  }, [retries]);
+  }, [retries, sessionEnded]);
+
+  if (sessionEnded) {
+    return <Notice title="Session ended">Run Leglas again to reopen your directions.</Notice>;
+  }
 
   if (load.status === "loading") return <Notice title="Starting Leglas…">{null}</Notice>;
 
@@ -173,6 +179,8 @@ export function App() {
 
   return (
     <Shell
+      localDraftTitles={load.config.localDraftTitles}
+      onSessionEnded={() => setSessionEnded(true)}
       previews={load.config.previews}
       project={load.config.project}
       scanPreviews={load.config.scanPreviews ?? true}

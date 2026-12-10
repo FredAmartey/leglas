@@ -213,6 +213,7 @@ export type ServerOptions = {
    * answer 404; the CLI's service also learns the real port for its restart.
    */
   updates?: UpdateService;
+  session?: { app: "managed" | "external" | "none"; end: () => void };
 };
 
 export type RunningServer = {
@@ -1082,6 +1083,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       : sendJson(res, 409, { ok: false, error: `Nothing to ${action} there right now.` });
   };
 
+  let endingSession = false;
+
   const handleRequest = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1126,6 +1129,68 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
     if (context.remote && path.startsWith(`${LEGLAS_PREFIX}/api/`)) {
       return sendJson(res, 403, { error: "Not available to viewers." });
+    }
+
+    if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "GET") {
+      const session = options.session;
+
+      if (!isTrustedMutation(req)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: "Open Leglas on this machine to end the session.",
+        });
+      }
+
+      if (session === undefined) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: "End the session from the process that launched Leglas.",
+        });
+      }
+
+      const building =
+        generations
+          ?.snapshot()
+          .some((job) => job.state === "planning" || job.state === "building") ?? false;
+
+      return sendJson(res, 200, {
+        app: session.app,
+        building: building || (runner?.snapshot().running ?? false),
+        sharing: shares?.status() != null,
+      });
+    }
+
+    if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "POST") {
+      const session = options.session;
+
+      if (session === undefined) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: "End the session from the process that launched Leglas.",
+        });
+      }
+
+      if (!hasJsonBody(req)) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: "End the session from the Leglas tools menu.",
+        });
+      }
+
+      if (options.updates?.status().phase.status === "restarting") {
+        return sendJson(res, 409, {
+          ok: false,
+          error: "Leglas is restarting. Try again when it’s ready.",
+        });
+      }
+
+      res.once("finish", () => {
+        if (endingSession) return;
+        endingSession = true;
+        session.end();
+      });
+
+      return sendJson(res, 202, { ok: true });
     }
 
     if (path === `${LEGLAS_PREFIX}/api/generate` && req.method === "GET") {
@@ -1373,6 +1438,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
               devServer: target,
               scanPreviews: config?.scanPreviews ?? true,
               previews: previewsForConfig(boot),
+              localDraftTitles: [],
               errors,
               warnings: configWarnings,
             });
@@ -1401,6 +1467,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             devServer: target,
             scanPreviews: config?.scanPreviews ?? true,
             previews: previewsForConfig([...currentBoot, ...fresh]),
+            localDraftTitles: [...localTitles],
             errors,
             warnings: configWarnings,
           });
@@ -1411,6 +1478,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             devServer: target,
             scanPreviews: config?.scanPreviews ?? true,
             previews: previewsForConfig(boot),
+            localDraftTitles: [],
             errors,
             warnings: configWarnings,
           }),

@@ -18,6 +18,19 @@ corner. Its popover holds the viewport presets and a few preferences,
 such as hiding your framework's dev badge when it covers the part you are
 judging.
 
+## Clearing local directions
+
+Choose **Clear local directions** in Leglas tools to start a fresh review. The
+confirmation counts both visible and removed local directions. The project's
+configured directions and all source files stay in place.
+
+## Ending a session
+
+Open **Leglas tools** and choose **End session**. The confirmation shows if a
+build or share is active and whether Leglas started the preview server.
+Ending a session stops the processes Leglas started. A preview server you
+started separately keeps running. Reopen Leglas to return to the same rail.
+
 ## Comparing
 
 Flipping shows a difference over time. A split shows it at once, which is

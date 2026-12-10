@@ -2,8 +2,10 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { rm } from "node:fs/promises";
 import net from "node:net";
 import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { ownGroup, signalTree } from "../agents/process-tree.js";
 import { isString } from "../json.js";
 
 const run = promisify(execFile);
@@ -12,6 +14,10 @@ export const WORKTREES_DIR = ".leglas/worktrees";
 
 /** How long a checkout gets to install before that is treated as the failure. */
 const INSTALL_TIMEOUT_MS = 300_000;
+
+const APP_STOP_GRACE_MS = 1500;
+
+const APP_STOP_CHECK_MS = 25;
 
 export type RunningWorktree = {
   branch: string;
@@ -177,11 +183,13 @@ export async function startAppProcess(options: {
   label: string;
   readyTimeoutMs?: number;
   onLog?: (line: string) => void;
+  signal?: AbortSignal | undefined;
 }): Promise<RunningApp> {
   const readyTimeoutMs = options.readyTimeoutMs ?? 90_000;
   const log = options.onLog ?? (() => {});
 
   const port = await freePort();
+  options.signal?.throwIfAborted();
   let child: ChildProcess;
 
   try {
@@ -190,7 +198,7 @@ export async function startAppProcess(options: {
       shell: true,
       // Own process group, so stopping kills the shell and everything it
       // spawned instead of orphaning a dev server on the port.
-      detached: true,
+      ...ownGroup(),
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
@@ -206,35 +214,68 @@ export async function startAppProcess(options: {
   child.stdout?.on("data", (chunk: Buffer) => log(chunk.toString().trimEnd()));
   child.stderr?.on("data", (chunk: Buffer) => log(chunk.toString().trimEnd()));
 
-  const stop = async () => {
+  const groupExited = (): boolean => {
+    if (process.platform === "win32" || child.pid === undefined) return exited !== null;
+
     try {
-      if (child.pid !== undefined && exited === null) process.kill(-child.pid, "SIGTERM");
-    } catch {
-      child.kill("SIGTERM");
+      process.kill(-child.pid, 0);
+
+      return false;
+    } catch (error) {
+      return error instanceof Error && "code" in error && error.code === "ESRCH";
     }
   };
 
+  const waitForGroup = async (): Promise<boolean> => {
+    const deadline = Date.now() + APP_STOP_GRACE_MS;
+
+    while (!groupExited()) {
+      if (Date.now() >= deadline) return false;
+      await wait(APP_STOP_CHECK_MS);
+    }
+
+    return true;
+  };
+
+  let stopping: Promise<void> | null = null;
+
+  const stop = (): Promise<void> =>
+    (stopping ??= (async () => {
+      if (groupExited()) return;
+      signalTree(child, "SIGTERM");
+
+      if (await waitForGroup()) return;
+      signalTree(child, "SIGKILL");
+      await waitForGroup();
+    })());
+
   const deadline = Date.now() + readyTimeoutMs;
 
-  while (Date.now() < deadline) {
-    if (exited !== null) {
-      throw new Error(
-        `${options.label} did not start: its dev command exited with code ${exited}.`,
-      );
+  try {
+    while (Date.now() < deadline) {
+      if (exited !== null) {
+        throw new Error(
+          `${options.label} did not start: its dev command exited with code ${exited}.`,
+        );
+      }
+
+      const host = await answeringHost(port);
+      options.signal?.throwIfAborted();
+
+      if (host !== null) {
+        return { port, url: `http://${forUrl(host)}:${port}`, stop };
+      }
+
+      await wait(250, undefined, { signal: options.signal });
     }
 
-    const host = await answeringHost(port);
-
-    if (host !== null) {
-      return { port, url: `http://${forUrl(host)}:${port}`, stop };
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    throw new Error(
+      `${options.label} did not start within ${Math.round(readyTimeoutMs / 1000)}s. ` +
+        `Check that its dev command serves the port it is given.`,
+    );
+  } catch (error) {
+    await stop();
+    options.signal?.throwIfAborted();
+    throw error;
   }
-
-  await stop();
-  throw new Error(
-    `${options.label} did not start within ${Math.round(readyTimeoutMs / 1000)}s. ` +
-      `Check that its dev command serves the port it is given.`,
-  );
 }

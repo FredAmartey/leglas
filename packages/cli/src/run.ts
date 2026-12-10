@@ -67,6 +67,8 @@ export type RunDeps = {
   log(line: string): void;
   /** The CLI supplies updates; programmatic hosts can omit them. */
   updates?: UpdateService;
+  endSession?: () => void;
+  startupSignal?: AbortSignal;
 };
 
 /** Automated runs and an explicit opt-out should never ask npm at startup. */
@@ -151,10 +153,12 @@ export async function runWithServices(
         cwd: options.cwd,
         devCommand: merged.devCommand,
         label: "your app",
+        signal: deps.startupSignal,
       });
       devServer = app.url;
       merged.devServer = app.url;
     } catch (error) {
+      deps.startupSignal?.throwIfAborted();
       previewErrors.push(error instanceof Error ? error.message : String(error));
     }
   }
@@ -220,6 +224,14 @@ export async function runWithServices(
   };
 
   if (deps.updates !== undefined) serverOptions.updates = deps.updates;
+
+  if (deps.endSession !== undefined) {
+    const usesApp = needsApp || (loaded.path === null && local.previews.length === 0);
+    serverOptions.session = {
+      app: app !== null ? "managed" : usesApp ? "external" : "none",
+      end: deps.endSession,
+    };
+  }
 
   if (options.port !== undefined) serverOptions.port = options.port;
   const serverPromise = (services.startServer ?? startServer)(serverOptions);
@@ -317,8 +329,7 @@ export async function runWithServices(
       if (updateTimer !== null) clearInterval(updateTimer);
       // The server owns branch worktrees; the CLI owns the app it may have
       // started.
-      await app?.stop().catch(() => {});
-      await server.close();
+      await Promise.all([app?.stop().catch(() => {}), server.close()]);
     },
   };
 }

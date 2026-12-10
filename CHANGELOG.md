@@ -10,6 +10,17 @@ Each entry ends with which of the three it reaches.
 
 ## Unreleased
 
+### Added
+
+- **Clear local directions from the tools menu.** The confirmation counts
+  the local drafts it will clear from the rail. Your project's configured
+  directions and source files stay in place. (`leglas`)
+
+- **End a Leglas session from the browser.** Open Leglas tools, then choose
+  End session. The confirmation tells you if work or sharing will stop.
+  A preview server you started separately keeps running.
+  (`leglas`)
+
 ### Changed
 
 - **Directions Leglas builds use your images and type instead of drawn

@@ -2179,7 +2179,7 @@ describe("startServer", () => {
     expect(stops).toBe(1);
   });
 
-  test("a url preview registered after boot joins the config live", async () => {
+  test("a late file draft can be cleared before it can be shown on the rail", async () => {
     // An agent runs `leglas add` with the interface open; the rail polls this,
     // so the direction appears without a restart.
     const cwd = mkdtempSync(join(tmpdir(), "leglas-live-"));
@@ -2208,9 +2208,23 @@ describe("startServer", () => {
 
     const after: {
       previews: { title: string; local?: boolean }[];
+      localDraftTitles: string[];
     } = await readJson(await fetch(`${server.url}/leglas/api/config`));
 
     expect(after.previews.map((preview) => preview.title)).toEqual(["Current", "Aurora"]);
+    expect(after.localDraftTitles).toEqual(["Aurora", "Paper"]);
+
+    const cleared = await fetch(`${server.url}/leglas/api/previews/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ titles: after.localDraftTitles }),
+    });
+
+    expect(await cleared.json()).toEqual({ ok: true, deleted: 2 });
+    expect(await (await fetch(`${server.url}/leglas/api/config`)).json()).toMatchObject({
+      previews: [{ title: "Current" }],
+      localDraftTitles: [],
+    });
   });
 
   test("keeps booted local previews in config when the local registry cannot be read", async () => {
@@ -3457,6 +3471,7 @@ describe("a body that is not an object", () => {
     "/api/references": "takes raw image bytes",
     "/api/agents/warm": "takes nothing at all",
     "/api/share/stop": "takes nothing at all",
+    "/api/session": "takes nothing at all",
     "/api/update/check": "takes nothing at all",
     "/api/update/install": "takes nothing at all",
   };

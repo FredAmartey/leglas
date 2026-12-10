@@ -43,12 +43,6 @@ export async function startViewer(
     },
   });
 
-  const result = await (deps.run ?? run)(options, {
-    open: deps.open,
-    log: (line) => process.stdout.write(`${line}\n`),
-    updates,
-  });
-
   const { handOff, handedOff } = createHandoff();
 
   const handoff = deps.handoff ?? {
@@ -57,11 +51,34 @@ export async function startViewer(
     target: process,
   };
 
-  updates.onRestart((command) => handOff(command, result.stop, handoff));
+  const startup = new AbortController();
 
-  (deps.installShutdown ?? installShutdown)(async () => {
+  const boot = async () => {
+    try {
+      return await (deps.run ?? run)(options, {
+        open: deps.open,
+        log: (line) => process.stdout.write(`${line}\n`),
+        updates,
+        endSession: () => void shutdown(),
+        startupSignal: startup.signal,
+      });
+    } catch (error) {
+      if (startup.signal.aborted && error === startup.signal.reason) return null;
+      throw error;
+    }
+  };
+
+  const result = boot();
+
+  const shutdown = (deps.installShutdown ?? installShutdown)(async () => {
     if (handedOff()) return;
-    await result.stop();
+    startup.abort();
+    const running = await result;
+    await running?.stop();
     handoff.exit(0);
   }, handoff.target);
+
+  const running = await result;
+
+  if (running !== null) updates.onRestart((command) => handOff(command, running.stop, handoff));
 }

@@ -4,17 +4,18 @@ import { P, PIcon, ROW_BUTTON, Switch, Tip } from "../ui/kit.js";
 import { TOAST_TTL, type Toast } from "../ui/toasts.js";
 
 /**
- * What the floating widget opens: typeface, viewport, overlays, a new tab and
- * the keyboard list. Preferences, not actions on the work, which is why the
- * composer isn't here.
+ * The floating widget holds preview preferences, shortcuts and session controls.
  */
 export function ToolsPopover({
   applyOverlayPref,
+  canClearLocal,
   copied,
   fontKey,
   href,
   notify,
+  onClearLocal,
   onCopyReference,
+  onEndSession,
   onShortcuts,
   open,
   parked,
@@ -27,6 +28,7 @@ export function ToolsPopover({
 }: {
   /** Hide or show a framework's dev overlay inside one open preview. */
   applyOverlayPref: (frame: HTMLIFrameElement, hide: boolean) => void;
+  canClearLocal: boolean;
   /** The active direction's reference was just copied. */
   copied: boolean;
   /** The key of the typeface in use. */
@@ -34,7 +36,9 @@ export function ToolsPopover({
   /** The active direction, for a tab of its own. */
   href: string;
   notify: (toast: Omit<Toast, "id">) => void;
+  onClearLocal: () => void;
   onCopyReference: () => void;
+  onEndSession?: (() => void) | undefined;
   onShortcuts: () => void;
   open: boolean;
   /** The widget is being dragged to a corner, so the panel is out of the layout. */
@@ -228,6 +232,27 @@ export function ToolsPopover({
           ?
         </kbd>
       </button>
+      {onEndSession !== undefined && (
+        <div className="mt-1 border-t border-[#232328] pt-1">
+          <button
+            aria-haspopup="dialog"
+            className="flex w-full rounded-md px-2 py-1.5 text-left text-xs text-red-300 transition-colors enabled:hover:bg-red-500/10 disabled:text-[#84848C]"
+            disabled={!canClearLocal}
+            onClick={onClearLocal}
+            type="button"
+          >
+            Clear local directions
+          </button>
+          <button
+            aria-haspopup="dialog"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-red-300 transition-colors hover:bg-red-500/10"
+            onClick={onEndSession}
+            type="button"
+          >
+            End session
+          </button>
+        </div>
+      )}
     </div>
   );
 }

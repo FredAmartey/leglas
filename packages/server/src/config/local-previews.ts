@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import lockfile from "proper-lockfile";
 
 import { normalizeConfig, type Preview } from "./config.js";
 
@@ -29,6 +30,22 @@ async function writeRegistry(path: string, stored: readonly object[]): Promise<v
     await rm(temporary, { force: true }).catch(() => {});
     throw cause;
   });
+}
+
+async function withRegistryLock<T>(cwd: string, mutate: () => Promise<T>): Promise<T> {
+  const path = join(cwd, LOCAL_PREVIEWS_PATH);
+  await mkdir(dirname(path), { recursive: true });
+
+  const release = await lockfile.lock(path, {
+    realpath: false,
+    retries: { retries: 60, factor: 1, minTimeout: 200, maxTimeout: 200 },
+  });
+
+  try {
+    return await mutate();
+  } finally {
+    await release();
+  }
 }
 
 export type AddInput = {
@@ -111,49 +128,53 @@ export async function addLocalPreview(
   input: AddInput,
   shared: readonly Preview[],
 ): Promise<{ ok: boolean; error?: string }> {
-  const existing = await readLocalPreviews(cwd);
+  return withRegistryLock(cwd, async () => {
+    const existing = await readLocalPreviews(cwd);
 
-  if (existing.errors.length > 0) {
-    return { ok: false, error: existing.errors.join(" ") };
-  }
+    if (existing.errors.length > 0) {
+      return { ok: false, error: existing.errors.join(" ") };
+    }
 
-  const taken = [...shared, ...existing.previews].some((preview) => preview.title === input.title);
+    const taken = [...shared, ...existing.previews].some(
+      (preview) => preview.title === input.title,
+    );
 
-  if (taken) {
-    return {
-      ok: false,
-      error: `A preview called ${JSON.stringify(input.title)} already exists. Titles identify previews, so they have to be unique.`,
-    };
-  }
+    if (taken) {
+      return {
+        ok: false,
+        error: `A preview called ${JSON.stringify(input.title)} already exists. Titles identify previews, so they have to be unique.`,
+      };
+    }
 
-  const candidate: JsonRecord = { title: input.title };
+    const candidate: JsonRecord = { title: input.title };
 
-  if (input.url !== undefined) candidate.url = input.url;
+    if (input.url !== undefined) candidate.url = input.url;
 
-  if (input.note !== undefined) candidate.note = input.note;
+    if (input.note !== undefined) candidate.note = input.note;
 
-  if (input.tags !== undefined) candidate.tags = [...input.tags];
+    if (input.tags !== undefined) candidate.tags = [...input.tags];
 
-  if (input.branch !== undefined) candidate.branch = input.branch;
+    if (input.branch !== undefined) candidate.branch = input.branch;
 
-  if (input.file !== undefined) candidate.file = input.file;
+    if (input.file !== undefined) candidate.file = input.file;
 
-  if (input.basedOn !== undefined) candidate.basedOn = input.basedOn;
+    if (input.basedOn !== undefined) candidate.basedOn = input.basedOn;
 
-  if (input.askedFor !== undefined) candidate.askedFor = input.askedFor;
+    if (input.askedFor !== undefined) candidate.askedFor = input.askedFor;
 
-  const check = normalizeConfig({ previews: [candidate] }, { requireDevCommand: false });
+    const check = normalizeConfig({ previews: [candidate] }, { requireDevCommand: false });
 
-  if (check.config === null) {
-    return { ok: false, error: check.errors.join(" ") };
-  }
+    if (check.config === null) {
+      return { ok: false, error: check.errors.join(" ") };
+    }
 
-  await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), [
-    ...existing.previews.map(toStored),
-    candidate,
-  ]);
+    await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), [
+      ...existing.previews.map(toStored),
+      candidate,
+    ]);
 
-  return { ok: true };
+    return { ok: true };
+  });
 }
 
 /**
@@ -171,12 +192,14 @@ function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & 
  * leave the rail with their code.
  */
 export async function dropLocalPreviews(cwd: string, titles: readonly string[]): Promise<number> {
-  const existing = await readLocalPreviews(cwd);
-  const keep = existing.previews.filter((preview) => !titles.includes(preview.title));
+  return withRegistryLock(cwd, async () => {
+    const existing = await readLocalPreviews(cwd);
+    const keep = existing.previews.filter((preview) => !titles.includes(preview.title));
 
-  if (keep.length === existing.previews.length) return 0;
+    if (keep.length === existing.previews.length) return 0;
 
-  await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
+    await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
 
-  return existing.previews.length - keep.length;
+    return existing.previews.length - keep.length;
+  });
 }

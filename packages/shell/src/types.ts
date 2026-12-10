@@ -43,6 +43,8 @@ export type ConfigPayload = {
   devServer: string;
   scanPreviews?: boolean;
   previews: Preview[];
+  /** Local registrations also include files and branches that mount on restart. */
+  localDraftTitles?: string[] | undefined;
   errors: string[];
   warnings?: string[];
   /**

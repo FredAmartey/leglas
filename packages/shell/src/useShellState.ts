@@ -38,6 +38,7 @@ import { refusal } from "./net/api.js";
 export type CopyKind = "link" | "reference";
 
 export type ShellStateProps = {
+  localDraftTitles?: readonly string[] | undefined;
   previews: readonly Preview[];
   project: string;
   /** Invoked by the compare shortcut; the split itself lives in the shell. */
@@ -61,6 +62,7 @@ export type ShellStateProps = {
 };
 
 export function useShellState({
+  localDraftTitles,
   previews,
   project,
   onToggleSplit,
@@ -101,6 +103,12 @@ export function useShellState({
   });
 
   const [prefs, setPrefs] = useState<Prefs>(start.prefs);
+
+  const [unregistered, setUnregistered] = useState<{
+    previews: readonly Preview[];
+    titles: readonly string[];
+  } | null>(null);
+
   const byTitle = new Map(previews.map((preview) => [preview.title, preview]));
   const [active, setActiveRaw] = useState<string>(start.active);
   const nested = typeof window !== "undefined" && window.self !== window.top;
@@ -253,9 +261,15 @@ export function useShellState({
     );
   };
 
-  const titles = previews
-    .map((preview) => preview.title)
-    .filter((title) => !prefs.deleted.includes(title));
+  const pendingRemoval = new Set(unregistered?.previews === previews ? unregistered.titles : []);
+  const deleted = new Set([...prefs.deleted, ...pendingRemoval]);
+  const titles = previews.map((preview) => preview.title).filter((title) => !deleted.has(title));
+
+  const registrations =
+    localDraftTitles ??
+    previews.flatMap((preview) => (preview.local === true ? [preview.title] : []));
+
+  const localTitles = registrations.filter((title) => !pendingRemoval.has(title));
 
   // Recomputed every render, so previews an agent registers mid-session get
   // rows at once.
@@ -359,28 +373,32 @@ export function useShellState({
   };
 
   /**
-   * Clears removed directions for good. Machine-local ones also leave the
-   * registry on disk; shared ones keep their config and stay off this rail by
-   * tombstone.
+   * Shared directions stay off the rail by tombstone. Local ones leave the registry
+   * and stay out of the current preview snapshot until the server updates it.
    */
-  const deleteRemoved = async (removeTitles: readonly string[]) => {
-    const unique = [...new Set(removeTitles)].filter((title) => prefs.hidden.includes(title));
-    const local = unique.filter((title) => byTitle.get(title)?.local === true);
+  const deleteFromRail = async (removeTitles: readonly string[], scope: "removed" | "local") => {
+    const registered = new Set(localTitles);
+    const available = scope === "local" ? registered : new Set(prefs.hidden);
+    const unique = [...new Set(removeTitles)].filter((title) => available.has(title));
+    const local = new Set(unique.filter((title) => registered.has(title)));
 
-    if (local.length > 0) {
+    if (local.size > 0) {
       const response = await fetch("/leglas/api/previews/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ titles: local }),
+        body: JSON.stringify({ titles: [...local] }),
       });
 
       if (!response.ok) {
         throw await refusal(response, "The directions could not be deleted from Leglas.");
       }
+
+      setUnregistered({ previews, titles: [...pendingRemoval, ...local] });
     }
 
     const removed = new Set(unique);
-    setPrefs((current) => deleteDirections(current, unique));
+    const tombstones = unique.filter((title) => !local.has(title));
+    setPrefs((current) => deleteDirections(current, unique, tombstones));
     setMounted((current) => current.filter((title) => !removed.has(title)));
 
     if (unique.includes(active)) {
@@ -389,6 +407,8 @@ export function useShellState({
     }
 
     if (prefs.hidden.every((title) => removed.has(title))) setShowHidden(false);
+
+    return unique.length;
   };
 
   /**
@@ -688,7 +708,7 @@ export function useShellState({
     copied,
     copyLink,
     copyReference,
-    deleteRemoved,
+    deleteFromRail,
     displayName,
     dismissToast: dismiss,
     dragFolded,
@@ -699,6 +719,7 @@ export function useShellState({
     lanes,
     insets,
     loaded,
+    localTitles,
     markLoaded,
     matches,
     nested,
