@@ -262,8 +262,11 @@ export function useShellState({
   };
 
   const pendingRemoval = new Set(unregistered?.previews === previews ? unregistered.titles : []);
-  const deleted = new Set([...prefs.deleted, ...pendingRemoval]);
-  const titles = previews.map((preview) => preview.title).filter((title) => !deleted.has(title));
+  const deleted = new Set(prefs.deleted);
+
+  const titles = previews.flatMap(({ title, local }) =>
+    deleted.has(title) || (local && pendingRemoval.has(title)) ? [] : [title],
+  );
 
   const registrations =
     localDraftTitles ??
@@ -380,7 +383,12 @@ export function useShellState({
     const registered = new Set(localTitles);
     const available = scope === "local" ? registered : new Set(prefs.hidden);
     const unique = [...new Set(removeTitles)].filter((title) => available.has(title));
-    const local = new Set(unique.filter((title) => registered.has(title)));
+    // A draft can share a title with a direction added to project config later.
+    const isShared = (title: string) => byTitle.has(title) && byTitle.get(title)?.local !== true;
+
+    const local = new Set(
+      unique.filter((title) => registered.has(title) && (scope === "local" || !isShared(title))),
+    );
 
     if (local.size > 0) {
       const response = await fetch("/leglas/api/previews/delete", {
@@ -396,12 +404,13 @@ export function useShellState({
       setUnregistered({ previews, titles: [...pendingRemoval, ...local] });
     }
 
-    const removed = new Set(unique);
-    const tombstones = unique.filter((title) => !local.has(title));
-    setPrefs((current) => deleteDirections(current, unique, tombstones));
+    const railTitles = scope === "local" ? unique.filter((title) => !isShared(title)) : unique;
+    const removed = new Set(railTitles);
+    const tombstones = railTitles.filter((title) => !local.has(title));
+    setPrefs((current) => deleteDirections(current, railTitles, tombstones));
     setMounted((current) => current.filter((title) => !removed.has(title)));
 
-    if (unique.includes(active)) {
+    if (removed.has(active)) {
       const next = ordered.find((title) => !removed.has(title) && !prefs.hidden.includes(title));
       setActiveRaw(next ?? "");
     }

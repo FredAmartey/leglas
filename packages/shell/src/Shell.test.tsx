@@ -1153,11 +1153,11 @@ describe("clearing local directions", () => {
   test("counts current drafts, including removed drafts and a re-registered title", async () => {
     localStorage.setItem(
       "leglas:a-project",
-      JSON.stringify({ hidden: ["Menu"], deleted: ["Olive"] }),
+      JSON.stringify({ hidden: ["Menu"], deleted: ["Olive"], renames: { Table: "Shared table" } }),
     );
 
     const sent = await mount({
-      localDraftTitles: ["Menu", "Counter", "Olive", "Paper"],
+      localDraftTitles: ["Menu", "Counter", "Olive", "Paper", "Table"],
       previews: PREVIEWS.map((preview) =>
         preview.title !== "Table" ? { ...preview, local: true } : preview,
       ),
@@ -1168,7 +1168,7 @@ describe("clearing local directions", () => {
     await after(() => click(button("Clear local directions")));
     const dialog = find<HTMLDialogElement>('dialog[role="alertdialog"]');
 
-    expect(dialog.textContent).toContain("4 local directions");
+    expect(dialog.textContent).toContain("5 local directions");
     expect(sent).toEqual([]);
 
     await after(() => click(button("Cancel")));
@@ -1182,10 +1182,11 @@ describe("clearing local directions", () => {
     expect(sent).toEqual([
       {
         path: "/leglas/api/previews/delete",
-        body: { titles: ["Menu", "Counter", "Olive", "Paper"] },
+        body: { titles: ["Menu", "Counter", "Olive", "Paper", "Table"] },
       },
     ]);
     expect(rows()).toEqual(["Table"]);
+    expect(row("Table").textContent).toContain("Shared table");
     expect(onStage()).toEqual(["Table"]);
     expect(document.body.textContent).not.toContain("Show removed");
 
