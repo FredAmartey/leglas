@@ -742,7 +742,7 @@ export function useShellState({
     lanes,
     insets,
     loaded,
-    localTitles,
+    localTitles: pendingRemoval.size === 0 ? localTitles : [],
     markLoaded,
     matches,
     nested,

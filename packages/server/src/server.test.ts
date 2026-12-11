@@ -2216,13 +2216,14 @@ describe("startServer", () => {
     expect(after.previews.map((preview) => preview.title)).toEqual(["Current", "Aurora"]);
     expect(after.localDraftTitles).toEqual(["Aurora", "Paper"]);
 
-    const clear = (revision: string) =>
+    const clear = (revision: string | number) =>
       fetch(`${server.url}/leglas/api/previews/delete`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ titles: after.localDraftTitles, revision }),
       });
 
+    expect((await clear(42)).status).toBe(400);
     const replacement = { title: "Aurora", url: "/replacement" };
     writeFileSync(
       join(cwd, ".leglas/previews.json"),
@@ -2271,6 +2272,15 @@ describe("startServer", () => {
 
     expect(body.previews.map((preview) => preview.title)).toEqual(["Current", "Aurora"]);
     expect(body.errors).toEqual([]);
+
+    const refused = await fetch(`${server.url}/leglas/api/previews/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ titles: ["Aurora"] }),
+    });
+
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ ok: false });
   });
 
   test("accepts requests for booted local previews when the local registry becomes invalid", async () => {

@@ -133,7 +133,10 @@ export function EndSessionDialog({
           {status === null && error !== null && (
             <button
               className="rounded-md px-3 py-1.5 text-xs text-white hover:bg-white/[0.06]"
-              onClick={onRetry}
+              onClick={() => {
+                cancelRef.current?.focus();
+                onRetry();
+              }}
               type="button"
             >
               Retry

@@ -1316,7 +1316,9 @@ describe("ending a session from the tools", () => {
       session: { app: "managed", building: false, sharing: false },
     });
 
+    button("Retry").focus();
     await after(() => click(button("Retry")));
+    expect(document.activeElement).toBe(button("Cancel"));
     expect(retried).toEqual([]);
     expect(find('dialog[role="alertdialog"]').textContent).toContain(
       "The preview server will stop.",
