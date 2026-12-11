@@ -1168,9 +1168,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           sharing: shares?.status() != null,
         });
 
-      if (session.app !== "external") return report(session.app);
+      if (session.app === "none") return report("none");
 
-      return void probe(target).then((reachable) => report(reachable ? "external" : "none"));
+      return void probe(target).then((reachable) => report(reachable ? session.app : "none"));
     }
 
     if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "POST") {
