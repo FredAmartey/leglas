@@ -340,7 +340,7 @@ describe("ending the viewer", () => {
     }
   });
 
-  test.each(["managed", "external", "none", "offline"] as const)(
+  test.each(["managed", "external", "none", "offline", "exited"] as const)(
     "ends the Leglas listener with preview server status %s",
     async (app) => {
       const cwd = await (async () => {
@@ -354,7 +354,7 @@ describe("ending the viewer", () => {
           );
         }
 
-        if (app === "managed") {
+        if (app === "managed" || app === "exited") {
           const dir = projectWith(`
             export default {
               devServer: "http://127.0.0.1:1",
@@ -366,8 +366,11 @@ describe("ending the viewer", () => {
           writeFileSync(
             join(dir, "app.mjs"),
             `import { createServer } from "node:http";
-             createServer((_request, response) => response.end("app"))
-               .listen(Number(process.argv[2]), "127.0.0.1");`,
+             const server = createServer((request, response) => {
+               if (request.url === "/stop") server.close();
+               response.end("app");
+             });
+             server.listen(Number(process.argv[2]), "127.0.0.1");`,
           );
 
           return dir;
@@ -411,8 +414,13 @@ describe("ending the viewer", () => {
         const api = `${url}/api`;
         const config = await configAt(url.replace(/\/leglas$/, ""));
 
+        if (app === "exited") {
+          expect(await (await fetch(`${config.devServer}/stop`)).text()).toBe("app");
+          await expect(fetch(config.devServer)).rejects.toThrow();
+        }
+
         expect(await (await fetch(`${api}/session`)).json()).toEqual({
-          app: app === "offline" ? "none" : app,
+          app: app === "offline" || app === "exited" ? "none" : app,
           building: false,
           sharing: false,
         });

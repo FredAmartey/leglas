@@ -179,6 +179,7 @@ export function App() {
 
   return (
     <Shell
+      localDraftRevision={load.config.localDraftRevision}
       localDraftTitles={load.config.localDraftTitles}
       onLocalDeleted={retry}
       onSessionEnded={() => setSessionEnded(true)}

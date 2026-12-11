@@ -130,7 +130,7 @@ import { AttachButton } from "./composer/AttachButton.js";
 import { ModeChip } from "./composer/ModeChip.js";
 import { SendButton } from "./composer/SendButton.js";
 import { Pane } from "./stage/Pane.js";
-import { EndSessionDialog } from "./stage/EndSessionDialog.js";
+import { EndSessionDialog, useSessionCheck } from "./stage/EndSessionDialog.js";
 import { ToolsPopover } from "./stage/ToolsPopover.js";
 import { FONTS } from "./ui/fonts.js";
 import { HelpOverlay } from "./HelpOverlay.js";
@@ -196,12 +196,14 @@ const RAIL_FADE =
 
 type DeletePrompt = {
   error: string | null;
+  revision?: string | undefined;
   scope: "removed" | "local";
   titles: readonly string[];
 };
 
 /** The Leglas chrome: the rail, its rows and composer, the stage and the floating tools widget. */
 export function Shell({
+  localDraftRevision,
   localDraftTitles,
   onLocalDeleted,
   onSessionEnded,
@@ -211,6 +213,7 @@ export function Shell({
   viewer,
   warnings = [],
 }: {
+  localDraftRevision?: string | undefined;
   localDraftTitles?: readonly string[] | undefined;
   onLocalDeleted?: () => void;
   onSessionEnded: () => void;
@@ -233,7 +236,7 @@ export function Shell({
   const onToggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const [widgetOpen, setWidgetOpen] = useState(false);
-  const [endSessionOpen, setEndSessionOpen] = useState(false);
+  const session = useSessionCheck();
   // The way into the tools when the widget is switched off the stage.
   const onToggleTools = useCallback(() => setWidgetOpen((open) => !open), []);
   const onToggleNote = useCallback(() => setAnnotating((on) => !on), []);
@@ -255,7 +258,7 @@ export function Shell({
     onToggleNote: viewer === undefined ? onToggleNote : undefined,
     // While the keymap is showing it's the subject, not a way to drive what's
     // behind it. ? still closes it.
-    suspended: helpOpen || deletePrompt !== null || mcpConnectOpen || endSessionOpen,
+    suspended: helpOpen || deletePrompt !== null || mcpConnectOpen || session.check !== null,
     viewer: viewer === undefined ? undefined : { layout: viewer.layout },
     link,
   });
@@ -453,7 +456,7 @@ export function Shell({
     setDeletePrompt({ ...prompt, error: null });
 
     try {
-      const count = await st.deleteFromRail(prompt.titles, prompt.scope);
+      const count = await st.deleteFromRail(prompt.titles, prompt.scope, prompt.revision);
       setDeletePrompt(null);
       st.notify({
         kind: `delete:${prompt.titles.join("|")}`,
@@ -3424,7 +3427,12 @@ export function Shell({
             notify={st.notify}
             onClearLocal={() => {
               setWidgetOpen(false);
-              setDeletePrompt({ error: null, scope: "local", titles: st.localTitles });
+              setDeletePrompt({
+                error: null,
+                scope: "local",
+                titles: st.localTitles,
+                revision: localDraftRevision,
+              });
             }}
             onCopyReference={() => st.copyReference(st.active)}
             onEndSession={
@@ -3432,7 +3440,7 @@ export function Shell({
                 ? undefined
                 : () => {
                     setWidgetOpen(false);
-                    setEndSessionOpen(true);
+                    void session.start();
                   }
             }
             onShortcuts={() => {
@@ -3512,9 +3520,11 @@ export function Shell({
       )}
 
       {helpOpen ? <HelpOverlay mac={IS_MAC} onClose={closeHelp} viewer={viewing} /> : null}
-      {endSessionOpen && (
+      {session.check !== null && (
         <EndSessionDialog
-          onCancel={() => setEndSessionOpen(false)}
+          check={session.check}
+          onCancel={session.cancel}
+          onRetry={() => void session.start()}
           onEnded={onSessionEnded}
           returnFocusRef={st.prefs.showWidget ? widgetButtonRef : searchRef}
         />

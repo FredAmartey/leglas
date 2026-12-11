@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
@@ -192,14 +192,52 @@ function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & 
  * leave the rail with their code.
  */
 export async function dropLocalPreviews(cwd: string, titles: readonly string[]): Promise<number> {
+  const result = await removeLocalPreviews(cwd, titles);
+
+  return result.deleted;
+}
+
+export function draftRevision(previews: readonly LocalPreview[]): string {
+  return createHash("sha256").update(JSON.stringify(previews)).digest("base64url");
+}
+
+/** Check the confirmed drafts and remove them in one locked registry update. */
+export async function removeLocalPreviews(
+  cwd: string,
+  titles: readonly string[],
+  confirmation?: { revision: string | undefined },
+) {
   return withRegistryLock(cwd, async () => {
     const existing = await readLocalPreviews(cwd);
-    const keep = existing.previews.filter((preview) => !titles.includes(preview.title));
 
-    if (keep.length === existing.previews.length) return 0;
+    if (existing.errors.length > 0) {
+      return { deleted: 0, error: existing.errors.join(" "), status: 409 };
+    }
+
+    const selected = new Set(titles);
+    const matches = existing.previews.filter((preview) => selected.has(preview.title));
+
+    if (confirmation?.revision !== undefined && draftRevision(matches) !== confirmation.revision) {
+      return {
+        deleted: 0,
+        error: "The drafts changed. Cancel and reopen Clear local directions to review them.",
+        status: 409,
+      };
+    }
+
+    if (confirmation && matches.length !== selected.size) {
+      return {
+        deleted: 0,
+        error: "Only machine-local directions can be deleted from the registry.",
+        status: 400,
+      };
+    }
+
+    if (matches.length === 0) return { deleted: 0 };
+    const keep = existing.previews.filter((preview) => !selected.has(preview.title));
 
     await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
 
-    return existing.previews.length - keep.length;
+    return { deleted: matches.length };
   });
 }

@@ -2210,21 +2210,39 @@ describe("startServer", () => {
     const after: {
       previews: { title: string; local?: boolean }[];
       localDraftTitles: string[];
+      localDraftRevision: string;
     } = await readJson(await fetch(`${server.url}/leglas/api/config`));
 
     expect(after.previews.map((preview) => preview.title)).toEqual(["Current", "Aurora"]);
     expect(after.localDraftTitles).toEqual(["Aurora", "Paper"]);
 
-    const cleared = await fetch(`${server.url}/leglas/api/previews/delete`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titles: after.localDraftTitles }),
-    });
+    const clear = (revision: string) =>
+      fetch(`${server.url}/leglas/api/previews/delete`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ titles: after.localDraftTitles, revision }),
+      });
+
+    const replacement = { title: "Aurora", url: "/replacement" };
+    writeFileSync(
+      join(cwd, ".leglas/previews.json"),
+      JSON.stringify({
+        previews: [replacement, { title: "Paper", file: ".leglas/pages/paper.html" }],
+      }),
+    );
+    expect((await clear(after.localDraftRevision)).status).toBe(409);
+
+    const updated: { localDraftRevision: string } = await readJson(
+      await fetch(`${server.url}/leglas/api/config`),
+    );
+
+    await addLocalPreview(cwd, { title: "New", url: "/new" }, []);
+    const cleared = await clear(updated.localDraftRevision);
 
     expect(await cleared.json()).toEqual({ ok: true, deleted: 2 });
     expect(await (await fetch(`${server.url}/leglas/api/config`)).json()).toMatchObject({
-      previews: [{ title: "Current" }],
-      localDraftTitles: [],
+      previews: [{ title: "Current" }, { title: "New" }],
+      localDraftTitles: ["New"],
     });
   });
 

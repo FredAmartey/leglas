@@ -6,20 +6,65 @@ const SESSION_PATH = "/leglas/api/session";
 
 type SessionStatus = { app: "managed" | "external" | "none"; building: boolean; sharing: boolean };
 
+async function readSession(signal: AbortSignal): Promise<SessionStatus> {
+  const response = await fetch(SESSION_PATH, { signal });
+
+  if (!response.ok) throw await refusal(response, "Leglas could not read the session.");
+
+  return readJson<SessionStatus>(response);
+}
+
+type SessionCheck = { status: SessionStatus | null; error: string | null };
+
+export function useSessionCheck() {
+  const [check, setCheck] = useState<SessionCheck | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  const start = async () => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setCheck({ status: null, error: null });
+
+    try {
+      const status = await readSession(controller.signal);
+
+      if (!controller.signal.aborted) setCheck({ status, error: null });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const error = cause instanceof Error ? cause.message : "Leglas could not read the session.";
+      setCheck({ status: null, error });
+    }
+  };
+
+  const cancel = () => {
+    active.current?.abort();
+    setCheck(null);
+  };
+
+  return { check, start, cancel };
+}
+
 export function EndSessionDialog({
+  check,
   onCancel,
   onEnded,
+  onRetry,
   returnFocusRef,
 }: {
+  check: SessionCheck;
   onCancel: () => void;
   onEnded: () => void;
+  onRetry: () => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const [status, setStatus] = useState<SessionStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [endError, setEndError] = useState<string | null>(null);
   const [ending, setEnding] = useState(false);
+  const { status } = check;
+  const error = check.error ?? endError;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -36,34 +81,15 @@ export function EndSessionDialog({
     };
   }, [returnFocusRef]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    void fetch(SESSION_PATH, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw await refusal(response, "Leglas could not read the session.");
-        const session = await readJson<SessionStatus>(response);
-
-        if (!controller.signal.aborted) setStatus(session);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Leglas could not read the session.");
-        }
-      });
-
-    return () => controller.abort();
-  }, []);
-
   async function endSession(): Promise<void> {
     setEnding(true);
-    setError(null);
+    setEndError(null);
 
     try {
       await postJson(SESSION_PATH, {}, "Leglas could not end the session.");
       onEnded();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Leglas could not end the session.");
+      setEndError(cause instanceof Error ? cause.message : "Leglas could not end the session.");
       setEnding(false);
     }
   }
@@ -104,6 +130,15 @@ export function EndSessionDialog({
           </p>
         )}
         <div className="mt-4 flex justify-end gap-2">
+          {status === null && error !== null && (
+            <button
+              className="rounded-md px-3 py-1.5 text-xs text-white hover:bg-white/[0.06]"
+              onClick={onRetry}
+              type="button"
+            >
+              Retry
+            </button>
+          )}
           <button
             className="rounded-md px-3 py-1.5 text-xs text-[#D1D5DB] transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-50"
             disabled={ending}

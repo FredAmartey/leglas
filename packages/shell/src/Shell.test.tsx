@@ -1159,6 +1159,7 @@ describe("clearing local directions", () => {
         { title: "Menu", url: "/menu", tags: [], local: true },
       ],
       localDraftTitles: ["Menu"],
+      localDraftRevision: "menu-at-confirmation",
       errors: [],
       scanPreviews: false,
     };
@@ -1170,7 +1171,7 @@ describe("clearing local directions", () => {
     await after(() => click(button("Clear directions")));
     expect(sent).toContainEqual({
       path: "/leglas/api/previews/delete",
-      body: { titles: ["Menu"] },
+      body: { titles: ["Menu"], revision: "menu-at-confirmation" },
     });
     await after(() => {}, FALLBACK_MS);
     expect(rows()).toEqual(["Table", "Menu"]);
@@ -1308,6 +1309,17 @@ describe("ending a session from the tools", () => {
     expect(find('dialog [role="alert"]').textContent).toBe("Leglas could not read the session.");
     expect(find<HTMLButtonElement>('dialog[role="alertdialog"] button:last-child').disabled).toBe(
       true,
+    );
+
+    const retried = serve(undefined, undefined, undefined, {
+      config,
+      session: { app: "managed", building: false, sharing: false },
+    });
+
+    await after(() => click(button("Retry")));
+    expect(retried).toEqual([]);
+    expect(find('dialog[role="alertdialog"]').textContent).toContain(
+      "The preview server will stop.",
     );
     expect(sent).toEqual([]);
   });

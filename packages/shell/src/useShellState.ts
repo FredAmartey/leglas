@@ -21,7 +21,7 @@ import { dismissToast, pushToast, TOAST_TTL, type Toast } from "./ui/toasts.js";
 import { adoptLayout, viewerPrefsRaw } from "./share/share.js";
 import { openLink, withoutLink, type InterfaceLink } from "./link.js";
 import type { BranchPreviewState, Preview, ShareLayout } from "./types.js";
-import { refusal } from "./net/api.js";
+import { readJson, refusal } from "./net/api.js";
 
 /**
  * The engine under every shell body: prefs, selection, search, rename and
@@ -381,28 +381,39 @@ export function useShellState({
    * Shared directions stay off the rail by tombstone. Local ones leave the registry
    * and stay out of the current preview snapshot until the server updates it.
    */
-  const deleteFromRail = async (removeTitles: readonly string[], scope: "removed" | "local") => {
+  const deleteFromRail = async (
+    removeTitles: readonly string[],
+    scope: "removed" | "local",
+    revision?: string,
+  ) => {
     const registered = new Set(localTitles);
-    const available = scope === "local" ? registered : new Set(prefs.hidden);
-    const unique = [...new Set(removeTitles)].filter((title) => available.has(title));
+
+    const unique = [...new Set(removeTitles)].filter(
+      (title) => scope === "local" || prefs.hidden.includes(title),
+    );
+
     // A draft can share a title with a direction added to project config later.
     const isShared = (title: string) => byTitle.has(title) && byTitle.get(title)?.local !== true;
 
     const local = new Set(
-      unique.filter((title) => registered.has(title) && (scope === "local" || !isShared(title))),
+      unique.filter((title) => scope === "local" || (registered.has(title) && !isShared(title))),
     );
+
+    let count = 0;
 
     if (local.size > 0) {
       const response = await fetch("/leglas/api/previews/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ titles: [...local] }),
+        body: JSON.stringify({ titles: [...local], revision }),
       });
 
       if (!response.ok) {
+        if (response.status === 409) onLocalDeleted?.();
         throw await refusal(response, "The directions could not be deleted from Leglas.");
       }
 
+      count = (await readJson<{ deleted: number }>(response)).deleted;
       setUnregistered({ previews, titles: [...pendingRemoval, ...local] });
       onLocalDeleted?.();
     }
@@ -420,7 +431,7 @@ export function useShellState({
 
     if (prefs.hidden.every((title) => removed.has(title))) setShowHidden(false);
 
-    return unique.length;
+    return count;
   };
 
   /**

@@ -57,8 +57,10 @@ import { findConfigFile } from "./config/find-config.js";
 import {
   LOCAL_PREVIEWS_PATH,
   addLocalPreview,
+  draftRevision,
   dropLocalPreviews,
   readLocalPreviews,
+  removeLocalPreviews,
 } from "./config/local-previews.js";
 import {
   ANNOTATIONS_PATH,
@@ -1003,7 +1005,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       }
     }
 
-    return { previews, localDraftTitles: local.previews.map((entry) => entry.title) };
+    return {
+      previews,
+      localDraftTitles: local.previews.map((entry) => entry.title),
+      localDraftRevision: draftRevision(local.previews),
+    };
   };
 
   const livePreviewDefinitions = async (): Promise<Preview[]> => (await readLiveConfig()).previews;
@@ -1438,13 +1444,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
       if (notice !== null) errors.push(notice);
 
-      return void readLiveConfig().then(({ previews, localDraftTitles }) =>
+      return void readLiveConfig().then(({ previews, localDraftTitles, localDraftRevision }) =>
         sendConditionalJson(req, res, {
           project,
           devServer: target,
           scanPreviews: config?.scanPreviews ?? true,
           previews: previewsForConfig(previews),
           localDraftTitles,
+          localDraftRevision,
           errors,
           warnings: configWarnings,
         }),
@@ -1565,29 +1572,24 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           });
         }
 
+        const revision = parsed.revision;
+
+        if (revision !== undefined && !isString(revision)) {
+          return sendJson(res, 400, { ok: false, error: "Expected a draft revision string." });
+        }
+
         const unique = [...new Set(titles)];
 
         try {
-          const local = await readLocalPreviews(cwd);
+          const result = await removeLocalPreviews(cwd, unique, { revision });
 
-          if (local.errors.length > 0) {
-            return sendJson(res, 409, { ok: false, error: local.errors.join(" ") });
+          if (result.error !== undefined) {
+            return sendJson(res, result.status, { ok: false, error: result.error });
           }
 
-          const localTitles = new Set(local.previews.map((preview) => preview.title));
-          const unknown = unique.filter((title) => !localTitles.has(title));
-
-          if (unknown.length > 0) {
-            return sendJson(res, 400, {
-              ok: false,
-              error: "Only machine-local directions can be deleted from the registry.",
-            });
-          }
-
-          const deleted = await dropLocalPreviews(cwd, unique);
           await noteDirections(cwd, unique, "remove");
 
-          return sendJson(res, 200, { ok: true, deleted });
+          return sendJson(res, 200, { ok: true, deleted: result.deleted });
         } catch {
           return sendJson(res, 500, {
             ok: false,
