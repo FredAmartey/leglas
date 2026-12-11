@@ -340,12 +340,18 @@ describe("ending the viewer", () => {
     }
   });
 
-  test.each(["managed", "external", "none"] as const)(
-    "ends the Leglas listener with a %s preview server",
+  test.each(["managed", "external", "none", "offline"] as const)(
+    "ends the Leglas listener with preview server status %s",
     async (app) => {
       const cwd = await (async () => {
         if (app === "external") {
           return (await appProject('[{ title: "Page", url: "/" }]')).dir;
+        }
+
+        if (app === "offline") {
+          return projectWith(
+            'export default { devServer: "http://127.0.0.1:1", previews: [{ title: "Page", url: "/" }] };',
+          );
         }
 
         if (app === "managed") {
@@ -406,7 +412,7 @@ describe("ending the viewer", () => {
         const config = await configAt(url.replace(/\/leglas$/, ""));
 
         expect(await (await fetch(`${api}/session`)).json()).toEqual({
-          app,
+          app: app === "offline" ? "none" : app,
           building: false,
           sharing: false,
         });

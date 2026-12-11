@@ -203,6 +203,7 @@ type DeletePrompt = {
 /** The Leglas chrome: the rail, its rows and composer, the stage and the floating tools widget. */
 export function Shell({
   localDraftTitles,
+  onLocalDeleted,
   onSessionEnded,
   previews,
   project,
@@ -211,6 +212,7 @@ export function Shell({
   warnings = [],
 }: {
   localDraftTitles?: readonly string[] | undefined;
+  onLocalDeleted?: () => void;
   onSessionEnded: () => void;
   previews: Preview[];
   project: string;
@@ -242,6 +244,7 @@ export function Shell({
 
   const st = useShellState({
     localDraftTitles,
+    onLocalDeleted,
     previews,
     project,
     onToggleSplit,

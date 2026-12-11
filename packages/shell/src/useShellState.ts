@@ -39,6 +39,7 @@ export type CopyKind = "link" | "reference";
 
 export type ShellStateProps = {
   localDraftTitles?: readonly string[] | undefined;
+  onLocalDeleted?: (() => void) | undefined;
   previews: readonly Preview[];
   project: string;
   /** Invoked by the compare shortcut; the split itself lives in the shell. */
@@ -63,6 +64,7 @@ export type ShellStateProps = {
 
 export function useShellState({
   localDraftTitles,
+  onLocalDeleted,
   previews,
   project,
   onToggleSplit,
@@ -402,6 +404,7 @@ export function useShellState({
       }
 
       setUnregistered({ previews, titles: [...pendingRemoval, ...local] });
+      onLocalDeleted?.();
     }
 
     const railTitles = scope === "local" ? unique.filter((title) => !isShared(title)) : unique;

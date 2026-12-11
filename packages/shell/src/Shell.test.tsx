@@ -1150,6 +1150,32 @@ describe("what assistive technology is told", () => {
 });
 
 describe("clearing local directions", () => {
+  test("shows an identical draft added back before the next config read", async () => {
+    const config = {
+      project: "a-project",
+      devServer: "http://localhost:3000",
+      previews: [
+        { title: "Table", url: "/", tags: [] },
+        { title: "Menu", url: "/menu", tags: [], local: true },
+      ],
+      localDraftTitles: ["Menu"],
+      errors: [],
+      scanPreviews: false,
+    };
+
+    const sent = serve(undefined, undefined, undefined, { config });
+    await render(<App />);
+    await after(() => key("T"));
+    await after(() => click(button("Clear local directions")));
+    await after(() => click(button("Clear directions")));
+    expect(sent).toContainEqual({
+      path: "/leglas/api/previews/delete",
+      body: { titles: ["Menu"] },
+    });
+    await after(() => {}, FALLBACK_MS);
+    expect(rows()).toEqual(["Table", "Menu"]);
+  });
+
   test("counts current drafts, including removed drafts and a re-registered title", async () => {
     localStorage.setItem(
       "leglas:a-project",

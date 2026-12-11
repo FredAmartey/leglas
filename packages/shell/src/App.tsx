@@ -54,6 +54,7 @@ export function App() {
   useEffect(() => {
     if (sessionEnded) return;
     let cancelled = false;
+    let previousPayload: string | undefined;
 
     const read = (signal: AbortSignal) =>
       fetch("/leglas/api/config", { signal }).then((response) => {
@@ -68,20 +69,19 @@ export function App() {
     // the config and previews file and nudges; this reads on the nudge, with a
     // slow fallback interval for a quietly dead socket.
     //
-    // Only a changed payload updates state, so the steady state renders
-    // nothing. A failure after the rail is up changes nothing (the health
-    // banner covers hiccups); one before it shows.
+    // A deletion restarts this poll. Accept its first read even if a draft
+    // came back with the same title and URL before the read.
     const stop = startPoll(
       (signal) =>
         read(signal)
           .then((config) => {
             if (cancelled) return;
             misses.current = 0;
+            const payload = JSON.stringify(config);
+            const unchanged = payload === previousPayload;
+            previousPayload = payload;
             setLoad((current) =>
-              current.status === "ready" &&
-              JSON.stringify(current.config) === JSON.stringify(config)
-                ? current
-                : { status: "ready", config },
+              current.status === "ready" && unchanged ? current : { status: "ready", config },
             );
           })
           .catch((cause: unknown) => {
@@ -180,6 +180,7 @@ export function App() {
   return (
     <Shell
       localDraftTitles={load.config.localDraftTitles}
+      onLocalDeleted={retry}
       onSessionEnded={() => setSessionEnded(true)}
       previews={load.config.previews}
       project={load.config.project}

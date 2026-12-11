@@ -1161,11 +1161,16 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           ?.snapshot()
           .some((job) => job.state === "planning" || job.state === "building") ?? false;
 
-      return sendJson(res, 200, {
-        app: session.app,
-        building: building || (runner?.snapshot().running ?? false),
-        sharing: shares?.status() != null,
-      });
+      const report = (app: typeof session.app) =>
+        sendJson(res, 200, {
+          app,
+          building: building || (runner?.snapshot().running ?? false),
+          sharing: shares?.status() != null,
+        });
+
+      if (session.app !== "external") return report(session.app);
+
+      return void probe(target).then((reachable) => report(reachable ? "external" : "none"));
     }
 
     if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "POST") {
