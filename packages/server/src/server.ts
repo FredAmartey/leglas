@@ -980,25 +980,33 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
    * would load the wrong page. The rail holds those until the restart the CLI
    * asks for.
    */
-  const livePreviewDefinitions = async (): Promise<Preview[]> => {
-    const localRead = await readLocalPreviews(cwd).catch(() => null);
-    const local = localRead?.errors.length === 0 ? localRead.previews : [];
-    const localTitles = new Set(local.map((entry) => entry.title));
-    const bootConfig = config?.previews ?? [];
+  const readLiveConfig = async () => {
+    const boot = config?.previews ?? [];
+    const local = await readLocalPreviews(cwd).catch(() => null);
 
-    const boot =
-      localRead === null || localRead.errors.length > 0
-        ? bootConfig
-        : bootConfig.filter((entry) => entry.local !== true || localTitles.has(entry.title));
+    if (local === null || local.errors.length > 0) {
+      return { previews: boot, localDraftTitles: [] };
+    }
 
-    const known = new Set(boot.map((entry) => entry.title));
+    const previews = boot.filter((entry) => entry.local !== true);
+    const shared = new Set(previews.map((entry) => entry.title));
+    const mounted = new Map(boot.map((entry) => [entry.title, entry]));
 
-    const fresh = local.filter(
-      (entry) => !known.has(entry.title) && entry.branch === undefined && entry.file === undefined,
-    );
+    for (const entry of local.previews) {
+      if (shared.has(entry.title)) continue;
+      const original = mounted.get(entry.title);
 
-    return [...boot, ...fresh];
+      if (entry.file !== undefined) {
+        if (original?.file === entry.file) previews.push({ ...entry, url: original.url });
+      } else if (entry.branch === undefined || original?.branch === entry.branch) {
+        previews.push(entry);
+      }
+    }
+
+    return { previews, localDraftTitles: local.previews.map((entry) => entry.title) };
   };
+
+  const livePreviewDefinitions = async (): Promise<Preview[]> => (await readLiveConfig()).previews;
 
   const livePreviews = async (): Promise<Preview[]> =>
     (await livePreviewDefinitions()).map(readyPreview).filter((preview) => preview !== null);
@@ -1420,69 +1428,22 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/config`) {
-      // Local previews are re-read per request, so a direction registered with
-      // the interface open appears without a restart. Only plain url previews
-      // join live; branches and files wait for the restart the CLI mentions. A
-      // local file that fails to read or validate changes nothing.
-      const boot = config?.previews ?? [];
       const errors = [...configErrors];
       const notice = configStalenessNotice(cwd, bootConfigSnapshot, snapshotConfig(cwd));
 
       if (notice !== null) errors.push(notice);
 
-      return void readLocalPreviews(cwd)
-        .then(({ previews: local, errors: localErrors }) => {
-          if (localErrors.length > 0) {
-            return sendConditionalJson(req, res, {
-              project,
-              devServer: target,
-              scanPreviews: config?.scanPreviews ?? true,
-              previews: previewsForConfig(boot),
-              localDraftTitles: [],
-              errors,
-              warnings: configWarnings,
-            });
-          }
-
-          const localTitles = new Set(local.map((preview) => preview.title));
-
-          // Local directions present at boot stay fully resolved, mounts and
-          // branch servers included, and leave the payload as soon as they're
-          // deleted from the registry.
-          const currentBoot = boot.filter(
-            (preview) => preview.local !== true || localTitles.has(preview.title),
-          );
-
-          const known = new Set(currentBoot.map((preview) => preview.title));
-
-          const fresh = local.filter(
-            (preview) =>
-              !known.has(preview.title) &&
-              preview.branch === undefined &&
-              preview.file === undefined,
-          );
-
-          sendConditionalJson(req, res, {
-            project,
-            devServer: target,
-            scanPreviews: config?.scanPreviews ?? true,
-            previews: previewsForConfig([...currentBoot, ...fresh]),
-            localDraftTitles: [...localTitles],
-            errors,
-            warnings: configWarnings,
-          });
-        })
-        .catch(() =>
-          sendConditionalJson(req, res, {
-            project,
-            devServer: target,
-            scanPreviews: config?.scanPreviews ?? true,
-            previews: previewsForConfig(boot),
-            localDraftTitles: [],
-            errors,
-            warnings: configWarnings,
-          }),
-        );
+      return void readLiveConfig().then(({ previews, localDraftTitles }) =>
+        sendConditionalJson(req, res, {
+          project,
+          devServer: target,
+          scanPreviews: config?.scanPreviews ?? true,
+          previews: previewsForConfig(previews),
+          localDraftTitles,
+          errors,
+          warnings: configWarnings,
+        }),
+      );
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/framing` && req.method === "GET") {

@@ -24,6 +24,7 @@ import { CAPTURES_DIR, REFERENCES_DIR } from "./requests/attachments.js";
 import { NO_BROWSER, type Browser, type BrowserPool, type CdpPage } from "./capture/browser.js";
 import type { ClaudeTurnRunner } from "./agents/claude-agent-session.js";
 import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./config/config.js";
+import { addLocalPreview } from "./config/local-previews.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
 import { appendRequest, markFailed, readRequests } from "./requests/requests.js";
@@ -2323,6 +2324,13 @@ describe("startServer", () => {
         .split("\n")
         .map((line) => JSON.parse(line)),
     ).toMatchObject([{ kind: "remove", direction: "hero-aurora" }]);
+
+    const replacement = { title: "Aurora", url: "/new-aurora" };
+    expect(await addLocalPreview(cwd, replacement, [])).toEqual({ ok: true });
+    expect(await (await fetch(`${server.url}/leglas/api/config`)).json()).toMatchObject({
+      previews: [{ title: "Current" }, replacement],
+      localDraftTitles: ["Aurora"],
+    });
   });
 
   test("refuses to rewrite shared config previews through permanent delete", async () => {
