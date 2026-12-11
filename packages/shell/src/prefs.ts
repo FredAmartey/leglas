@@ -151,7 +151,11 @@ export function loadPrefs(raw: string | null, previews: readonly Preview[]): Pre
  * tombstone keeps a shared config direction from coming back on the next poll;
  * machine-local ones are also removed from the registry by the server.
  */
-export function deleteDirections(prefs: Prefs, titles: readonly string[]): Prefs {
+export function deleteDirections(
+  prefs: Prefs,
+  titles: readonly string[],
+  tombstones: readonly string[] = titles,
+): Prefs {
   const removed = new Set(titles);
 
   const renames = Object.fromEntries(
@@ -161,7 +165,7 @@ export function deleteDirections(prefs: Prefs, titles: readonly string[]): Prefs
   return {
     ...prefs,
     collapsedFamilies: prefs.collapsedFamilies.filter((title) => !removed.has(title)),
-    deleted: [...new Set([...prefs.deleted, ...titles])],
+    deleted: [...new Set([...prefs.deleted.filter((title) => !removed.has(title)), ...tombstones])],
     hidden: prefs.hidden.filter((title) => !removed.has(title)),
     order: prefs.order.filter((title) => !removed.has(title)),
     renames,

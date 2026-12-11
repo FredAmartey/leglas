@@ -41,6 +41,7 @@ class Refused extends Error {
 
 export function App() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [sessionEnded, setSessionEnded] = useState(false);
   /** A viewer asking again, after the share went quiet. */
   const [retries, retry] = useReducer((count: number) => count + 1, 0);
   /**
@@ -51,7 +52,9 @@ export function App() {
   const misses = useRef(0);
 
   useEffect(() => {
+    if (sessionEnded) return;
     let cancelled = false;
+    let previousPayload: string | undefined;
 
     const read = (signal: AbortSignal) =>
       fetch("/leglas/api/config", { signal }).then((response) => {
@@ -66,20 +69,19 @@ export function App() {
     // the config and previews file and nudges; this reads on the nudge, with a
     // slow fallback interval for a quietly dead socket.
     //
-    // Only a changed payload updates state, so the steady state renders
-    // nothing. A failure after the rail is up changes nothing (the health
-    // banner covers hiccups); one before it shows.
+    // A deletion restarts this poll. Accept its first read even if a draft
+    // came back with the same title and URL before the read.
     const stop = startPoll(
       (signal) =>
         read(signal)
           .then((config) => {
             if (cancelled) return;
             misses.current = 0;
+            const payload = JSON.stringify(config);
+            const unchanged = payload === previousPayload;
+            previousPayload = payload;
             setLoad((current) =>
-              current.status === "ready" &&
-              JSON.stringify(current.config) === JSON.stringify(config)
-                ? current
-                : { status: "ready", config },
+              current.status === "ready" && unchanged ? current : { status: "ready", config },
             );
           })
           .catch((cause: unknown) => {
@@ -120,7 +122,11 @@ export function App() {
       cancelled = true;
       stop();
     };
-  }, [retries]);
+  }, [retries, sessionEnded]);
+
+  if (sessionEnded) {
+    return <Notice title="Session ended">Run Leglas again to reopen your directions.</Notice>;
+  }
 
   if (load.status === "loading") return <Notice title="Starting Leglas…">{null}</Notice>;
 
@@ -173,6 +179,10 @@ export function App() {
 
   return (
     <Shell
+      localDraftRevision={load.config.localDraftRevision}
+      localDraftTitles={load.config.localDraftTitles}
+      onLocalDeleted={retry}
+      onSessionEnded={() => setSessionEnded(true)}
       previews={load.config.previews}
       project={load.config.project}
       scanPreviews={load.config.scanPreviews ?? true}

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
-/** Asks before a removed direction, or all of them, is deleted for good. */
-export function DeleteRemovedDialog({
+/** Asks before directions are cleared from the rail. */
+export function DeleteDirectionsDialog({
   busy,
   count,
   error,
@@ -9,6 +9,7 @@ export function DeleteRemovedDialog({
   name,
   onCancel,
   onConfirm,
+  scope,
 }: {
   busy: boolean;
   count: number;
@@ -17,22 +18,17 @@ export function DeleteRemovedDialog({
   name: string | null;
   onCancel: () => void;
   onConfirm: () => void;
+  scope: "removed" | "local";
 }) {
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
 
   useEffect(() => {
     const dialog = dialogRef.current;
 
     if (dialog === null) return;
     const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const onDialogCancel = (event: Event) => {
-      event.preventDefault();
-      onCancelRef.current();
-    };
+    const fallback = fallbackFocusRef.current;
 
     const onDialogKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
@@ -56,27 +52,36 @@ export function DeleteRemovedDialog({
       }
     };
 
-    dialog.addEventListener("cancel", onDialogCancel);
     dialog.addEventListener("keydown", onDialogKeyDown);
 
     if (!dialog.open) dialog.showModal();
     cancelRef.current?.focus();
 
     return () => {
-      dialog.removeEventListener("cancel", onDialogCancel);
       dialog.removeEventListener("keydown", onDialogKeyDown);
 
       if (dialog.open) dialog.close();
-      (returnTo?.isConnected ? returnTo : fallbackFocusRef.current)?.focus();
+      (scope === "local" || !returnTo?.isConnected ? fallback : returnTo)?.focus();
     };
-  }, []);
+  }, [fallbackFocusRef, scope]);
 
   const single = count === 1;
-  const title = single ? "Delete removed direction?" : "Clear removed directions?";
 
-  const description = single
-    ? `This permanently removes “${name ?? "this direction"}” from Leglas.`
-    : `This permanently removes all ${count} directions from Leglas.`;
+  const title =
+    scope === "local"
+      ? "Clear local directions?"
+      : single
+        ? "Delete removed direction?"
+        : "Clear removed directions?";
+
+  const description =
+    scope === "local"
+      ? `This removes ${count} local ${single ? "direction" : "directions"} from Leglas.`
+      : single
+        ? `This permanently removes “${name ?? "this direction"}” from Leglas.`
+        : `This permanently removes all ${count} directions from Leglas.`;
+
+  const confirmLabel = scope === "local" ? "Clear directions" : single ? "Delete" : "Delete all";
 
   return (
     <dialog
@@ -84,6 +89,10 @@ export function DeleteRemovedDialog({
       aria-labelledby="delete-removed-title"
       aria-modal="true"
       className="m-auto max-h-[calc(100dvh-3rem)] max-w-none overflow-visible border-0 bg-transparent p-0 text-left text-inherit backdrop:bg-black/50 backdrop:backdrop-blur-sm"
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget && !busy) onCancel();
       }}
@@ -123,7 +132,7 @@ export function DeleteRemovedDialog({
             onClick={onConfirm}
             type="button"
           >
-            {busy ? "Deleting…" : single ? "Delete" : "Delete all"}
+            {busy ? "Deleting…" : confirmLabel}
           </button>
         </div>
       </div>

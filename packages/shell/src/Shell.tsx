@@ -130,10 +130,11 @@ import { AttachButton } from "./composer/AttachButton.js";
 import { ModeChip } from "./composer/ModeChip.js";
 import { SendButton } from "./composer/SendButton.js";
 import { Pane } from "./stage/Pane.js";
+import { EndSessionDialog, useSessionCheck } from "./stage/EndSessionDialog.js";
 import { ToolsPopover } from "./stage/ToolsPopover.js";
 import { FONTS } from "./ui/fonts.js";
 import { HelpOverlay } from "./HelpOverlay.js";
-import { DeleteRemovedDialog } from "./rail/DeleteRemovedDialog.js";
+import { DeleteDirectionsDialog } from "./rail/DeleteDirectionsDialog.js";
 import type { Drag, DragMeta } from "./rail/drag.js";
 import { RailHeader } from "./rail/Header.js";
 import { RailRow, type RowSlot } from "./rail/Row.js";
@@ -195,17 +196,27 @@ const RAIL_FADE =
 
 type DeletePrompt = {
   error: string | null;
+  revision?: string | undefined;
+  scope: "removed" | "local";
   titles: readonly string[];
 };
 
 /** The Leglas chrome: the rail, its rows and composer, the stage and the floating tools widget. */
 export function Shell({
+  localDraftRevision,
+  localDraftTitles,
+  onLocalDeleted,
+  onSessionEnded,
   previews,
   project,
   scanPreviews = true,
   viewer,
   warnings = [],
 }: {
+  localDraftRevision?: string | undefined;
+  localDraftTitles?: readonly string[] | undefined;
+  onLocalDeleted?: () => void;
+  onSessionEnded: () => void;
   previews: Preview[];
   project: string;
   scanPreviews?: boolean;
@@ -219,12 +230,13 @@ export function Shell({
   const [helpOpen, setHelpOpen] = useState(false);
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
   const [mcpConnectOpen, setMcpConnectOpen] = useState(false);
-  const [deletingRemoved, setDeletingRemoved] = useState(false);
+  const [deletingDirections, setDeletingDirections] = useState(false);
   // Stable, so the window key listener attaches once.
   const onToggleSplit = useCallback(() => splitRef.current?.(), []);
   const onToggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const [widgetOpen, setWidgetOpen] = useState(false);
+  const session = useSessionCheck();
   // The way into the tools when the widget is switched off the stage.
   const onToggleTools = useCallback(() => setWidgetOpen((open) => !open), []);
   const onToggleNote = useCallback(() => setAnnotating((on) => !on), []);
@@ -234,6 +246,8 @@ export function Shell({
   );
 
   const st = useShellState({
+    localDraftTitles,
+    onLocalDeleted,
     previews,
     project,
     onToggleSplit,
@@ -244,7 +258,7 @@ export function Shell({
     onToggleNote: viewer === undefined ? onToggleNote : undefined,
     // While the keymap is showing it's the subject, not a way to drive what's
     // behind it. ? still closes it.
-    suspended: helpOpen || deletePrompt !== null || mcpConnectOpen,
+    suspended: helpOpen || deletePrompt !== null || mcpConnectOpen || session.check !== null,
     viewer: viewer === undefined ? undefined : { layout: viewer.layout },
     link,
   });
@@ -432,24 +446,26 @@ export function Shell({
   };
 
   const closeDeletePrompt = () => {
-    if (!deletingRemoved) setDeletePrompt(null);
+    if (!deletingDirections) setDeletePrompt(null);
   };
 
-  const confirmDeleteRemoved = async () => {
-    if (deletePrompt === null || deletingRemoved) return;
+  const confirmDeleteDirections = async () => {
+    if (deletePrompt === null || deletingDirections) return;
     const prompt = deletePrompt;
-    setDeletingRemoved(true);
+    setDeletingDirections(true);
     setDeletePrompt({ ...prompt, error: null });
 
     try {
-      await st.deleteRemoved(prompt.titles);
+      const count = await st.deleteFromRail(prompt.titles, prompt.scope, prompt.revision);
       setDeletePrompt(null);
       st.notify({
         kind: `delete:${prompt.titles.join("|")}`,
         message:
-          prompt.titles.length === 1
-            ? `${st.displayName(prompt.titles[0] ?? "")} permanently deleted`
-            : `${prompt.titles.length} removed directions permanently deleted`,
+          prompt.scope === "local"
+            ? `Cleared ${count} local ${count === 1 ? "direction" : "directions"}`
+            : prompt.titles.length === 1
+              ? `${st.displayName(prompt.titles[0] ?? "")} permanently deleted`
+              : `${prompt.titles.length} removed directions permanently deleted`,
         tone: "info",
         ttl: TOAST_TTL.plain,
       });
@@ -459,7 +475,7 @@ export function Shell({
         error: error instanceof Error ? error.message : "The directions could not be deleted.",
       });
     } finally {
-      setDeletingRemoved(false);
+      setDeletingDirections(false);
     }
   };
 
@@ -2690,7 +2706,13 @@ export function Shell({
                 {st.showHidden ? (
                   <button
                     className="rounded px-3 py-1.5 text-[11px] text-[#9CA3AF] transition-[color,scale] hover:text-red-300 active:scale-[0.96]"
-                    onClick={() => setDeletePrompt({ error: null, titles: [...st.prefs.hidden] })}
+                    onClick={() =>
+                      setDeletePrompt({
+                        error: null,
+                        scope: "removed",
+                        titles: [...st.prefs.hidden],
+                      })
+                    }
                     type="button"
                   >
                     Clear all
@@ -2725,7 +2747,9 @@ export function Shell({
                         </button>
                         <button
                           className="rounded text-[11px] text-[#84848C] transition-[color,scale] hover:text-red-300 active:scale-[0.96]"
-                          onClick={() => setDeletePrompt({ error: null, titles: [title] })}
+                          onClick={() =>
+                            setDeletePrompt({ error: null, scope: "removed", titles: [title] })
+                          }
                           type="button"
                         >
                           Delete
@@ -3396,11 +3420,29 @@ export function Shell({
         >
           <ToolsPopover
             applyOverlayPref={applyOverlayPref}
+            canClearLocal={st.localTitles.length > 0}
             copied={st.copied?.kind === "reference" && st.copied.title === st.active}
             fontKey={activeFont.key}
             href={st.urlFor(st.active)}
             notify={st.notify}
+            onClearLocal={() => {
+              setWidgetOpen(false);
+              setDeletePrompt({
+                error: null,
+                scope: "local",
+                titles: st.localTitles,
+                revision: localDraftRevision,
+              });
+            }}
             onCopyReference={() => st.copyReference(st.active)}
+            onEndSession={
+              viewing
+                ? undefined
+                : () => {
+                    setWidgetOpen(false);
+                    void session.start();
+                  }
+            }
             onShortcuts={() => {
               setWidgetOpen(false);
               setHelpOpen(true);
@@ -3478,6 +3520,16 @@ export function Shell({
       )}
 
       {helpOpen ? <HelpOverlay mac={IS_MAC} onClose={closeHelp} viewer={viewing} /> : null}
+      {session.check !== null && (
+        <EndSessionDialog
+          check={session.check}
+          onCancel={session.cancel}
+          onRetry={() => void session.start()}
+          onEnded={onSessionEnded}
+          returnFocusRef={st.prefs.showWidget ? widgetButtonRef : searchRef}
+        />
+      )}
+
       {mcpConnectOpen ? (
         <McpConnectDialog
           connected={requestSnapshot.agent.attached}
@@ -3486,16 +3538,19 @@ export function Shell({
         />
       ) : null}
       {deletePrompt !== null ? (
-        <DeleteRemovedDialog
-          busy={deletingRemoved}
+        <DeleteDirectionsDialog
+          busy={deletingDirections}
           count={deletePrompt.titles.length}
           error={deletePrompt.error}
-          fallbackFocusRef={searchRef}
+          fallbackFocusRef={
+            deletePrompt.scope === "local" && st.prefs.showWidget ? widgetButtonRef : searchRef
+          }
           name={
             deletePrompt.titles.length === 1 ? st.displayName(deletePrompt.titles[0] ?? "") : null
           }
           onCancel={closeDeletePrompt}
-          onConfirm={() => void confirmDeleteRemoved()}
+          onConfirm={() => void confirmDeleteDirections()}
+          scope={deletePrompt.scope}
         />
       ) : null}
     </main>

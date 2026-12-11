@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import lockfile from "proper-lockfile";
 
 import { normalizeConfig, type Preview } from "./config.js";
 
@@ -29,6 +30,22 @@ async function writeRegistry(path: string, stored: readonly object[]): Promise<v
     await rm(temporary, { force: true }).catch(() => {});
     throw cause;
   });
+}
+
+async function withRegistryLock<T>(cwd: string, mutate: () => Promise<T>): Promise<T> {
+  const path = join(cwd, LOCAL_PREVIEWS_PATH);
+  await mkdir(dirname(path), { recursive: true });
+
+  const release = await lockfile.lock(path, {
+    realpath: false,
+    retries: { retries: 60, factor: 1, minTimeout: 200, maxTimeout: 200 },
+  });
+
+  try {
+    return await mutate();
+  } finally {
+    await release();
+  }
 }
 
 export type AddInput = {
@@ -111,49 +128,53 @@ export async function addLocalPreview(
   input: AddInput,
   shared: readonly Preview[],
 ): Promise<{ ok: boolean; error?: string }> {
-  const existing = await readLocalPreviews(cwd);
+  return withRegistryLock(cwd, async () => {
+    const existing = await readLocalPreviews(cwd);
 
-  if (existing.errors.length > 0) {
-    return { ok: false, error: existing.errors.join(" ") };
-  }
+    if (existing.errors.length > 0) {
+      return { ok: false, error: existing.errors.join(" ") };
+    }
 
-  const taken = [...shared, ...existing.previews].some((preview) => preview.title === input.title);
+    const taken = [...shared, ...existing.previews].some(
+      (preview) => preview.title === input.title,
+    );
 
-  if (taken) {
-    return {
-      ok: false,
-      error: `A preview called ${JSON.stringify(input.title)} already exists. Titles identify previews, so they have to be unique.`,
-    };
-  }
+    if (taken) {
+      return {
+        ok: false,
+        error: `A preview called ${JSON.stringify(input.title)} already exists. Titles identify previews, so they have to be unique.`,
+      };
+    }
 
-  const candidate: JsonRecord = { title: input.title };
+    const candidate: JsonRecord = { title: input.title };
 
-  if (input.url !== undefined) candidate.url = input.url;
+    if (input.url !== undefined) candidate.url = input.url;
 
-  if (input.note !== undefined) candidate.note = input.note;
+    if (input.note !== undefined) candidate.note = input.note;
 
-  if (input.tags !== undefined) candidate.tags = [...input.tags];
+    if (input.tags !== undefined) candidate.tags = [...input.tags];
 
-  if (input.branch !== undefined) candidate.branch = input.branch;
+    if (input.branch !== undefined) candidate.branch = input.branch;
 
-  if (input.file !== undefined) candidate.file = input.file;
+    if (input.file !== undefined) candidate.file = input.file;
 
-  if (input.basedOn !== undefined) candidate.basedOn = input.basedOn;
+    if (input.basedOn !== undefined) candidate.basedOn = input.basedOn;
 
-  if (input.askedFor !== undefined) candidate.askedFor = input.askedFor;
+    if (input.askedFor !== undefined) candidate.askedFor = input.askedFor;
 
-  const check = normalizeConfig({ previews: [candidate] }, { requireDevCommand: false });
+    const check = normalizeConfig({ previews: [candidate] }, { requireDevCommand: false });
 
-  if (check.config === null) {
-    return { ok: false, error: check.errors.join(" ") };
-  }
+    if (check.config === null) {
+      return { ok: false, error: check.errors.join(" ") };
+    }
 
-  await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), [
-    ...existing.previews.map(toStored),
-    candidate,
-  ]);
+    await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), [
+      ...existing.previews.map(toStored),
+      candidate,
+    ]);
 
-  return { ok: true };
+    return { ok: true };
+  });
 }
 
 /**
@@ -171,12 +192,52 @@ function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & 
  * leave the rail with their code.
  */
 export async function dropLocalPreviews(cwd: string, titles: readonly string[]): Promise<number> {
-  const existing = await readLocalPreviews(cwd);
-  const keep = existing.previews.filter((preview) => !titles.includes(preview.title));
+  const result = await removeLocalPreviews(cwd, titles);
 
-  if (keep.length === existing.previews.length) return 0;
+  return result.deleted;
+}
 
-  await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
+export function draftRevision(previews: readonly LocalPreview[]): string {
+  return createHash("sha256").update(JSON.stringify(previews)).digest("base64url");
+}
 
-  return existing.previews.length - keep.length;
+/** Check the confirmed drafts and remove them in one locked registry update. */
+export async function removeLocalPreviews(
+  cwd: string,
+  titles: readonly string[],
+  confirmation?: { revision: string | undefined },
+) {
+  return withRegistryLock(cwd, async () => {
+    const existing = await readLocalPreviews(cwd);
+
+    if (existing.errors.length > 0) {
+      return { deleted: 0, error: existing.errors.join(" "), status: 409 };
+    }
+
+    const selected = new Set(titles);
+    const matches = existing.previews.filter((preview) => selected.has(preview.title));
+
+    if (confirmation?.revision !== undefined && draftRevision(matches) !== confirmation.revision) {
+      return {
+        deleted: 0,
+        error: "The drafts changed. Cancel and reopen Clear local directions to review them.",
+        status: 409,
+      };
+    }
+
+    if (confirmation && matches.length !== selected.size) {
+      return {
+        deleted: 0,
+        error: "Only machine-local directions can be deleted from the registry.",
+        status: 400,
+      };
+    }
+
+    if (matches.length === 0) return { deleted: 0 };
+    const keep = existing.previews.filter((preview) => !selected.has(preview.title));
+
+    await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
+
+    return { deleted: matches.length };
+  });
 }

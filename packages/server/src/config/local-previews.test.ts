@@ -73,6 +73,25 @@ describe("a variant's origin", () => {
   });
 });
 
+test("a clear and registrations can overlap without losing either operation", async () => {
+  const dir = scratch();
+
+  await addLocalPreview(dir, { title: "Old draft", url: "/?draft=old" }, shared);
+
+  const [cleared, first, second] = await Promise.all([
+    dropLocalPreviews(dir, ["Old draft"]),
+    addLocalPreview(dir, { title: "New draft", url: "/?draft=new" }, shared),
+    addLocalPreview(dir, { title: "Other draft", url: "/?draft=other" }, shared),
+  ]);
+
+  expect(cleared).toBe(1);
+  expect(first.ok && second.ok).toBe(true);
+  expect((await readLocalPreviews(dir)).previews.map((preview) => preview.title).sort()).toEqual([
+    "New draft",
+    "Other draft",
+  ]);
+});
+
 describe("readLocalPreviews", () => {
   test("returns nothing when the project has never added one", async () => {
     const result = await readLocalPreviews(scratch());

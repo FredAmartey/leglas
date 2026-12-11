@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +9,7 @@ import { startServer, type UpdateService, type UpdateStatus } from "@leglas/serv
 
 import { detectNoAgents } from "../../server/src/test-helpers.js";
 
+import { startViewer } from "./bin-start.js";
 import { run, runWithServices, type RunDeps } from "./run.js";
 
 import type { inspectLocalDevServer } from "./dev-server-owner.js";
@@ -76,6 +79,7 @@ function harness() {
 }
 
 type ViewerConfig = {
+  devServer: string;
   warnings: string[];
   previews: { title: string; url?: string; state?: { status: string } }[];
 };
@@ -281,6 +285,168 @@ describe("startup update notice", () => {
       expect(await response.json()).toEqual(status);
       await result.stop();
       expect(updates.close).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+describe("ending the viewer", () => {
+  test("a terminal signal cancels a preview server before it listens", async () => {
+    const cwd = projectWith(`
+      export default {
+        devServer: "http://127.0.0.1:1",
+        devCommand: "node starting.mjs {port}",
+        previews: [{ title: "Page", url: "/" }]
+      };
+    `);
+
+    writeFileSync(
+      join(cwd, "starting.mjs"),
+      `import { writeFileSync } from "node:fs";
+       writeFileSync("app.pid", String(process.pid));
+       setInterval(() => {}, 1000);`,
+    );
+
+    const pidFile = join(cwd, "app.pid");
+    const exit = vi.fn<(code: number) => void>();
+    const target = new EventEmitter();
+
+    const starting = startViewer(
+      { cwd, json: true, open: false, port: 0, userPort: undefined, configPath: undefined },
+      {
+        entry: process.argv[1] ?? "leglas",
+        version: "1.4.0",
+        open: async () => {},
+        handoff: { spawn, exit, target },
+      },
+    );
+
+    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 8000 });
+
+    const pid = Number(readFileSync(pidFile, "utf8"));
+
+    expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+
+    try {
+      target.emit("SIGINT");
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0), { timeout: 5000 });
+      await starting;
+      expect(() => process.kill(pid, 0)).toThrow();
+    } finally {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The expected shutdown already reaped it.
+      }
+    }
+  });
+
+  test.each(["managed", "external", "none", "offline", "exited"] as const)(
+    "ends the Leglas listener with preview server status %s",
+    async (app) => {
+      const cwd = await (async () => {
+        if (app === "external") {
+          return (await appProject('[{ title: "Page", url: "/" }]')).dir;
+        }
+
+        if (app === "offline") {
+          return projectWith(
+            'export default { devServer: "http://127.0.0.1:1", previews: [{ title: "Page", url: "/" }] };',
+          );
+        }
+
+        if (app === "managed" || app === "exited") {
+          const dir = projectWith(`
+            export default {
+              devServer: "http://127.0.0.1:1",
+              devCommand: "node app.mjs {port}",
+              previews: [{ title: "Page", url: "/" }]
+            };
+          `);
+
+          writeFileSync(
+            join(dir, "app.mjs"),
+            `import { createServer } from "node:http";
+             const server = createServer((request, response) => {
+               if (request.url === "/stop") server.close();
+               response.end("app");
+             });
+             server.listen(Number(process.argv[2]), "127.0.0.1");`,
+          );
+
+          return dir;
+        }
+
+        const dir = projectWith(
+          'export default { previews: [{ title: "Page", file: "page.html" }] };',
+        );
+
+        writeFileSync(join(dir, "page.html"), "<h1>Page</h1>");
+
+        return dir;
+      })();
+
+      const exit = vi.fn<(code: number) => void>();
+      let url = "";
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
+      try {
+        await startViewer(
+          { cwd, json: true, open: true, port: 0, userPort: undefined, configPath: undefined },
+          {
+            entry: process.argv[1] ?? "leglas",
+            version: "1.4.0",
+            open: async (opened) => {
+              url = opened;
+            },
+            run: async (options, deps) => {
+              const running = await runWithServices(options, deps, {
+                startServer: quietServer,
+                inspectLocalDevServer: inspectDevServer,
+              });
+
+              stopping.push(running.stop);
+
+              return running;
+            },
+            handoff: { spawn, exit, target: new EventEmitter() },
+          },
+        );
+        const api = `${url}/api`;
+        const config = await configAt(url.replace(/\/leglas$/, ""));
+
+        if (app === "exited") {
+          expect(await (await fetch(`${config.devServer}/stop`)).text()).toBe("app");
+          await expect(fetch(config.devServer)).rejects.toThrow();
+        }
+
+        expect(await (await fetch(`${api}/session`)).json()).toEqual({
+          app: app === "offline" || app === "exited" ? "none" : app,
+          building: false,
+          sharing: false,
+        });
+        expect((await fetch(`${api}/session`, { method: "POST" })).status).toBe(400);
+
+        const ended = await fetch(`${api}/session`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        });
+
+        expect(ended.status).toBe(202);
+        expect(await ended.json()).toEqual({ ok: true });
+        await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(0), { timeout: 8000 });
+        await expect(fetch(`${api}/config`)).rejects.toThrow();
+
+        if (app === "external") {
+          expect(await (await fetch(config.devServer)).text()).toBe("app");
+        }
+
+        if (app === "managed") {
+          await expect(fetch(config.devServer)).rejects.toThrow();
+        }
+      } finally {
+        stdout.mockRestore();
+      }
     },
   );
 });

@@ -204,6 +204,8 @@ export type RunDeps = {
     log(line: string): void;
     /** The CLI supplies updates; programmatic hosts can omit them. */
     updates?: UpdateService;
+    endSession?: () => void;
+    startupSignal?: AbortSignal;
 };
 export type RunOptions = {
     /** Port for Leglas itself. Undefined means the server's default. */

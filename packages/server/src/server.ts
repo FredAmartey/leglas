@@ -57,8 +57,10 @@ import { findConfigFile } from "./config/find-config.js";
 import {
   LOCAL_PREVIEWS_PATH,
   addLocalPreview,
+  draftRevision,
   dropLocalPreviews,
   readLocalPreviews,
+  removeLocalPreviews,
 } from "./config/local-previews.js";
 import {
   ANNOTATIONS_PATH,
@@ -213,6 +215,7 @@ export type ServerOptions = {
    * answer 404; the CLI's service also learns the real port for its restart.
    */
   updates?: UpdateService;
+  session?: { app: "managed" | "external" | "none"; end: () => void };
 };
 
 export type RunningServer = {
@@ -979,25 +982,37 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
    * would load the wrong page. The rail holds those until the restart the CLI
    * asks for.
    */
-  const livePreviewDefinitions = async (): Promise<Preview[]> => {
-    const localRead = await readLocalPreviews(cwd).catch(() => null);
-    const local = localRead?.errors.length === 0 ? localRead.previews : [];
-    const localTitles = new Set(local.map((entry) => entry.title));
-    const bootConfig = config?.previews ?? [];
+  const readLiveConfig = async () => {
+    const boot = config?.previews ?? [];
+    const local = await readLocalPreviews(cwd).catch(() => null);
 
-    const boot =
-      localRead === null || localRead.errors.length > 0
-        ? bootConfig
-        : bootConfig.filter((entry) => entry.local !== true || localTitles.has(entry.title));
+    if (local === null || local.errors.length > 0) {
+      return { previews: boot, localDraftTitles: [] };
+    }
 
-    const known = new Set(boot.map((entry) => entry.title));
+    const previews = boot.filter((entry) => entry.local !== true);
+    const shared = new Set(previews.map((entry) => entry.title));
+    const mounted = new Map(boot.map((entry) => [entry.title, entry]));
 
-    const fresh = local.filter(
-      (entry) => !known.has(entry.title) && entry.branch === undefined && entry.file === undefined,
-    );
+    for (const entry of local.previews) {
+      if (shared.has(entry.title)) continue;
+      const original = mounted.get(entry.title);
 
-    return [...boot, ...fresh];
+      if (entry.file !== undefined) {
+        if (original?.file === entry.file) previews.push({ ...entry, url: original.url });
+      } else if (entry.branch === undefined || original?.branch === entry.branch) {
+        previews.push(entry);
+      }
+    }
+
+    return {
+      previews,
+      localDraftTitles: local.previews.map((entry) => entry.title),
+      localDraftRevision: draftRevision(local.previews),
+    };
   };
+
+  const livePreviewDefinitions = async (): Promise<Preview[]> => (await readLiveConfig()).previews;
 
   const livePreviews = async (): Promise<Preview[]> =>
     (await livePreviewDefinitions()).map(readyPreview).filter((preview) => preview !== null);
@@ -1082,6 +1097,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       : sendJson(res, 409, { ok: false, error: `Nothing to ${action} there right now.` });
   };
 
+  let endingSession = false;
+
   const handleRequest = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1126,6 +1143,73 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
     if (context.remote && path.startsWith(`${LEGLAS_PREFIX}/api/`)) {
       return sendJson(res, 403, { error: "Not available to viewers." });
+    }
+
+    if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "GET") {
+      const session = options.session;
+
+      if (!isTrustedMutation(req)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: "Open Leglas on this machine to end the session.",
+        });
+      }
+
+      if (session === undefined) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: "End the session from the process that launched Leglas.",
+        });
+      }
+
+      const building =
+        generations
+          ?.snapshot()
+          .some((job) => job.state === "planning" || job.state === "building") ?? false;
+
+      const report = (app: typeof session.app) =>
+        sendJson(res, 200, {
+          app,
+          building: building || (runner?.snapshot().running ?? false),
+          sharing: shares?.status() != null,
+        });
+
+      if (session.app === "none") return report("none");
+
+      return void probe(target).then((reachable) => report(reachable ? session.app : "none"));
+    }
+
+    if (path === `${LEGLAS_PREFIX}/api/session` && req.method === "POST") {
+      const session = options.session;
+
+      if (session === undefined) {
+        return sendJson(res, 404, {
+          ok: false,
+          error: "End the session from the process that launched Leglas.",
+        });
+      }
+
+      if (!hasJsonBody(req)) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: "End the session from the Leglas tools menu.",
+        });
+      }
+
+      if (options.updates?.status().phase.status === "restarting") {
+        return sendJson(res, 409, {
+          ok: false,
+          error: "Leglas is restarting. Try again when it’s ready.",
+        });
+      }
+
+      res.once("finish", () => {
+        if (endingSession) return;
+        endingSession = true;
+        session.end();
+      });
+
+      return sendJson(res, 202, { ok: true });
     }
 
     if (path === `${LEGLAS_PREFIX}/api/generate` && req.method === "GET") {
@@ -1355,66 +1439,23 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/config`) {
-      // Local previews are re-read per request, so a direction registered with
-      // the interface open appears without a restart. Only plain url previews
-      // join live; branches and files wait for the restart the CLI mentions. A
-      // local file that fails to read or validate changes nothing.
-      const boot = config?.previews ?? [];
       const errors = [...configErrors];
       const notice = configStalenessNotice(cwd, bootConfigSnapshot, snapshotConfig(cwd));
 
       if (notice !== null) errors.push(notice);
 
-      return void readLocalPreviews(cwd)
-        .then(({ previews: local, errors: localErrors }) => {
-          if (localErrors.length > 0) {
-            return sendConditionalJson(req, res, {
-              project,
-              devServer: target,
-              scanPreviews: config?.scanPreviews ?? true,
-              previews: previewsForConfig(boot),
-              errors,
-              warnings: configWarnings,
-            });
-          }
-
-          const localTitles = new Set(local.map((preview) => preview.title));
-
-          // Local directions present at boot stay fully resolved, mounts and
-          // branch servers included, and leave the payload as soon as they're
-          // deleted from the registry.
-          const currentBoot = boot.filter(
-            (preview) => preview.local !== true || localTitles.has(preview.title),
-          );
-
-          const known = new Set(currentBoot.map((preview) => preview.title));
-
-          const fresh = local.filter(
-            (preview) =>
-              !known.has(preview.title) &&
-              preview.branch === undefined &&
-              preview.file === undefined,
-          );
-
-          sendConditionalJson(req, res, {
-            project,
-            devServer: target,
-            scanPreviews: config?.scanPreviews ?? true,
-            previews: previewsForConfig([...currentBoot, ...fresh]),
-            errors,
-            warnings: configWarnings,
-          });
-        })
-        .catch(() =>
-          sendConditionalJson(req, res, {
-            project,
-            devServer: target,
-            scanPreviews: config?.scanPreviews ?? true,
-            previews: previewsForConfig(boot),
-            errors,
-            warnings: configWarnings,
-          }),
-        );
+      return void readLiveConfig().then(({ previews, localDraftTitles, localDraftRevision }) =>
+        sendConditionalJson(req, res, {
+          project,
+          devServer: target,
+          scanPreviews: config?.scanPreviews ?? true,
+          previews: previewsForConfig(previews),
+          localDraftTitles,
+          localDraftRevision,
+          errors,
+          warnings: configWarnings,
+        }),
+      );
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/framing` && req.method === "GET") {
@@ -1531,29 +1572,24 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           });
         }
 
+        const revision = parsed.revision;
+
+        if (revision !== undefined && !isString(revision)) {
+          return sendJson(res, 400, { ok: false, error: "Expected a draft revision string." });
+        }
+
         const unique = [...new Set(titles)];
 
         try {
-          const local = await readLocalPreviews(cwd);
+          const result = await removeLocalPreviews(cwd, unique, { revision });
 
-          if (local.errors.length > 0) {
-            return sendJson(res, 409, { ok: false, error: local.errors.join(" ") });
+          if (result.error !== undefined) {
+            return sendJson(res, result.status, { ok: false, error: result.error });
           }
 
-          const localTitles = new Set(local.previews.map((preview) => preview.title));
-          const unknown = unique.filter((title) => !localTitles.has(title));
-
-          if (unknown.length > 0) {
-            return sendJson(res, 400, {
-              ok: false,
-              error: "Only machine-local directions can be deleted from the registry.",
-            });
-          }
-
-          const deleted = await dropLocalPreviews(cwd, unique);
           await noteDirections(cwd, unique, "remove");
 
-          return sendJson(res, 200, { ok: true, deleted });
+          return sendJson(res, 200, { ok: true, deleted: result.deleted });
         } catch {
           return sendJson(res, 500, {
             ok: false,

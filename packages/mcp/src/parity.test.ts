@@ -225,6 +225,10 @@ const ROUTES = {
   "POST /api/update/check": without(UPDATE),
   "POST /api/update/skip": without(UPDATE),
   "POST /api/update/install": without(UPDATE),
+  "GET /api/session": without("the status shown to the person ending their local session"),
+  "POST /api/session": without(
+    "the session owner's confirmation. The launching terminal can stop it with Ctrl+C",
+  ),
   "GET /api/share": tool("share"),
   "POST /api/share": tool("share"),
   "POST /api/share/update": without(

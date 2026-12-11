@@ -130,6 +130,56 @@ describe("startWorktree", () => {
 });
 
 describe("startAppProcess", () => {
+  test.skipIf(process.platform === "win32")(
+    "stops a descendant that keeps serving after the dev command exits on SIGTERM",
+    async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "leglas-stop-app-"));
+      writeFileSync(
+        join(cwd, "serve.mjs"),
+        `import { fork } from "node:child_process";
+         import { createServer } from "node:http";
+         const child = fork("stubborn.mjs", { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+         child.once("message", (port) => {
+           createServer((_request, response) => response.end(port + " " + child.pid))
+             .listen(Number(process.argv[2]), "127.0.0.1");
+         });`,
+      );
+      writeFileSync(
+        join(cwd, "stubborn.mjs"),
+        `import { createServer } from "node:http";
+         process.on("SIGTERM", () => {});
+         const server = createServer((_request, response) => response.end("still serving"));
+         server.listen(0, "127.0.0.1", () => process.send(server.address().port));`,
+      );
+
+      const app = await startAppProcess({
+        cwd,
+        devCommand: "node serve.mjs {port}",
+        label: "an app with a background server",
+      });
+
+      cleanups.push(app.stop);
+
+      const [port, pid] = (await (await fetch(app.url)).text()).split(" ").map(Number);
+
+      const descendant = `http://127.0.0.1:${port}`;
+
+      try {
+        expect(await (await fetch(descendant)).text()).toBe("still serving");
+        await app.stop();
+        await expect(fetch(descendant)).rejects.toThrow();
+      } finally {
+        if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // The expected cleanup already stopped it.
+          }
+        }
+      }
+    },
+  );
+
   /**
    * The fixture above serves `127.0.0.1` to match the probe, so neither matches
    * a real dev server. Vite binds `localhost`, which resolves to `::1` first on

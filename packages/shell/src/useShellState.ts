@@ -21,7 +21,7 @@ import { dismissToast, pushToast, TOAST_TTL, type Toast } from "./ui/toasts.js";
 import { adoptLayout, viewerPrefsRaw } from "./share/share.js";
 import { openLink, withoutLink, type InterfaceLink } from "./link.js";
 import type { BranchPreviewState, Preview, ShareLayout } from "./types.js";
-import { refusal } from "./net/api.js";
+import { readJson, refusal } from "./net/api.js";
 
 /**
  * The engine under every shell body: prefs, selection, search, rename and
@@ -38,6 +38,8 @@ import { refusal } from "./net/api.js";
 export type CopyKind = "link" | "reference";
 
 export type ShellStateProps = {
+  localDraftTitles?: readonly string[] | undefined;
+  onLocalDeleted?: (() => void) | undefined;
   previews: readonly Preview[];
   project: string;
   /** Invoked by the compare shortcut; the split itself lives in the shell. */
@@ -61,6 +63,8 @@ export type ShellStateProps = {
 };
 
 export function useShellState({
+  localDraftTitles,
+  onLocalDeleted,
   previews,
   project,
   onToggleSplit,
@@ -101,6 +105,12 @@ export function useShellState({
   });
 
   const [prefs, setPrefs] = useState<Prefs>(start.prefs);
+
+  const [unregistered, setUnregistered] = useState<{
+    previews: readonly Preview[];
+    titles: readonly string[];
+  } | null>(null);
+
   const byTitle = new Map(previews.map((preview) => [preview.title, preview]));
   const [active, setActiveRaw] = useState<string>(start.active);
   const nested = typeof window !== "undefined" && window.self !== window.top;
@@ -253,9 +263,18 @@ export function useShellState({
     );
   };
 
-  const titles = previews
-    .map((preview) => preview.title)
-    .filter((title) => !prefs.deleted.includes(title));
+  const pendingRemoval = new Set(unregistered?.previews === previews ? unregistered.titles : []);
+  const deleted = new Set(prefs.deleted);
+
+  const titles = previews.flatMap(({ title, local }) =>
+    deleted.has(title) || (local && pendingRemoval.has(title)) ? [] : [title],
+  );
+
+  const registrations =
+    localDraftTitles ??
+    previews.flatMap((preview) => (preview.local === true ? [preview.title] : []));
+
+  const localTitles = registrations.filter((title) => !pendingRemoval.has(title));
 
   // Recomputed every render, so previews an agent registers mid-session get
   // rows at once.
@@ -359,36 +378,60 @@ export function useShellState({
   };
 
   /**
-   * Clears removed directions for good. Machine-local ones also leave the
-   * registry on disk; shared ones keep their config and stay off this rail by
-   * tombstone.
+   * Shared directions stay off the rail by tombstone. Local ones leave the registry
+   * and stay out of the current preview snapshot until the server updates it.
    */
-  const deleteRemoved = async (removeTitles: readonly string[]) => {
-    const unique = [...new Set(removeTitles)].filter((title) => prefs.hidden.includes(title));
-    const local = unique.filter((title) => byTitle.get(title)?.local === true);
+  const deleteFromRail = async (
+    removeTitles: readonly string[],
+    scope: "removed" | "local",
+    revision?: string,
+  ) => {
+    const registered = new Set(localTitles);
 
-    if (local.length > 0) {
+    const unique = [...new Set(removeTitles)].filter(
+      (title) => scope === "local" || prefs.hidden.includes(title),
+    );
+
+    // A draft can share a title with a direction added to project config later.
+    const isShared = (title: string) => byTitle.has(title) && byTitle.get(title)?.local !== true;
+
+    const local = new Set(
+      unique.filter((title) => scope === "local" || (registered.has(title) && !isShared(title))),
+    );
+
+    let count = 0;
+
+    if (local.size > 0) {
       const response = await fetch("/leglas/api/previews/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ titles: local }),
+        body: JSON.stringify({ titles: [...local], revision }),
       });
 
       if (!response.ok) {
+        if (response.status === 409) onLocalDeleted?.();
         throw await refusal(response, "The directions could not be deleted from Leglas.");
       }
+
+      count = (await readJson<{ deleted: number }>(response)).deleted;
+      setUnregistered({ previews, titles: [...pendingRemoval, ...local] });
+      onLocalDeleted?.();
     }
 
-    const removed = new Set(unique);
-    setPrefs((current) => deleteDirections(current, unique));
+    const railTitles = scope === "local" ? unique.filter((title) => !isShared(title)) : unique;
+    const removed = new Set(railTitles);
+    const tombstones = railTitles.filter((title) => !local.has(title));
+    setPrefs((current) => deleteDirections(current, railTitles, tombstones));
     setMounted((current) => current.filter((title) => !removed.has(title)));
 
-    if (unique.includes(active)) {
+    if (removed.has(active)) {
       const next = ordered.find((title) => !removed.has(title) && !prefs.hidden.includes(title));
       setActiveRaw(next ?? "");
     }
 
     if (prefs.hidden.every((title) => removed.has(title))) setShowHidden(false);
+
+    return count;
   };
 
   /**
@@ -688,7 +731,7 @@ export function useShellState({
     copied,
     copyLink,
     copyReference,
-    deleteRemoved,
+    deleteFromRail,
     displayName,
     dismissToast: dismiss,
     dragFolded,
@@ -699,6 +742,7 @@ export function useShellState({
     lanes,
     insets,
     loaded,
+    localTitles: pendingRemoval.size === 0 ? localTitles : [],
     markLoaded,
     matches,
     nested,

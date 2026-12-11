@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { AgentsPayload } from "./agents/agent-api.js";
 import type { AgentStatus, RequestStatus } from "./agents/request-status.js";
+import { App } from "./App.js";
 import { Shell } from "./Shell.js";
 import type { Preview, ViewerInfo } from "./types.js";
 import type { JsonValue } from "./json.js";
@@ -145,6 +146,7 @@ function serve(
 let root: Root;
 
 async function mount(props: {
+  localDraftTitles?: readonly string[];
   requests?: RequestStatus[];
   viewer?: ViewerInfo;
   previews?: Preview[];
@@ -156,21 +158,27 @@ async function mount(props: {
   reads?: Record<string, JsonValue>;
 }): Promise<Sent[]> {
   const sent = serve(props.requests, props.framing, props.health, props.reads);
+  await render(
+    <Shell
+      localDraftTitles={props.localDraftTitles}
+      onSessionEnded={() => {}}
+      previews={props.previews ?? PREVIEWS}
+      project="a-project"
+      scanPreviews={props.scan ?? false}
+      viewer={props.viewer}
+    />,
+  );
+
+  return sent;
+}
+
+async function render(element: ReactNode): Promise<void> {
   document.body.innerHTML = `<div id="root"></div>`;
   root = createRoot(must(document.getElementById("root"), "the root"));
   await act(async () => {
-    root.render(
-      <Shell
-        previews={props.previews ?? PREVIEWS}
-        project="a-project"
-        scanPreviews={props.scan ?? false}
-        viewer={props.viewer}
-      />,
-    );
+    root.render(element);
     await vi.advanceTimersByTimeAsync(1500);
   });
-
-  return sent;
 }
 
 async function after(action: () => void, wait = 450): Promise<void> {
@@ -370,6 +378,7 @@ describe("a direction taken off the rail from outside", () => {
     await act(async () => {
       root.render(
         <Shell
+          onSessionEnded={() => {}}
           previews={PREVIEWS.filter((preview) => preview.title !== "Menu")}
           project="a-project"
           scanPreviews={false}
@@ -732,7 +741,13 @@ describe("building directions", () => {
 
     await act(async () => {
       root.render(
-        <Shell previews={next} project="a-project" scanPreviews={false} viewer={undefined} />,
+        <Shell
+          onSessionEnded={() => {}}
+          previews={next}
+          project="a-project"
+          scanPreviews={false}
+          viewer={undefined}
+        />,
       );
       await vi.advanceTimersByTimeAsync(16_000);
     });
@@ -1134,6 +1149,184 @@ describe("what assistive technology is told", () => {
   });
 });
 
+describe("clearing local directions", () => {
+  test("shows an identical draft added back before the next config read", async () => {
+    const config = {
+      project: "a-project",
+      devServer: "http://localhost:3000",
+      previews: [
+        { title: "Table", url: "/", tags: [] },
+        { title: "Menu", url: "/menu", tags: [], local: true },
+      ],
+      localDraftTitles: ["Menu"],
+      localDraftRevision: "menu-at-confirmation",
+      errors: [],
+      scanPreviews: false,
+    };
+
+    const sent = serve(undefined, undefined, undefined, { config });
+    await render(<App />);
+    await after(() => key("T"));
+    await after(() => click(button("Clear local directions")));
+    await after(() => click(button("Clear directions")));
+    expect(sent).toContainEqual({
+      path: "/leglas/api/previews/delete",
+      body: { titles: ["Menu"], revision: "menu-at-confirmation" },
+    });
+    await after(() => {}, FALLBACK_MS);
+    expect(rows()).toEqual(["Table", "Menu"]);
+  });
+
+  test("counts current drafts, including removed drafts and a re-registered title", async () => {
+    localStorage.setItem(
+      "leglas:a-project",
+      JSON.stringify({ hidden: ["Menu"], deleted: ["Olive"], renames: { Table: "Shared table" } }),
+    );
+
+    const sent = await mount({
+      localDraftTitles: ["Menu", "Counter", "Olive", "Paper", "Table"],
+      previews: PREVIEWS.map((preview) =>
+        preview.title !== "Table" ? { ...preview, local: true } : preview,
+      ),
+    });
+
+    await after(() => click(row("Counter")));
+    await after(() => key("T"));
+    await after(() => click(button("Clear local directions")));
+    const dialog = find<HTMLDialogElement>('dialog[role="alertdialog"]');
+
+    expect(dialog.textContent).toContain("5 local directions");
+    expect(sent).toEqual([]);
+
+    await after(() => click(button("Cancel")));
+    expect(rows()).toEqual(["Table", "Counter"]);
+    expect(onStage()).toEqual(["Counter"]);
+    expect(sent).toEqual([]);
+
+    await after(() => key("T"));
+    await after(() => click(button("Clear local directions")));
+    await after(() => click(find('dialog[role="alertdialog"] button:last-child')));
+    expect(sent).toEqual([
+      {
+        path: "/leglas/api/previews/delete",
+        body: { titles: ["Menu", "Counter", "Olive", "Paper", "Table"] },
+      },
+    ]);
+    expect(rows()).toEqual(["Table"]);
+    expect(row("Table").textContent).toContain("Shared table");
+    expect(onStage()).toEqual(["Table"]);
+    expect(document.body.textContent).not.toContain("Show removed");
+
+    await after(() => key("T"));
+    expect(button("Clear local directions").disabled).toBe(true);
+  });
+});
+
+describe("ending a session from the tools", () => {
+  const config = {
+    project: "a-project",
+    devServer: "http://localhost:3000",
+    previews: [{ title: "Table", url: "/?hero=table", tags: [] }],
+    errors: [],
+    scanPreviews: false,
+  };
+
+  test("names the active work and shares, and waits for confirmation", async () => {
+    const sent = serve(undefined, undefined, undefined, {
+      config,
+      session: { app: "managed", building: true, sharing: true },
+    });
+
+    await render(<App />);
+    await after(() => key("T"));
+    await after(() => click(button("End session")));
+    const dialog = find<HTMLDialogElement>('dialog[role="alertdialog"]');
+
+    expect(dialog.textContent).toContain("The preview server will stop.");
+    expect(dialog.textContent).toContain("Work in progress will stop.");
+    expect(dialog.textContent).toContain("Active share links will close.");
+    expect(sent).toEqual([]);
+
+    await after(() => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    expect(dialog.isConnected).toBe(false);
+    expect(onStage()).toEqual(["Table"]);
+    expect(sent).toEqual([]);
+
+    await after(() => key("T"));
+    await after(() => click(button("End session")));
+    await after(() => click(find('dialog[role="alertdialog"] button:last-child')));
+    expect(document.body.textContent).toContain("Session ended");
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(sent).toEqual([{ path: "/leglas/api/session", body: {} }]);
+  });
+
+  test("warns about the external preview server and lets the owner retry a refused shutdown", async () => {
+    serve(undefined, undefined, undefined, {
+      config,
+      session: { app: "external", building: false, sharing: false },
+    });
+    const request = fetch;
+
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/leglas/api/session" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({ error: "Leglas is restarting. Try again when it’s ready." }),
+          {
+            status: 409,
+          },
+        );
+      }
+
+      return request(input, init);
+    });
+    await render(<App />);
+    await after(() => key("T"));
+    await after(() => click(button("End session")));
+    const dialog = find<HTMLDialogElement>('dialog[role="alertdialog"]');
+
+    expect(dialog.textContent).toContain(
+      "The preview server you started separately will keep running.",
+    );
+    expect(dialog.textContent).not.toContain("Work in progress will stop.");
+    expect(dialog.textContent).not.toContain("Active share links will close.");
+
+    const confirm = find<HTMLButtonElement>('dialog[role="alertdialog"] button:last-child');
+
+    await after(() => click(confirm));
+    expect(find('dialog [role="alert"]').textContent).toContain("Leglas is restarting.");
+    expect(confirm.disabled).toBe(false);
+    await after(() => click(button("Cancel")));
+    expect(dialog.isConnected).toBe(false);
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("keeps the session open if it cannot learn what will stop", async () => {
+    const sent = serve(undefined, undefined, undefined, { config });
+    await render(<App />);
+    await after(() => key("T"));
+    await after(() => click(button("End session")));
+
+    expect(find('dialog [role="alert"]').textContent).toBe("Leglas could not read the session.");
+    expect(find<HTMLButtonElement>('dialog[role="alertdialog"] button:last-child').disabled).toBe(
+      true,
+    );
+
+    const retried = serve(undefined, undefined, undefined, {
+      config,
+      session: { app: "managed", building: false, sharing: false },
+    });
+
+    button("Retry").focus();
+    await after(() => click(button("Retry")));
+    expect(document.activeElement).toBe(button("Cancel"));
+    expect(retried).toEqual([]);
+    expect(find('dialog[role="alertdialog"]').textContent).toContain(
+      "The preview server will stop.",
+    );
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("somebody else's rail", () => {
   test("a viewer can look, flip and compare, and is given nothing that changes it", async () => {
     const sent = await mount({ viewer: VIEWER });
@@ -1143,6 +1336,9 @@ describe("somebody else's rail", () => {
     expect(document.querySelector('button[aria-label="Share"]')).toBeNull();
     expect(document.querySelector('button[aria-label^="Rename the"]')).toBeNull();
     expect(document.querySelector('button[aria-label^="Remove the"]')).toBeNull();
+    await after(() => key("T"));
+    expect(tools().textContent).not.toContain("End session");
+    expect(tools().textContent).not.toContain("Clear local directions");
 
     await after(() => click(row("Menu")));
     expect(row("Menu").getAttribute("aria-pressed")).toBe("true");
