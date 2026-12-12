@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { rm } from "node:fs/promises";
 import net from "node:net";
 import { join } from "node:path";
@@ -7,6 +8,8 @@ import { promisify } from "node:util";
 
 import { ownGroup, signalTree } from "../agents/process-tree.js";
 import { isString } from "../json.js";
+
+import { startWindowsPreview } from "./windows-preview.js";
 
 const run = promisify(execFile);
 
@@ -190,24 +193,45 @@ export async function startAppProcess(options: {
 
   const port = await freePort();
   options.signal?.throwIfAborted();
+  const deadline = Date.now() + readyTimeoutMs;
+  const command = substitutePort(options.devCommand, port);
+
+  const job =
+    process.platform === "win32"
+      ? await startWindowsPreview(
+          command,
+          options.cwd,
+          AbortSignal.any([
+            AbortSignal.timeout(readyTimeoutMs),
+            ...(options.signal ? [options.signal] : []),
+          ]),
+        )
+      : null;
+
   let child: ChildProcess;
 
   try {
-    child = spawn(substitutePort(options.devCommand, port), {
-      cwd: options.cwd,
-      shell: true,
-      // Own process group, so stopping kills the shell and everything it
-      // spawned instead of orphaning a dev server on the port.
-      ...ownGroup(),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    if (job) {
+      child = job;
+    } else {
+      if (process.platform === "win32")
+        log("Windows jobs unavailable. Detached previews may outlive this session.");
+
+      child = spawn(command, {
+        cwd: options.cwd,
+        shell: true,
+        ...ownGroup(),
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      await once(child, "spawn");
+    }
   } catch (error) {
     throw new Error(
       `Could not start ${options.label}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 
-  let exited: number | null = null;
+  let exited = child.exitCode;
   child.once("exit", (code) => {
     exited = code ?? 0;
   });
@@ -242,6 +266,15 @@ export async function startAppProcess(options: {
   const stop = (): Promise<void> =>
     (stopping ??= (async () => {
       if (groupExited()) return;
+
+      if (job) {
+        // Terminating the helper closes the job, even if cmd is long gone.
+        child.kill();
+        await waitForGroup();
+
+        return;
+      }
+
       signalTree(child, "SIGTERM");
 
       if (await waitForGroup()) return;
@@ -249,11 +282,9 @@ export async function startAppProcess(options: {
       await waitForGroup();
     })());
 
-  const deadline = Date.now() + readyTimeoutMs;
-
   try {
     while (Date.now() < deadline) {
-      if (exited !== null) {
+      if (exited !== null && (exited !== 0 || groupExited())) {
         throw new Error(
           `${options.label} did not start: its dev command exited with code ${exited}.`,
         );
