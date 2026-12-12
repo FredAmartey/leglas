@@ -217,6 +217,7 @@ export async function startAppProcess(options: {
       if (process.platform === "win32")
         log("Windows jobs unavailable. Detached previews may outlive this session.");
 
+      options.signal?.throwIfAborted();
       child = spawn(command, {
         cwd: options.cwd,
         shell: true,
@@ -226,6 +227,7 @@ export async function startAppProcess(options: {
       await once(child, "spawn");
     }
   } catch (error) {
+    options.signal?.throwIfAborted();
     throw new Error(
       `Could not start ${options.label}: ${error instanceof Error ? error.message : String(error)}`,
     );

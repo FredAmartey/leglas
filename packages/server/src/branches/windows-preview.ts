@@ -15,6 +15,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Text;
+using System.Text.RegularExpressions;
 
 public static class PreviewJob {
     const int JobObjectBasicAccountingInformation = 1;
@@ -63,15 +64,18 @@ public static class PreviewJob {
         string command = Encoding.UTF8.GetString(Convert.FromBase64String(line));
         string comSpec = Environment.GetEnvironmentVariable("ComSpec");
         if (String.IsNullOrEmpty(comSpec)) comSpec = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe");
-        var shell = new ProcessStartInfo(comSpec,
-            "/d /s /c \"" + command + "\"") {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
-            };
+        // Match Node's shell switches. A custom shell takes one quoted -c argument.
+        string arguments = Regex.IsMatch(comSpec, @"^(?:.*\\)?cmd(?:\.exe)?$", RegexOptions.IgnoreCase)
+            ? "/d /s /c \"" + command + "\""
+            : "-c \"" + Regex.Replace(command, @"(\\*)(""|\z)", "$1$1$2").Replace("\"", "\\\"") + "\"";
+        var shell = new ProcessStartInfo(comSpec, arguments) {
+            UseShellExecute = false, CreateNoWindow = true,
+            // Redirecting stdin sets STARTF_USESTDHANDLES. The shell inherits
+            // both output pipes directly, so they can drain past helper exit.
+            RedirectStandardInput = true
+        };
         using (var launcher = Process.Start(shell)) {
             launcher.StandardInput.Close();
-            var output = launcher.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
-            var errors = launcher.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
             launcher.WaitForExit();
             // A successful launcher may leave the actual server running.
             while (launcher.ExitCode == 0) {
@@ -82,7 +86,6 @@ public static class PreviewJob {
                 if (info.ActiveProcesses <= 1) break;
                 Thread.Sleep(250);
             }
-            System.Threading.Tasks.Task.WaitAll(new[] { output, errors }, 500);
             return launcher.ExitCode;
         }
     }
