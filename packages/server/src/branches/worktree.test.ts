@@ -130,6 +130,54 @@ describe("startWorktree", () => {
 });
 
 describe("startAppProcess", () => {
+  test("keeps a preview whose launcher exits and stops its background server", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas preview "));
+    writeFileSync(
+      join(cwd, "launch preview.mjs"),
+      `import { spawn } from "node:child_process";
+       console.log("launch started");
+       console.error("launch diagnostic");
+       spawn(process.execPath, ["serve.mjs", process.argv[2], String(process.pid)], {
+         detached: process.platform === "win32", stdio: "ignore"
+       }).unref();`,
+    );
+    writeFileSync(
+      join(cwd, "serve.mjs"),
+      `import { createServer } from "node:http";
+       import { setTimeout as wait } from "node:timers/promises";
+       setTimeout(() => process.exit(1), 30000).unref();
+       for (;;) {
+         try { process.kill(Number(process.argv[3]), 0); } catch { break; }
+         await wait(20);
+       }
+       createServer((_req, res) => res.end(String(process.pid)))
+         .listen(Number(process.argv[2]), "127.0.0.1");`,
+    );
+
+    const logs: string[] = [];
+
+    const app = await startAppProcess({
+      cwd,
+      onLog: (line) => logs.push(line),
+      devCommand: 'node "launch preview.mjs" {port}',
+      label: "a background preview",
+      readyTimeoutMs: 15_000,
+    });
+
+    cleanups.push(app.stop);
+
+    expect(logs).toContain("launch started");
+    expect(logs).toContain("launch diagnostic");
+    const pid = Number(await (await fetch(app.url)).text());
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid, 0);
+    await Promise.all([app.stop(), app.stop()]);
+    await expect(fetch(app.url)).rejects.toThrow();
+
+    // A Linux container without a reaping init can retain the dead PID.
+    if (process.platform !== "linux") expect(() => process.kill(pid, 0)).toThrow();
+  });
+
   test.skipIf(process.platform === "win32")(
     "stops a descendant that keeps serving after the dev command exits on SIGTERM",
     async () => {

@@ -31,6 +31,22 @@ jobs:
           name: coverage-summary
           path: coverage/coverage-summary.json
 
+  windows-previews:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/server/src/branches/worktree.test.ts -t startAppProcess
+      - name: Check a custom shell with Git Bash
+        run: |
+          $env:ComSpec = "$env:ProgramFiles\Git\bin\bash.exe"
+          node node_modules/vitest/vitest.mjs run packages/server/src/branches/worktree.test.ts -t "keeps a preview"
+
   # Counts what booting and sitting idle cost against bench/ceilings.json; see
   # CONTRIBUTING.md. The counts are exact, so the image and Chrome are pinned
   # and move only on purpose: an update to either can change what a walk does.

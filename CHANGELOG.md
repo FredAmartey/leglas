@@ -31,6 +31,12 @@ Each entry ends with which of the three it reaches.
   code already gives them, so it picks one that fits and writes alt text that's
   right. An image with no alt text anywhere is passed by name only. (`leglas`)
 
+### Fixed
+
+- **Ending a session stops background previews on Windows.** A dev command
+  can exit as soon as it launches a server. Leglas now keeps track of the
+  server and stops it when you end the session. (`leglas`)
+
 ## 1.4.0 (2026-09-26): Links to a direction, and remove and revoke from a terminal
 
 ### Added
