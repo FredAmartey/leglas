@@ -6,7 +6,6 @@ import { bodyOf, isJsonObject, isString, type JsonValue } from "./json.js";
 
 export const NOT_RUNNING = "Leglas is not running here. Start it with npx leglas, then try again.";
 
-/** Two paths that name one directory, whatever symlinks sit in the way. */
 async function sameDirectory(left: string, right: string): Promise<boolean> {
   const [a, b] = await Promise.all([
     realpath(left).catch(() => left),
@@ -22,6 +21,7 @@ export type FoundLeglas = { ok: true; port: number; base: string } | { ok: false
  * The Leglas serving this project: an explicit port, else the server's record,
  * else the default (a record can be missing while a server is up). Health
  * decides either way, and a Leglas serving another project is refused.
+ * @public
  */
 export async function findLeglas(
   cwd: string,
@@ -38,7 +38,6 @@ export async function findLeglas(
 
     if (health.status !== 200) return { ok: false, error: NOT_RUNNING };
 
-    // A body that is not JSON is carried on as before: not proof of another project.
     const answered = await health
       .text()
       .then((text): JsonValue => JSON.parse(text))
@@ -67,6 +66,7 @@ export async function findLeglas(
  * The interface on one direction, or two side by side; none opens the rail.
  * On localhost, like the address Leglas opens, because the rail keeps its
  * layout per origin.
+ * @public
  */
 export function interfaceUrl(port: number, titles: readonly string[]): string {
   const url = new URL(`http://localhost:${port}${LEGLAS_PREFIX}`);
@@ -83,6 +83,7 @@ export function interfaceUrl(port: number, titles: readonly string[]): string {
  * The titles on the rail a running Leglas serves, as its interface reads them.
  * They can differ from the files: a branch or file direction registered while
  * it runs joins only after a restart.
+ * @public
  */
 export async function railTitles(
   port: number,
@@ -113,6 +114,7 @@ export type Rail = { port: number; titles: ReadonlySet<string> };
 /**
  * This project's running rail, known only from the record its server writes:
  * without one there is no link to give, and nothing is asked.
+ * @public
  */
 export async function recordedRail(cwd: string, request: typeof fetch): Promise<Rail | null> {
   const record = await readServerInfo(cwd);

@@ -3,6 +3,7 @@
  * default, since that's what makes flipping instant; a direction gets its own
  * checkout only when it can't share the running server. Rules over what the
  * author declares, with a one-line reason.
+ * @public
  */
 
 export type DeclaredChange = {
@@ -23,7 +24,6 @@ export type Placement = {
   steps: string[];
 };
 
-/** One of these anywhere in the change set means a different dependency set. */
 const MANIFESTS = new Set([
   "package.json",
   "pnpm-lock.yaml",
@@ -45,11 +45,6 @@ function isManifest(path: string): boolean {
   return MANIFESTS.has(basename(path));
 }
 
-/**
- * Build and environment config applies to the whole server, so a direction that
- * needs it different can't share it. Leglas's own config is exempt: editing it
- * is registration.
- */
 function isBuildConfig(path: string): boolean {
   const name = basename(path);
 
@@ -66,7 +61,6 @@ function isBuildConfig(path: string): boolean {
   return /\.config\.[a-z]+$/i.test(name);
 }
 
-/** Files under .leglas/ belong to the direction that declared them. */
 function isExplorationFile(path: string): boolean {
   return path.startsWith(".leglas/") || path.includes("/.leglas/");
 }
@@ -105,8 +99,6 @@ export function classifyDirection(input: { changes: readonly DeclaredChange[] })
     );
   }
 
-  // A rewrite of a missing path is a creation, and a rewrite of the direction's
-  // own exploration files contends with nobody.
   const rewrite = input.changes.find(
     (change) => change.kind === "rewrite" && change.exists && !isExplorationFile(change.path),
   );

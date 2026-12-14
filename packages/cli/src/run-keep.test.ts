@@ -18,7 +18,6 @@ import { planKeep } from "./keep.js";
 import { runKeep } from "./run-keep.js";
 import { addLocal } from "./test-helpers.js";
 
-/** A project holding one direction the way `leglas new` writes it. */
 async function project(cwd = mkdtempSync(join(tmpdir(), "leglas-keep-"))): Promise<string> {
   mkdirSync(join(cwd, ".leglas/variants/hero"), { recursive: true });
   writeFileSync(
@@ -287,7 +286,6 @@ describe("runKeep", () => {
     expect((await keep(cwd, "src/hero.tsx")).exitCode).toBe(1);
     expect(existsSync(join(cwd, "src/aurora.tsx"))).toBe(true);
   });
-  // The documented form, docs/agents.md: keep "Aurora" --to src/components/hero.tsx.
   test("a relative destination lands inside the project", async () => {
     const cwd = await project();
 
@@ -341,7 +339,6 @@ describe("runKeep", () => {
     ]);
   });
 
-  // Agents tend to pass absolute paths.
   test("an absolute destination inside the project lands where the relative one would", async () => {
     const cwd = await project();
 

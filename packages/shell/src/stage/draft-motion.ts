@@ -1,9 +1,6 @@
 import { markArrivals } from "./renderer.js";
 
-// One wave across the first frame. Later saves only reveal newly mounted blocks.
 const TIMING = {
-  // At first paint, show the type and photo edges. As the grid opens,
-  // color arrives inside the photo and the heading fills in.
   page: 1190,
   heading: 850,
   photo: 890,
@@ -23,8 +20,6 @@ const MEDIA = "img, video, picture, canvas, svg, iframe";
 const CONTENT =
   "a, button, label, input, textarea, select, h1, h2, h3, h4, h5, h6, p, figcaption, pre, blockquote";
 
-// Every cell is anchored to the page. Moving gradients admit progressively
-// larger concentric squares, then close the gaps to uncover the real pixels.
 function square(size: number, radius: number) {
   const origin = (12 - size) / 2;
   const cell = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect x="${origin}" y="${origin}" width="${size}" height="${size}" rx="${radius}"/></svg>`;
@@ -52,8 +47,6 @@ const lattice = {
   maskComposite: "add, add, intersect, add, intersect, add, add",
 };
 
-// Center the mask on the first quarter of the canvas. A square twice the
-// radius keeps the gradient inside its box even above and left of the origin.
 function wave(view: Window, preview: boolean) {
   const x = view.innerWidth / 4;
   const y = view.innerHeight / 4;
@@ -125,7 +118,6 @@ function entrance(
   ];
 }
 
-/** Only attached to a visible, unfinished direction in the local shell. */
 export function followDraft(
   doc: Document,
   alreadyVisible = false,
@@ -153,7 +145,6 @@ export function followDraft(
 
     if (parts.length + running.size > LIMIT) return;
 
-    // Capture inline accents before the heading's transparent fill can cascade.
     const runs: { element: HTMLElement; color: string }[] = [];
 
     for (const element of parts) {
@@ -275,8 +266,6 @@ export function followDraft(
       }
     }
 
-    // Mask the iframe once so the background, borders and gutters share the
-    // same grid. All effects stay in the temporary preview.
     if (firstFrame?.parentElement && targets.length) {
       const frame = firstFrame;
       const host = firstFrame.parentElement;

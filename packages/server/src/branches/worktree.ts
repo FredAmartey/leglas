@@ -15,7 +15,6 @@ const run = promisify(execFile);
 
 export const WORKTREES_DIR = ".leglas/worktrees";
 
-/** How long a checkout gets to install before that is treated as the failure. */
 const INSTALL_TIMEOUT_MS = 300_000;
 
 const APP_STOP_GRACE_MS = 1500;
@@ -36,7 +35,7 @@ export type RunningApp = {
   stop(): Promise<void>;
 };
 
-/** A branch name flattened into one directory name. */
+/** A branch name flattened into one directory name. @public */
 export function worktreeSlug(branch: string): string {
   return branch
     .replace(/[^A-Za-z0-9._-]+/g, "-")
@@ -60,21 +59,12 @@ async function freePort(): Promise<number> {
   });
 }
 
-/** Loopback, both ways round, because a dev server picks one of them. */
 const LOOPBACK = ["127.0.0.1", "::1"] as const;
 
-/** An address for a URL: IPv6 needs the brackets, IPv4 must not have them. */
 function forUrl(host: string): string {
   return host.includes(":") ? `[${host}]` : host;
 }
 
-/**
- * The loopback address answering on this port, or null. Can't be assumed:
- * `localhost` is `::1` first on current macOS and Node, and Vite listens on
- * IPv6 alone, so probing only `127.0.0.1` would wait out the deadline and blame
- * the dev command. The URL is built from the answer too, or the interface gets
- * an address nothing listens on.
- */
 async function answeringHost(port: number): Promise<string | null> {
   const reached = await Promise.all(
     LOOPBACK.map(
@@ -103,6 +93,7 @@ async function answeringHost(port: number): Promise<string | null> {
  * direction that fits the running app should stay there. Comparing branches is
  * the clear case that can't. The checkout is detached, so it never collides
  * with the same branch checked out in the user's tree.
+ * @public
  */
 export async function startWorktree(options: {
   cwd: string;
@@ -117,8 +108,6 @@ export async function startWorktree(options: {
   const log = options.onLog ?? (() => {});
 
   await rm(path, { recursive: true, force: true });
-  // Prune first: a run killed mid-flight leaves a stale registration that would
-  // fail this add.
   await run("git", ["worktree", "prune"], { cwd: options.cwd }).catch(() => {});
 
   try {
@@ -178,11 +167,12 @@ export async function startWorktree(options: {
  * Starts a dev server and waits until it answers. Used for worktree checkouts
  * and for the project's own app when nothing is listening and the config says
  * how to start it.
+ * @public
  */
 export async function startAppProcess(options: {
   cwd: string;
   devCommand: string;
-  /** How the process is named in errors: a branch, or "your app". */
+  /** How the process is named in errors: a branch, or "your app". @public */
   label: string;
   readyTimeoutMs?: number;
   onLog?: (line: string) => void;
@@ -270,7 +260,6 @@ export async function startAppProcess(options: {
       if (groupExited()) return;
 
       if (job) {
-        // Terminating the helper closes the job, even if cmd is long gone.
         child.kill();
         await waitForGroup();
 

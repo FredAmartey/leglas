@@ -2,8 +2,6 @@ import { expect, test, vi } from "vitest";
 
 import { tagTone } from "./tags.js";
 
-// A session is a fresh module load that meets other tags first, so colours
-// handed out in arrival order would differ.
 test("a tag keeps its colour from one session to the next", async () => {
   vi.resetModules();
   const first = (await import("./tags.js")).tagTone("Hero backdrops");
@@ -28,6 +26,5 @@ test("amber is never a tag's colour, because amber means duplicate", () => {
 
   expect(tones.size).toBeGreaterThan(1);
 
-  // Tailwind's amber-400 and amber-500, which the duplicate mark wears.
   for (const tone of tones) expect(["#FBBF24", "#F59E0B"]).not.toContain(tone);
 });

@@ -5,7 +5,6 @@ import { DEFAULT_LOG_DIR, loadConfig } from "@leglas/server";
 
 export type LogDeps = { log(line: string): void; error(line: string): void };
 
-/** An entry's own first line, which is its title, without opening the whole file. */
 function headline(markdown: string): string {
   const first = markdown.split("\n", 1)[0] ?? "";
 
@@ -16,6 +15,7 @@ function headline(markdown: string): string {
  * Reads what past explorations decided. The entries are plain markdown meant to
  * be read on GitHub; this lets an agent or a returning person find them without
  * knowing the directory.
+ * @public
  */
 export async function runLog(
   options: { entry: string | null; json: boolean; cwd: string },
@@ -29,7 +29,6 @@ export async function runLog(
   try {
     names = (await readdir(join(options.cwd, dir)))
       .filter((name) => name.endsWith(".md"))
-      // The slug leads with the date, so lexical order is chronological.
       .sort()
       .reverse();
   } catch {

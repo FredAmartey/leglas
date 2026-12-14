@@ -66,8 +66,6 @@ function hasWork(draft: Draft) {
   return Boolean(draft.intent || draft.references.length || draft.sending || draft.retry);
 }
 
-// Each callback keeps its original address, including uploads and acknowledgements
-// that finish after the owner has switched to another direction.
 function createDrafts() {
   const drafts = new Map<string, Draft>();
   const listeners = new Set<() => void>();

@@ -7,6 +7,7 @@ export type Resolved = { ok: true; title: string } | { ok: false; error: string 
  * local, so the name a user says is often not the config's; the rename map
  * covers that. For a name nothing answers to, pointing at leglas list would
  * just miss again and read as "the direction is gone".
+ * @public
  */
 export function resolveOrExplain(
   input: string,

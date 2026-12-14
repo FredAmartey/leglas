@@ -36,10 +36,8 @@ type Job = {
   endedAt: number | null;
 };
 
-/** Builds take tens of seconds, so looking once a second is plenty. */
 const POLL_MS = 1000;
 
-/** Longer than any job can run: each build has its own five-minute ceiling inside Leglas. */
 const WAIT_MS = 20 * 60_000;
 
 function readJob(value: JsonValue | undefined): Job | null {
@@ -88,6 +86,7 @@ function readJob(value: JsonValue | undefined): Job | null {
  * Builds a set with the configured agent and waits. The running Leglas does the
  * work; this reports each direction as it lands and exits 0 only when all are
  * ready. Leaving early doesn't stop the builds.
+ * @public
  */
 export async function runExploreBuild(
   options: ExploreBuildOptions,

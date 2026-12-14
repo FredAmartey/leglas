@@ -1,11 +1,5 @@
 import { bar, document, foot, type Assets } from "./chrome.ts";
 
-/**
- * The homepage: the README and docs in short form, in the changelog's chrome,
- * for someone arriving from a link.
- */
-
-/** The README's own captures, copied beside the page by build.ts. */
 export const CAPTURES = ["rail-single.jpg", "compare-artboards.jpg"] as const;
 
 const STYLES = `

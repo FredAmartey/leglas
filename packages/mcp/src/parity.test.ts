@@ -14,17 +14,13 @@ import { LIVE_PATH } from "../../server/src/live.js";
 import { fixedProject } from "./project.js";
 import { registerLeglasTools, type LeglasTools } from "./tools.js";
 
-/** A face with no counterpart, and why. */
 type Without = { without: string };
 
 type Flag = { param: string } | Without;
 
 type Face = {
-  /** The command line's arguments that make the rest parse: the command and what it requires. */
   argv: string[];
-  /** The MCP tool, or why there is none. */
   tool: { name: string } | { without: string };
-  /** Tool parameters the command line takes as positional arguments. */
   positional: string[];
   flags: Record<string, Flag>;
 };
@@ -43,20 +39,12 @@ const RECORD = without(
   "a running Leglas is found from the record it writes; the flag is for one that record does not describe",
 );
 
-/**
- * Every flag of every command and what the MCP face does with it: the
- * parameter it becomes, or why the tool goes without it. A flag the parser
- * learns has to be placed here, so exposing it over MCP, or not, is a decision
- * someone makes rather than one nobody noticed.
- */
 const FACES = {
   run: {
     argv: [],
     tool: { name: "start" },
     positional: [],
     flags: {
-      // The tool also takes 0, for any free port. The command line refuses 0
-      // because its port check also serves flags that name a running Leglas.
       "--port": param("port"),
       "--user-port": without(
         "the dev server comes from the project's config, or port 3000 without one, and an agent sets it there",
@@ -206,11 +194,6 @@ const NOTES = "notes the person pins on a direction, which reach the agent insid
 
 const RUN = "stops or reruns the interface's own agent run, which an MCP host is not";
 
-/**
- * Every route the interface calls on its own Leglas, and the tool that does the
- * same for an agent, or why an agent goes without. A route the server learns
- * has to be placed here, as a flag has to be placed above.
- */
 const ROUTES = {
   "GET /api/config": tool("list"),
   "GET /api/health": without(
@@ -277,12 +260,6 @@ const ROUTES = {
   ),
 } satisfies Record<string, RouteFace>;
 
-/**
- * Every route the server answers for its own interface, as "METHOD path", read
- * with whitespace collapsed since the formatter wraps long conditions. A route
- * with no method test answers a GET. Routes only a share's viewers reach are
- * left out, and anything left unread fails the test.
- */
 function serverRoutes() {
   const source = readFileSync(new URL("../../server/src/server.ts", import.meta.url), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -298,7 +275,6 @@ function serverRoutes() {
   const grouped =
     /req\.method === "(?<method>[A-Z]+)" && \[(?<names>[^\]]*)\]\.some\( \(action\) => path === `\$\{LEGLAS_PREFIX\}(?<base>\/api\/[^`$]*)\$\{action\}`/g;
 
-  // The live socket's path is kept in live.ts, beside the upgrade that answers it.
   const found = [`GET ${LIVE_PATH.slice(LEGLAS_PREFIX.length)}`];
 
   for (const match of source.matchAll(methodFirst)) {
@@ -321,10 +297,6 @@ function serverRoutes() {
     }
   }
 
-  // What may still name /api or test a method: the catch-alls that guard,
-  // refuse or 404 the whole prefix, the index page's links and the update
-  // route's own GET. Anything else is a route written in a way the scan can't
-  // read, or a method test it would have taken for a GET.
   const left = rest
     .replace(single, "")
     .replace(grouped, "")
@@ -336,11 +308,8 @@ function serverRoutes() {
   return { found, unread: left.match(/.{0,40}(?:\/api\b|req\.method).{0,40}/g) ?? [] };
 }
 
-// The scans below assume every flag is a quoted literal in args.ts and every
-// command is dispatched from it.
 const parser = readFileSync(new URL("../../cli/src/args.ts", import.meta.url), "utf8");
 
-/** Every flag the parser names, apart from the two any command answers. */
 const knownFlags = [
   ...new Set(
     [...parser.matchAll(/"(--[a-z][a-z-]*)"/g)].flatMap((match) =>
@@ -349,7 +318,6 @@ const knownFlags = [
   ),
 ].filter((flag) => flag !== "--help" && flag !== "--version");
 
-/** Every word in the parser that it takes as a command rather than a stray argument. */
 const knownCommands = [
   ...new Set(
     [...parser.matchAll(/"([a-z]+)"/g)].flatMap((match) =>
@@ -362,7 +330,6 @@ const knownCommands = [
   return !(parsed.kind === "error" && parsed.message.startsWith("Unexpected argument"));
 });
 
-/** Whether the command answers a flag as one it does not know. */
 function refusesAsUnknown(face: Face, flag: string): boolean {
   const parsed = parseArgs([...face.argv, flag, "1"]);
 
@@ -444,7 +411,6 @@ test("--help and the table agree on every command and flag", () => {
     }),
   );
 
-  // An option line starts with its flag; one named later in a line is only mentioned.
   const sections = new Map(
     blocks.flatMap((block) => {
       const heading = /^Options(?: for ([a-z]+))?\n/.exec(block);

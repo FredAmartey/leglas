@@ -30,7 +30,7 @@ export type RunningProxy = {
 
 export const SHARE_COOKIE = "leglas-share";
 
-/** The Cookie header without the share token, or undefined when nothing is left. */
+/** The Cookie header without the share token, or undefined when nothing is left. @public */
 export function withoutShareCookie(cookie: string | string[] | undefined): string | undefined {
   if (cookie === undefined) return undefined;
 
@@ -45,29 +45,17 @@ export function withoutShareCookie(cookie: string | string[] | undefined): strin
 /**
  * The proxy has to be invisible: if an app behaves differently through Leglas,
  * the previews aren't the real thing.
+ * @public
  */
 export function createProxyHandler(options: ProxyOptions): ProxyHandler {
   const target = new URL(options.target);
   const host = target.hostname;
-  /**
-   * The same address, dialable. `URL.hostname` keeps an IPv6 literal's
-   * brackets, which a Host header wants and `getaddrinfo` rejects with
-   * ENOTFOUND. A branch's dev server is IPv6 whenever it binds `localhost` on
-   * macOS, as Vite does.
-   */
   const dialHost = host.replace(/^\[|\]$/g, "");
   const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
   const authority = target.port ? `${host}:${target.port}` : host;
 
-  /**
-   * Frameworks build absolute URLs from Host; left as the Leglas origin, they'd
-   * link back to the proxy for routes only the dev server knows.
-   */
   function upstreamHeaders(req: IncomingMessage): IncomingMessage["headers"] {
     const headers = { ...req.headers, host: authority };
-    // The share cookie is a viewer's only credential and the app has no use for
-    // it; its logs and error reporters are exactly where a token shouldn't end
-    // up.
     const cookie = withoutShareCookie(headers.cookie);
 
     if (cookie === undefined) delete headers.cookie;
@@ -76,11 +64,6 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
     return headers;
   }
 
-  /**
-   * Only rewrite a redirect naming the upstream. A relative Location already
-   * resolves against the proxy, and an unrelated absolute URL (an OAuth
-   * provider) must be left alone.
-   */
   function rewriteLocation(location: string | undefined, publicOrigin: string): string | undefined {
     if (location === undefined) return undefined;
 
@@ -123,7 +106,6 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
           if (location !== undefined) headers.location = location;
 
           res.writeHead(upstreamRes.statusCode ?? 502, headers);
-          // Piped, never buffered, so streamed responses stay streamed.
           upstreamRes.pipe(res);
         },
       );
@@ -137,8 +119,6 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
         );
       });
 
-      // The browser abandons requests all the time. Let go when it does, or
-      // each runs to completion upstream with its socket out of the pool.
       res.on("close", () => {
         if (!res.writableFinished) upstream.destroy();
       });
@@ -170,9 +150,6 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
         socket.pipe(upstream);
       });
 
-      // Tear down both ways on close as well as error: a tab closing its
-      // live-reload socket is an ordinary close, and otherwise the upstream
-      // leaks per tab.
       const shutdown = () => {
         closeActivity();
         upstream.destroy();
@@ -192,6 +169,7 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
  * own origin so root-relative assets and live-reload sockets point at their
  * checkout; owning it also gives the branch registry its traffic signal without
  * touching the app.
+ * @public
  */
 export function startProxyServer(options: ProxyOptions): Promise<RunningProxy> {
   return new Promise((resolve, reject) => {

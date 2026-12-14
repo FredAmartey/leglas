@@ -4,6 +4,7 @@ import { dirname, join, parse } from "node:path";
 /**
  * Resolution order within a directory: TypeScript first, as the docs show it;
  * JSON last, since it can't carry comments.
+ * @public
  */
 export const CONFIG_BASENAMES = [
   "leglas.config.ts",
@@ -15,6 +16,7 @@ export const CONFIG_BASENAMES = [
 /**
  * Walks upward from `startDir`, nearest first, so one app in a monorepo gets
  * its own config. Null if the filesystem root has none.
+ * @public
  */
 export function findConfigFile(startDir: string): string | null {
   const { root } = parse(startDir);

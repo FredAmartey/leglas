@@ -6,14 +6,6 @@ import { GENERATION_EFFORT } from "./claude.js";
 
 import { isJsonRecord, isString, parseJson } from "../json.js";
 
-/**
- * Codex as a generation agent, the counterpart of `claude.ts`. On codex-cli
- * 0.155.1 (2026-09-25), the three-direction benchmark took 130 seconds against
- * Claude's 86, with three strong, distinct designs and no fix runs. These flags
- * keep nothing on disk and leave out the project's AGENTS.md and the person's
- * skills, plugins, memories and helper agents. Codex always reads the global
- * AGENTS.md in its home.
- */
 const RESTRICTED = [
   "exec",
   "--json",
@@ -27,8 +19,6 @@ const RESTRICTED = [
   "skills.include_instructions=false",
   "-c",
   "skills.bundled.enabled=false",
-  // Through the config, not `--disable`: an unknown feature is ignored here,
-  // while `--disable` refuses to start.
   ...[
     "multi_agent",
     "apps",
@@ -41,13 +31,13 @@ const RESTRICTED = [
   ].flatMap((feature) => ["-c", `features.${feature}=false`]),
 ];
 
-/** A key Codex's `-c` accepts bare; a quoted one makes a second, broken server instead. */
 const BARE = /^[A-Za-z0-9_-]+$/;
 
 /**
  * The MCP servers the person's Codex config defines. `-c mcp_servers={}` leaves
  * them in place, so each is switched off by name; otherwise a set of three
  * started every server four times and their errors buried the failure lines.
+ * @public
  */
 export async function codexServers(home: string = defaultCodexHome()): Promise<string[]> {
   let config: string;
@@ -80,12 +70,12 @@ export function defaultCodexHome(env: NodeJS.ProcessEnv = process.env): string {
 const serversOff = (servers: readonly string[]): string[] =>
   servers.flatMap((name) => ["-c", `mcp_servers.${name}.enabled=false`]);
 
-/** The planner reads nothing and writes nothing. */
+/** The planner reads nothing and writes nothing. @public */
 export function codexPlanArgs(prompt: string, servers: readonly string[]): string[] {
   return [...RESTRICTED, ...serversOff(servers), "-s", "read-only", prompt];
 }
 
-/** A builder writes inside the project and nowhere else. */
+/** A builder writes inside the project and nowhere else. @public */
 export function codexBuildArgs(prompt: string, servers: readonly string[]): string[] {
   return [...RESTRICTED, ...serversOff(servers), "-s", "workspace-write", prompt];
 }
@@ -93,6 +83,7 @@ export function codexBuildArgs(prompt: string, servers: readonly string[]): stri
 /**
  * The final answer in a Codex JSONL transcript: its last agent message. Codex
  * reports its own warnings as items too.
+ * @public
  */
 export function codexResultText(lines: readonly string[]): string | null {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
@@ -112,9 +103,7 @@ export function codexResultText(lines: readonly string[]): string | null {
         isString(item.text)
       )
         return item.text;
-    } catch {
-      // Codex's own log lines share the stream; the answer is the JSON.
-    }
+    } catch {}
   }
 
   return null;

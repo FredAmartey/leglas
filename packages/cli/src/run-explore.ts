@@ -6,6 +6,7 @@ export type ExploreDeps = { log(line: string): void };
  * Briefs an agent's exploration. Leglas runs no model and hands out no taste;
  * this prints only what the agent can't know: how a set registers here, what
  * it's for and how sets fail.
+ * @public
  */
 export function runExplore(
   options: { surface: string; count: number; basedOn: string | null; json: boolean },

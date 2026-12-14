@@ -1,16 +1,5 @@
 import { REPO, bar, document, escape, foot, type Assets } from "./chrome.ts";
 
-/**
- * CHANGELOG.md, as a page. The file is the only source, so there's no second
- * copy to drift. Reads only the markdown the changelog uses (release and group
- * headings, bullets with a bold lead and audience tag, paragraphs, images);
- * anything else fails the build instead of dropping off the site.
- */
-
-/**
- * The three things a release reaches, spelled as the bullet's closing tag
- * spells them. An unknown spelling is refused.
- */
 export const TARGETS = {
   "`leglas`": { key: "cli", label: "leglas" },
   "`leglas-mcp`": { key: "mcp", label: "leglas-mcp" },
@@ -23,7 +12,6 @@ function isAudience(name: string): name is keyof typeof TARGETS {
   return Object.hasOwn(TARGETS, name);
 }
 
-/** One bullet: an optional bold lead, its text, further paragraphs, and who it reaches. */
 export type Item = {
   kind: "item";
   lead: string | null;
@@ -40,11 +28,6 @@ export type Group = { kind: "group"; heading: string; blocks: (Item | Paragraph 
 
 export type Block = Item | Paragraph | Media | Group;
 
-/**
- * One release. `versions` is usually one number; the first entry names two.
- * `date` and `title` come from a heading like `## 0.8.0 (2026-08-28): What the
- * release is about`; Unreleased has neither.
- */
 export type Entry = {
   versions: string[];
   date: string | null;
@@ -60,10 +43,6 @@ const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)(?: "([^"]*)")?\)$/;
 
 const TAG = /\s*\(((?:`[^`]+`|plugin)(?:, (?:`[^`]+`|plugin))*)\)$/;
 
-/**
- * A real tag that punctuation or a sentence pushed off the end. Only the three
- * names count, so a parenthetical of commands stays prose.
- */
 const AUDIENCE = Object.keys(TARGETS)
   .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
@@ -105,9 +84,6 @@ export function parseChangelog(markdown: string): Changelog {
       paragraphs[last] = paragraphs[last]!.slice(0, -tagged[0].length).trim();
     }
 
-    // A tag followed by a full stop or mid-sentence would stay in the prose and
-    // the chip would silently not show. The bullet ends with the tag or has
-    // none.
     const stray = paragraphs.find((text) => STRAY_TAG.test(text));
 
     if (stray !== undefined) {
@@ -133,7 +109,6 @@ export function parseChangelog(markdown: string): Changelog {
   for (const line of markdown.split("\n")) {
     if (item) {
       if (/^ {2,}\S/.test(line)) {
-        // A nested list would be absorbed as prose, marker and all.
         if (/^ {2,}- /.test(line))
           throw new Error(`A bullet inside a bullet is not supported: "${line.trim()}".`);
 
@@ -182,9 +157,6 @@ export function parseChangelog(markdown: string): Changelog {
       const [, alt = "", src = "", caption] = IMAGE.exec(line)!;
       container().push({ kind: "media", src, alt, caption: caption ?? null });
     } else {
-      // A group holds bullets and pictures. Prose here is almost always a
-      // bullet's second paragraph that lost its indent, which would silently
-      // split the list.
       if (group !== null) {
         throw new Error(
           `A paragraph inside "${group.heading}": "${line.trim()}". ` +
@@ -202,7 +174,6 @@ export function parseChangelog(markdown: string): Changelog {
   return { preamble, entries };
 }
 
-/** Code spans, bold and links: the inline markdown the changelog uses. */
 export function inline(markdown: string): string {
   const pattern = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
   let html = "";
@@ -222,7 +193,6 @@ export function inline(markdown: string): string {
   return html + escape(markdown.slice(last));
 }
 
-/** 2026-08-28 as "Aug 28, 2026", the way a reader says it. */
 export function longDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
 
@@ -238,8 +208,6 @@ export const anchor = (entry: Entry): string =>
   /^\d/.test(entry.versions[0]!) ? `v${entry.versions[0]!}` : entry.versions[0]!.toLowerCase();
 
 function renderItem(item: Item): string {
-  // A lead running straight into punctuation keeps no space; one followed by a
-  // sentence gets one.
   const joiner = item.text === "" || /^[,.;:!?)]/.test(item.text) ? "" : " ";
 
   const lead =
@@ -261,7 +229,6 @@ function renderItem(item: Item): string {
   return `<li><span class="text">${lead}${inline(item.text)}</span>${more}${reaches}</li>`;
 }
 
-/** Runs of bullets become one list; everything else stands on its own. */
 function renderBlocks(blocks: (Item | Paragraph | Media)[], paragraphClass: string): string {
   const out: string[] = [];
   let items: Item[] = [];
@@ -282,9 +249,6 @@ function renderBlocks(blocks: (Item | Paragraph | Media)[], paragraphClass: stri
     if (block.kind === "paragraph") {
       out.push(`<p class="${paragraphClass}">${inline(block.text)}</p>`);
     } else {
-      // Captures are shot at 2x and cropped, so natural size is twice too big.
-      // `#w=<css px>` sets the width; image hosts and GitHub ignore the
-      // fragment, so CHANGELOG.md reads the same everywhere.
       const [src, hint] = block.src.split("#w=");
       const width = hint !== undefined && /^\d+$/.test(hint) ? ` style="max-width:${hint}px"` : "";
 

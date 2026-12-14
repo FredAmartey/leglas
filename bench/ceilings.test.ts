@@ -2,11 +2,6 @@ import { describe, expect, test } from "vitest";
 
 import { compare, lower, unexplainedRaises, type CeilingFile } from "./ceilings.ts";
 
-/**
- * The rules that make the journeys a ratchet rather than a report: a ceiling
- * only comes down on its own, and going up leaves a reason behind. CI runs one
- * walk and compares; nothing else there would notice these rules loosening.
- */
 describe("the ratchet", () => {
   test("a count above its ceiling regresses and one below it is stale", () => {
     const verdicts = compare({ requests: 16, sockets: 1, frames: 0 }, { requests: 17, sockets: 0 });
@@ -31,7 +26,6 @@ describe("the ratchet", () => {
   });
 
   test("update leaves a ceiling alone when its count differed between runs", () => {
-    // `frames` came out 0 on some walks and 1 on others, so it has no value.
     expect(lower({ requests: 17, frames: 1 }, { requests: 16 }, ["frames"])).toEqual({
       requests: 16,
       frames: 1,
@@ -65,7 +59,6 @@ describe("checking ceilings against a base", () => {
 
     expect(unexplainedRaises(base, raisedTo(3, [...base.raised, logged]))).toEqual([]);
 
-    // An entry with no reason in it explains nothing, however it got into the file.
     expect(unexplainedRaises(base, raisedTo(3, [...base.raised, { ...logged, why: " " }]))).toEqual(
       ["boot.processes.lsof rose from 2 to 3"],
     );
@@ -81,7 +74,6 @@ describe("checking ceilings against a base", () => {
       "boot.processes.lsof rose from 1 to 2",
     ]);
 
-    // Editing the old entry doesn't make it a new one.
     const edited = base.raised.map((entry) => ({ ...entry, on: "2026-10-09" }));
 
     expect(unexplainedRaises(again, raisedTo(2, edited))).toEqual([

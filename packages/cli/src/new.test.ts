@@ -16,16 +16,13 @@ const vitePkg = JSON.stringify({
   dependencies: { react: "19.0.0" },
 });
 
-/** The repository's own compiler, so the generated code meets the TypeScript projects use. */
 const TSC = join(import.meta.dirname, "../../../node_modules/.bin/tsc");
 
-/** A bare JSX namespace standing in for React's types, which a project brings itself. */
 const JSX_TYPES =
   "declare namespace JSX { interface Element {} interface IntrinsicElements { [name: string]: unknown } }\n";
 
 type TsOptions = Record<string, string | boolean | string[]>;
 
-/** Compile generated files in a scratch project; returns its directory and tsc's errors. */
 function compile(writes: Write[], compilerOptions: TsOptions) {
   const dir = mkdtempSync(join(tmpdir(), "leglas-switch-"));
 
@@ -52,10 +49,6 @@ type Component = (props: Props) => Rendered;
 
 type Generated = Partial<Record<"HeroSwitch" | "Current" | "HeroA", Component>>;
 
-/**
- * What JSX calls while these tests render: a component is called, and an
- * element such as a placeholder's <div> becomes a plain object.
- */
 function renderDirection(
   type: string | Component,
   props: Props | null,
@@ -64,7 +57,6 @@ function renderDirection(
   return type instanceof Function ? type(props ?? {}) : { type, props, children };
 }
 
-/** Compile the generated files to JavaScript that imports its siblings by file name. */
 function emit(writes: Write[]): string {
   const { dir } = compile(writes, {
     jsx: "react",
@@ -89,10 +81,6 @@ async function load(dir: string, name: string, source: string): Promise<Generate
   return import(pathToFileURL(join(dir, `${name}.mjs`)).href);
 }
 
-/**
- * Runs a generated switch for real. The directions beside it are stand-ins that
- * return their own name, so the result is the direction the page would show.
- */
 async function renderSwitch(writes: Write[], props: Props): Promise<Rendered | undefined> {
   const dir = emit(writes);
   writeFileSync(join(dir, "current.mjs"), 'export const Current = () => "current";\n');
@@ -107,7 +95,6 @@ async function renderSwitch(writes: Write[], props: Props): Promise<Rendered | u
   return HeroSwitch?.(props);
 }
 
-/** Render one generated direction file the way the page would. */
 async function renderFile(
   writes: Write[],
   file: string,
@@ -119,10 +106,6 @@ async function renderFile(
   return loaded[component]?.({});
 }
 
-/**
- * Typecheck generated files the way a fresh project would: strict, with the
- * DOM library and no vite/client or @types/node.
- */
 function typeErrors(writes: Write[]): string {
   return compile(writes, {
     strict: true,
@@ -153,8 +136,6 @@ describe("detectFramework", () => {
 });
 
 describe("surfaceSlug", () => {
-  // Spacing and case are normalised so the param is predictable, and characters
-  // that would break a query string are stripped.
   test.each([
     ["hero", "hero"],
     ["Hero Backdrop", "hero-backdrop"],
@@ -189,8 +170,6 @@ describe("planNew", () => {
     vi.unstubAllEnvs();
   });
 
-  // Production renders the fallback whatever the URL says, so a committed
-  // branch point can't expose a direction. The development run is the control.
   test.each([
     ["Next", nextPkg, { searchParams: { "v-hero": "hero-a" } }],
     ["Vite", vitePkg, {}],
@@ -230,8 +209,6 @@ describe("planNew", () => {
     expect(switcher?.contents.match(/^export\b/gm)).toHaveLength(1);
   });
 
-  // The placeholders are what a project sees before any direction exists; the
-  // baseline is what production always shows.
   test.each([
     ["current", "Current"],
     ["hero-a", "HeroA"],
@@ -242,8 +219,6 @@ describe("planNew", () => {
   });
 
   test("the Vite switch compiles without vite/client or @types/node", () => {
-    // `import.meta.env` needs vite/client and bare `process` needs @types/node;
-    // generated code must compile without either.
     expect(typeErrors(plan("hero", vitePkg).writes)).toBe("");
   });
 

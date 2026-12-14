@@ -101,7 +101,6 @@ function service(
           : null,
       env: {},
       kill: vi.fn<typeof process.kill>(() => true),
-      // A test that forgets to inject its own spawn must not run a real npm.
       spawn: vi.fn(() => {
         throw new Error("An update test tried to start a real process.");
       }),
@@ -173,7 +172,6 @@ describe("detectInstall", () => {
       ["pnpm-lock.yaml", "yarn.lock"],
       { kind: "project", manager: "pnpm", command: "pnpm up leglas@latest", root: "/work/app" },
     ],
-    // The project dependency resolves into pnpm's store.
     [
       "/work/app/node_modules/.pnpm/leglas@1.0.0/node_modules/leglas/dist/bin.js",
       "/work/app",
@@ -613,8 +611,6 @@ describe("checking and remembering", () => {
   });
 
   test("uses the configured abort deadline", async () => {
-    // npm never answers, so only the deadline ends the wait: the 75ms set here,
-    // not the four-second default.
     const silent = vi.fn<typeof fetch>(
       (_input, init) =>
         new Promise((_resolve, reject) => {
@@ -628,7 +624,6 @@ describe("checking and remembering", () => {
     expect(status.checkError).toBe("npm took too long to answer.");
     expect(Date.now() - started).toBeLessThan(2000);
 
-    // The changelog site going quiet costs the same deadline, and only the title.
     const slowReleases = vi.fn<typeof fetch>((input, init) =>
       String(input) === REGISTRY
         ? Promise.resolve(Response.json({ version: "1.1.0" }))
@@ -843,7 +838,6 @@ describe("restartCommand", () => {
       shell: false,
     });
     expect(exists).toHaveBeenCalledWith("/invoked/leglas");
-    // Even on Windows, where a bare command would need a shell.
     expect(
       restartCommand(install, argv, "1.1.0", 4123, { ...options, exists, platform: "win32" }),
     ).toEqual({ file: "/runtime/node", args: ["/invoked/leglas", ...rest], shell: false });
@@ -1189,12 +1183,6 @@ describe("Windows command lines and replacement bins", () => {
   );
 });
 
-/**
- * npm 11.19's output for two failed global installs, from real runs with paths
- * and registry host reset to defaults. It prints the error's fields (code,
- * syscall, file, path, dest, errno) one per line before the message, per
- * `error` in lib/utils/error-message.js.
- */
 const NPM_11_EACCES = `npm error code EACCES
 npm error syscall mkdir
 npm error path /usr/local/lib/node_modules/leglas
@@ -1440,8 +1428,6 @@ describe("installer ownership and change events", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(restart).not.toHaveBeenCalled();
     busy = false;
-    // How often it checks is its own business; the contract is that it goes
-    // once the change is over, exactly once.
     await vi.advanceTimersByTimeAsync(5000);
     expect(restart).toHaveBeenCalledOnce();
     expect(phases).toEqual(["installing", "waiting", "restarting"]);

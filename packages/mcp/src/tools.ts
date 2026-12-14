@@ -37,14 +37,6 @@ import { z } from "zod";
 import { createEngagement, type Engagement } from "./engagement.js";
 import type { Project } from "./project.js";
 
-/**
- * Each tool calls the same run function as the CLI and returns its --json
- * envelope: one implementation, two faces. The schemas carry the CLI's limits
- * and each tool checks its rules first, so what the CLI refuses is refused
- * here too.
- */
-
-/** A capture path is useful only when the CLI returned it as text. */
 function hasCaptureFile(value: unknown): value is { screenshot: { file: string } } {
   return (
     typeof value === "object" &&
@@ -59,7 +51,6 @@ function hasCaptureFile(value: unknown): value is { screenshot: { file: string }
 
 type CaptureDeps = { log(line: string): void; error(line: string): void };
 
-/** The CLI's shape for a failure, so a host parses this like any other. */
 function refused(error: string): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ ok: false, error }) }], isError: true };
 }
@@ -76,8 +67,6 @@ async function capture(
 
   const { exitCode } = await invoke(deps);
 
-  // The envelope is the last JSON line. Anything else captured rides along so a
-  // surprise shows.
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
 
@@ -87,18 +76,12 @@ async function capture(
       JSON.parse(line);
 
       return { content: [{ type: "text", text: line }], isError: exitCode !== 0 };
-    } catch {
-      // Not the envelope; keep looking.
-    }
+    } catch {}
   }
 
   return { content: [{ type: "text", text: lines.join("\n") }], isError: exitCode !== 0 };
 }
 
-/**
- * Runs a command in the project, or reports there isn't one. The project is
- * located on the first call and held.
- */
 async function inProject(
   project: Project,
   invoke: (cwd: string, deps: CaptureDeps) => Promise<{ exitCode: number }> | { exitCode: number },
@@ -121,12 +104,8 @@ export function registerLeglasTools(
 ): LeglasTools {
   const project = options.project;
 
-  // One viewer per MCP process, held so a host that dies never leaves a dev
-  // server running.
   let viewer: RunResult | null = null;
 
-  // Queue work over MCP counts as attachment, as with watch, so the embedded
-  // runner doesn't race the host's agent.
   const engagement = options.engagement ?? createEngagement();
 
   server.registerTool(
@@ -315,8 +294,6 @@ export function registerLeglasTools(
         if (!hasCaptureFile(envelope)) return result;
         const file = envelope.screenshot.file;
 
-        // A stale record can point the loopback socket at something else, so
-        // only a real file in this project's captures is read.
         if (!(await isOwnCapture(located.directory, file))) {
           return result;
         }
@@ -415,7 +392,6 @@ export function registerLeglasTools(
     },
     async ({ surface, count, basedOn }) =>
       capture((deps) =>
-        // The brief is the same wherever it is read from; it touches no project.
         runExplore(
           { surface, count: count ?? DEFAULT_EXPLORE_COUNT, basedOn: basedOn ?? null, json: true },
           deps,
@@ -609,9 +585,6 @@ export function registerLeglasTools(
       },
     },
     async ({ clear }) => {
-      // Touched on every call, empty queue included: an agent that asks is
-      // about to act. Awaited first so the runner has backed off before this
-      // session collects anything.
       await engagement.touch();
 
       return inProject(project, (cwd, deps) =>

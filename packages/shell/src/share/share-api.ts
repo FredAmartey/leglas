@@ -3,14 +3,8 @@ import type { ShareRequest } from "./share.js";
 import type { ShareStatus, TunnelProviderId } from "../types.js";
 import type { JsonRecord } from "../json.js";
 
-/**
- * The share endpoints as the panel calls them. A refusal becomes an Error
- * carrying the server's sentence ("Branch directions can't be shared yet"),
- * which says what to do.
- */
 export type SharePayload = {
   share: ShareStatus | null;
-  /** Tunnel programs found on this machine, in the order Leglas would pick. */
   tunnels: TunnelProviderId[];
 };
 
@@ -63,16 +57,10 @@ async function shareWrite(path: string, body: JsonRecord, fallback: string): Pro
   return payload.share;
 }
 
-/**
- * Lets through a path a listed share turned away. `subtree` is the folder button. It travels with the request, not on a
- * trailing slash, since a refused directory index ends in one and Allow on it
- * must not become the folder.
- */
 export function allowRoute(path: string, subtree = false): Promise<ShareStatus> {
   return shareWrite("/allow", { path, subtree }, "Leglas could not allow that path.");
 }
 
-/** A second link to the same share, named so the panel can say whose it is. */
 export function createGrant(name: string): Promise<ShareStatus> {
   return shareWrite("/grants", { name }, "Leglas could not make another link.");
 }
@@ -85,7 +73,6 @@ export function extendGrant(id: string): Promise<ShareStatus> {
   return shareWrite("/grants/extend", { id }, "Leglas could not extend that link.");
 }
 
-/** Every link ends and the tunnel is replaced, so the address changes too. */
 export function rotateShare(): Promise<ShareStatus> {
   return shareWrite("/rotate", {}, "Leglas could not replace the links.");
 }

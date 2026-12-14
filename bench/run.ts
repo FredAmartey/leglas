@@ -27,17 +27,6 @@ import {
   type RunResult,
 } from "./journeys.ts";
 
-/**
- * `node bench/run.ts` walks the journeys people spend their time in, counts
- * each one exactly and holds every count to its ceiling in ceilings.json.
- * Counts gate; clocks and memory are printed beside them as evidence and never
- * gate. It needs `pnpm build` first, which `pnpm bench` runs.
- *
- * Exits 0 within every ceiling; 1 on a regression, a stale ceiling, a failed
- * check or a count that differs between runs; 2 on a usage error or a machine
- * it can't run on.
- */
-
 const USAGE = `node bench/run.ts [options]
 
   --journey <name>          Only this journey: ${JOURNEYS.join(" or ")}. Idle boots first.
@@ -143,7 +132,6 @@ function parseOptions(argv: readonly string[]): Options {
   return options;
 }
 
-/** The ceilings file as it was at a git ref, or null when it didn't exist there. */
 function ceilingsAt(ref: string): CeilingFile | null {
   let text: string;
 
@@ -193,12 +181,9 @@ type Range = { median: number; min: number; max: number };
 
 type Summary = {
   name: JourneyName;
-  /** Counts that came out the same on every run. */
   counts: Counts;
-  /** Counts that didn't, with each run's value. */
   varied: Record<string, number[]>;
   verdicts: Verdict[];
-  /** One per check: passed on every run, or the first failure. */
   checks: Check[];
   clocks: Record<string, Range>;
   memoryMb: Range;
@@ -259,8 +244,6 @@ function summarise(name: JourneyName, runs: readonly RunResult[], ceilings: Coun
     name,
     counts,
     varied,
-    // A count that differs between runs has no one value to hold to a
-    // ceiling, so it is reported as varying and fails on that alone.
     verdicts: compare(ceilings, counts).filter((verdict) => !(verdict.count in varied)),
     checks,
     clocks,
@@ -322,7 +305,6 @@ function table(summaries: readonly Summary[], runs: number): string {
       );
     }
 
-    // Absent counts are zero, so say so where a whole family is absent.
     if (!names.some((name) => name.startsWith("processes."))) lines.push("  no processes started");
 
     if (!names.some((name) => name.startsWith("alive.")))
@@ -350,7 +332,6 @@ async function measure(options: Options): Promise<number> {
   const host = findHost();
   const file = parseCeilings(readFileSync(CEILINGS, "utf8"));
   const runs: RunResult[] = [];
-  // About five seconds a walk, and a minute and a quarter with idle.
   const minutes = Math.ceil((options.runs * (options.journeys.includes("idle") ? 75 : 5)) / 60);
 
   if (!options.json) {
@@ -369,8 +350,6 @@ async function measure(options: Options): Promise<number> {
   let ceilings = file.ceilings;
   let raised = file.raised;
 
-  // A walk whose checks failed counted a broken journey, and lowering ceilings
-  // to it would make the next good walk read as a regression.
   const trusted = counted.every((summary) => summary.checks.every((check) => check.ok));
 
   if ((options.update || options.raise !== null) && !trusted) {
@@ -391,7 +370,6 @@ async function measure(options: Options): Promise<number> {
       }),
     );
 
-    // A journey with no ceilings yet takes its first measurement as them.
     for (const summary of counted) ceilings[summary.name] ??= { ...summary.counts };
   }
 
@@ -460,7 +438,6 @@ async function main(argv: readonly string[]): Promise<number> {
 
     return await measure(options);
   } catch (error) {
-    // A walk cut short by a signal fails on whatever it was waiting for.
     if (interrupted !== null) return interrupted;
 
     if (!(error instanceof UsageError) && !(error instanceof BenchUnavailable)) throw error;
@@ -472,11 +449,6 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-/**
- * A signal ends Node without running `finally`, which would leave the walk's
- * processes running and its temp folders on disk. Undo the walk first, then
- * exit as the signal would have.
- */
 let interrupted: number | null = null;
 
 for (const [signal, code] of [
@@ -484,8 +456,6 @@ for (const [signal, code] of [
   ["SIGTERM", 143],
   ["SIGHUP", 129],
 ] as const) {
-  // Once: a second Ctrl-C during teardown falls through to Node's default and
-  // exits at once, the usual way out of a stop that hangs.
   process.once(signal, () => {
     interrupted = code;
     void stopWalking().finally(() => process.exit(code));

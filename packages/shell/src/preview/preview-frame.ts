@@ -8,11 +8,6 @@ export type PreviewFrameWatcher = {
 
 export type LoadedPreviews = Readonly<Record<string, string>>;
 
-/**
- * The document generation a loading verdict belongs to. A title isn't an
- * identity: an agent can replace a URL in place and a retry remounts the same
- * URL, so all three parts key it.
- */
 export function previewIdentity(title: string, url: string, reload: number): string {
   return `${title}\u0000${url}\u0000${reload}`;
 }
@@ -33,10 +28,6 @@ export function resetPreviewLoaded(loaded: LoadedPreviews, title: string) {
   return next;
 }
 
-/**
- * A cached iframe may be complete before a framework sees its load event;
- * same-origin previews let us check the document directly.
- */
 export function previewFrameIsReady(frame: HTMLIFrameElement): boolean {
   try {
     const doc = frame.contentDocument;
@@ -47,11 +38,6 @@ export function previewFrameIsReady(frame: HTMLIFrameElement): boolean {
   }
 }
 
-/**
- * Owns one iframe navigation from mount to ready, failure, timeout or cleanup.
- * The listener covers normal loads, the immediate check a cached load that
- * finished first, and the timeout checks once more before declaring failure.
- */
 export function watchPreviewFrame({
   frame,
   onFailure,
@@ -107,7 +93,6 @@ export function watchPreviewFrame({
   frame.addEventListener("error", onError);
   timer = globalThis.setTimeout(() => fail(true), timeoutMs);
 
-  // Close the cached-load race after the listeners and timeout both exist.
   if (sameOrigin) ready(false);
 
   return () => {

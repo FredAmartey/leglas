@@ -4,6 +4,7 @@ import { isJsonRecord, isNumber, isString, type JsonValue } from "../json.js";
  * Text a person would see collide or get cut off on a settled page. A page
  * that renders without errors says nothing of either, and generated
  * directions get both.
+ * @public
  */
 export type LayoutFinding =
   | { kind: "overlap"; text: string; other: string }
@@ -20,6 +21,7 @@ function isEdge(value: string): value is Edge {
  * opacity, a mask or a clip-path is not something a person sees. Rotated
  * and skewed text is skipped, since its axis-aligned boxes cover more than
  * its letters. Two boxes from one block are leading, not a collision.
+ * @public
  */
 export const LAYOUT_PROBE = `(() => {
   const OVERLAP_SHARE = 0.05;
@@ -351,7 +353,7 @@ export const LAYOUT_PROBE = `(() => {
   return findings;
 })()`;
 
-/** The probe's answer, keeping only well-formed findings. */
+/** The probe's answer, keeping only well-formed findings. @public */
 export function layoutFindings(value: JsonValue | undefined): LayoutFinding[] {
   if (!Array.isArray(value)) return [];
   const findings: LayoutFinding[] = [];
@@ -381,7 +383,7 @@ export function layoutFindings(value: JsonValue | undefined): LayoutFinding[] {
   return findings;
 }
 
-/** One finding as a sentence an agent can act on and a person can read. */
+/** One finding as a sentence an agent can act on and a person can read. @public */
 export function describeFinding(finding: LayoutFinding): string {
   if (finding.kind === "overlap") return `"${finding.text}" runs into "${finding.other}"`;
 

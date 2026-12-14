@@ -3,9 +3,6 @@ import { describe, expect, test } from "vitest";
 import { baselineFrom } from "./baseline.js";
 
 describe("baselineFrom", () => {
-  // Re-exporting means editing the real component changes the baseline too.
-  // The specifier drops the extension, as bundlers expect, and the comment
-  // names the file so the generated code explains itself.
   test("re-exports a named component by a path bundlers resolve, naming its file", () => {
     const contents =
       baselineFrom("hero", "src/Hero.tsx", "export function Hero() { return null; }")?.contents ??

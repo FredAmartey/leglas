@@ -56,7 +56,6 @@ describe("findConfigFile", () => {
       writeFileSync(join(dir, basename), "export default {}");
     }
 
-    // The docs lead with the TypeScript file, so it is the one that wins.
     expect(findConfigFile(dir)).toBe(join(dir, "leglas.config.ts"));
   });
 });

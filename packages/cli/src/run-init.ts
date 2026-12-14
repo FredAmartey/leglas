@@ -19,6 +19,7 @@ async function readIfPresent(path: string): Promise<string | null> {
  * Prepares a project: an AGENTS.md section on authoring directions, a starter
  * config and the ignore entry. Committing it is what spreads the contract;
  * nothing is installed per user.
+ * @public
  */
 export async function runInit(
   options: { cwd: string; force: boolean; json: boolean },

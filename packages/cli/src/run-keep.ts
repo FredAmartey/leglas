@@ -33,8 +33,6 @@ export async function runKeep(
   if (loaded.errors.length || local.errors.length)
     return fail([...loaded.errors, ...local.errors].join(" "));
 
-  // Keeping moves a file and archives the rest, so the name must resolve to
-  // exactly one direction; a local rename matching two is refused.
   const resolved = resolveOrExplain(
     options.title,
     previews.map((preview) => preview.title),
@@ -43,8 +41,6 @@ export async function runKeep(
 
   if (!resolved.ok) return fail(resolved.error);
 
-  // Agents tend to pass absolute paths. One outside the project comes out as
-  // `..` or still absolute, and planKeep refuses both.
   const destination = isAbsolute(options.to) ? relative(options.cwd, options.to) : options.to;
   const plan = planKeep({ title: resolved.title, previews, to: destination });
 

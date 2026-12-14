@@ -4,6 +4,7 @@ export type HydrationEvidence = { framework: string; message: string };
  * The first message saying the app rebuilt the page in the browser after load,
  * and which framework said it; null if none. An exception's description carries
  * the stack after its first line, and only that first line is kept.
+ * @public
  */
 export function hydrationEvidence(messages: readonly string[]): HydrationEvidence | null {
   for (const raw of messages) {
@@ -38,9 +39,6 @@ export function hydrationEvidence(messages: readonly string[]): HydrationEvidenc
       return { framework: "Solid", message };
     }
 
-    // Anything else must say hydration and describe the markup it disagreed
-    // with (expected against found, or a mismatch on a named part). A cache or
-    // store also "rehydrates", which says nothing about the screen.
     if (
       /hydrat/i.test(message) &&
       (/expected .+ but found/i.test(message) ||

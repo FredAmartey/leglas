@@ -17,21 +17,16 @@ import { isString, isJsonRecord, parseJson, type JsonValue, type JsonRecord } fr
  * overwriting the baseline destroys the comparison; replace suits a typo, a
  * wrong colour or another pass at a fresh variant. No default here: the two
  * differ and one can't be undone, so the caller says which.
+ * @public
  */
 export type RequestMode = "variant" | "replace";
 
 export type ComposedRequest = { prompt: string; target: string | null; mode: RequestMode };
 
-/** Only names the scaffold generates: no separators, no traversal. */
 const SAFE_SEGMENT = /^[a-z0-9][a-z0-9-]*$/i;
 
 type VariantSlot = { surface: string; option: string };
 
-/**
- * The surface and option a scaffold URL names, if any: `/?v-hero=aurora` is
- * surface "hero", option "aurora". Both are checked against the scaffold's
- * naming before reaching a path or command.
- */
 function variantSlot(url: string): VariantSlot | null {
   if (!url.startsWith("/")) return null;
 
@@ -62,6 +57,7 @@ function variantSlot(url: string): VariantSlot | null {
  * `/?v-hero=aurora` lives at `.leglas/variants/hero/aurora.tsx`, so a request
  * can name the file. Other URLs yield nothing and the request describes the
  * preview instead.
+ * @public
  */
 export function targetFor(url: string): string | null {
   const slot = variantSlot(url);
@@ -73,6 +69,7 @@ export function targetFor(url: string): string | null {
  * Turns an intent from the interface into a request an agent can act on without
  * a conversation. Leglas runs no model; the user's agent already knows their
  * conventions and taste.
+ * @public
  */
 export function composeRequest(
   preview: Preview,
@@ -82,13 +79,10 @@ export function composeRequest(
   leglasCommand = "npx -y leglas",
   captured: Captured | null = null,
 ): ComposedRequest {
-  // A file-backed preview names its own source; a URL has to be decoded.
   const target = preview.file ?? targetFor(preview.url);
   const cleaned = intent.trim();
   const asked = changeBlock(cleaned, notes);
 
-  // What the new direction records as its request: the typed words, or else the
-  // notes, so no variant on the rail has an empty reason.
   const recorded =
     cleaned === ""
       ? notes.flatMap((entry) => (entry.note !== "" ? [entry.note] : [])).join("; ")
@@ -102,21 +96,12 @@ export function composeRequest(
   return { prompt, target, mode };
 }
 
-/**
- * How to read the anchors, said once, in the order they go stale. Told which
- * facts to trust first, an agent finds the element from its words almost every
- * time instead of editing the wrong one from a stale CSS path.
- */
 const ANCHORS =
   `Each path and rectangle was recorded when the note was left, against the ` +
   `design as it looked then. Trust the element's own words first, then its ` +
   `tag and classes, then the path, and treat the rectangle as a hint about ` +
   `where on the page to look rather than a fact.`;
 
-/**
- * What was asked for: typed words, notes, or both. Notes carry their own
- * address, so a request with nothing typed is still complete.
- */
 function changeBlock(cleaned: string, notes: readonly Annotation[]): string {
   if (notes.length === 0) return `What to change: ${cleaned}`;
 
@@ -130,14 +115,7 @@ function changeBlock(cleaned: string, notes: readonly Annotation[]): string {
   return `${lead}\n\n${describeAnnotations(notes)}\n\n${ANCHORS}`;
 }
 
-/**
- * The closing rules both prompts share. Agents give an unscoped prompt the full
- * survey, edit and test cycle, but for a design tweak the live preview is the
- * check. Saying so is the biggest speed lever this side of the vendor.
- */
 function scope(leglasCommand: string, quotedTitle: string | null): string {
-  // A file-served direction joins the rail after a restart, so asking for a
-  // look would send the agent at a 404 it's told not to fix by restarting.
   const look =
     quotedTitle === null
       ? `A file direction joins the rail after Leglas restarts, so there is ` +
@@ -165,7 +143,6 @@ function scope(leglasCommand: string, quotedTitle: string | null): string {
   );
 }
 
-/** The images and load evidence placed between the ask and the closing rules. */
 function capturedBlock(captured: Captured | null): string {
   if (
     captured === null ||
@@ -249,10 +226,6 @@ function capturedBlock(captured: Captured | null): string {
   }
 
   if (captured.attachments.length > 0) {
-    // Last, so the block ends on the thing to do. Said as files because only
-    // the embedded Codex and Claude sessions get the pictures directly; the
-    // Claude CLI fallback, Cursor, a custom command and `leglas watch` get only
-    // this text, and all of them can open a file.
     lines.push(
       "Each path above is a file in this project. Open every one and look at it before changing anything.",
     );
@@ -261,12 +234,6 @@ function capturedBlock(captured: Captured | null): string {
   return `\n\n${lines.join("\n")}`;
 }
 
-/**
- * A value as one double-quoted shell argument. JSON escaping stops a quote
- * ending it, but a shell still expands `$(...)`, backticks and backslashes
- * inside double quotes, and the runner pre-approves this command, so it must be
- * inert. Plain text comes out as JSON.stringify would.
- */
 function shellArgument(value: string): string {
   return `"${value.replace(/[\\"$`]/g, (character) => `\\${character}`)}"`;
 }
@@ -276,6 +243,7 @@ function shellArgument(value: string): string {
  * pre-approves this prefix for a CLI that can't ask mid-run, so prompt and
  * allowance share one source: a mismatch is either a hole or a run that builds
  * everything and registers nothing.
+ * @public
  */
 export function registrationCommand(leglasCommand: string): string {
   return `${leglasCommand} add`;
@@ -306,14 +274,6 @@ function replacePrompt(
   );
 }
 
-/**
- * A change that branches instead of overwriting. Three things must land for it
- * to be comparable: it starts as a copy of the parent's source; it registers
- * with `--based-on`, which nests it under its parent and makes the parent its
- * default comparison; and it records the request in the user's own words.
- * Registration goes through `leglas add`, which validates the entry before it
- * reaches the rail.
- */
 function variantPrompt(
   preview: Preview,
   recorded: string,
@@ -329,8 +289,6 @@ function variantPrompt(
 
   const source = target === null ? `Find what renders it first.` : `Its source is ${target}.`;
 
-  // Where the copy goes and how the direction is registered depend on how the
-  // parent is served.
   const [make, register] =
     preview.file !== undefined
       ? [
@@ -375,7 +333,7 @@ function variantPrompt(
   );
 }
 
-/** Where pending requests wait for an agent to collect them. */
+/** Where pending requests wait for an agent to collect them. @public */
 export const REQUESTS_PATH = ".leglas/requests.json";
 
 /**
@@ -384,6 +342,7 @@ export const REQUESTS_PATH = ".leglas/requests.json";
  * badly survives a restart; kept in memory only, it would read as `picked-up`,
  * with the interface saying "your agent is on it" for days and no way to
  * dismiss it.
+ * @public
  */
 export type RequestStatus = "queued" | "picked-up" | "failed" | "cancelled";
 
@@ -391,12 +350,13 @@ export type RequestStatus = "queued" | "picked-up" | "failed" | "cancelled";
  * The shape of an id Leglas minted. An id names a `.leglas/captures/` directory
  * removed with its request, so a hand-edited queue must not point that removal
  * elsewhere.
+ * @public
  */
 export const REQUEST_ID = /^[A-Za-z0-9_-]{1,32}$/;
 
 const TERMINAL: readonly RequestStatus[] = ["failed", "cancelled"];
 
-/** Whether a request is finished with, one way or the other. */
+/** Whether a request is finished with, one way or the other. @public */
 export function isTerminal(status: RequestStatus): boolean {
   return TERMINAL.includes(status);
 }
@@ -434,10 +394,6 @@ export type PendingRequest = {
   references?: readonly string[];
 };
 
-/**
- * Every verdict the runner writes, keyed so the compiler notices a new one; the
- * reader drops unknown codes, so a missing one would vanish from the card.
- */
 const FAILURE_CODES: Record<FailureCode, true> = {
   cancelled: true,
   stopped: true,
@@ -497,16 +453,10 @@ async function readQueue(cwd: string): Promise<Queue> {
           ? entry.status
           : "queued";
 
-      // A verdict is read back only in its written shape and only on an ended
-      // request. Anything else is hand-edited, and no reason beats an
-      // untrustworthy one.
       const failure = isTerminal(status) ? failureOf(rawFailure) : null;
 
       const id = isString(entry.id) && REQUEST_ID.test(entry.id) ? entry.id : String(index);
 
-      // Attachments are sent to a model, so a queue path is trusted only in the
-      // shape Leglas writes: one plain file name inside this request's capture
-      // directory.
       const ownFile = new RegExp(`^\\.leglas/captures/${id}/[A-Za-z0-9][A-Za-z0-9_.-]*$`);
 
       const attachments = Array.isArray(rawAttachments)
@@ -541,7 +491,6 @@ async function readQueue(cwd: string): Promise<Queue> {
         optional.references = rawReferences;
 
       // SAFETY: The queue writer owns the remaining request and image metadata; this reader
-      // preserves those legacy fields while normalizing identity, status and owned file paths.
       return { ...loaded, ...optional } as PendingRequest;
     });
 
@@ -572,9 +521,6 @@ export async function priorSubmission(cwd: string, receipt: string) {
   return verdict((await readQueue(cwd)).receipts, receipt);
 }
 
-// The browser can lose the reply after an agent has already completed and
-// removed the work. Publish the receipt and request with a single rename.
-// Every writer, including the runner and CLI, preserves the last 256 receipts.
 async function editQueue<T>(
   cwd: string,
   edit: (queue: Queue, save: (requests: PendingRequest[]) => Promise<void>) => Promise<T>,
@@ -645,15 +591,10 @@ export async function collectRequests(cwd: string): Promise<PendingRequest[]> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return [];
 
   return editQueue(cwd, async ({ requests }, save) => {
-    // An ended request isn't work: handing over a cancelled one asks for the
-    // change the user stopped, and a failed one spends a turn on what already
-    // broke.
     const collected = requests.map((request) =>
       isTerminal(request.status) ? request : { ...request, status: "picked-up" as const },
     );
 
-    // Collecting an empty queue writes nothing: agents run this speculatively,
-    // and a probe must not create .leglas/ in an unused project.
     if (requests.some((request) => request.status === "queued")) await save(collected);
 
     return collected.filter((request) => !isTerminal(request.status));
@@ -664,6 +605,7 @@ export async function collectRequests(cwd: string): Promise<PendingRequest[]> {
  * Marks one request as taken. collectRequests hands over the whole queue for an
  * agent that works through it; watch takes one at a time, and flipping them all
  * would show unstarted directions as in progress.
+ * @public
  */
 export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
@@ -686,6 +628,7 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
  * interface can show it, offer a rerun and let the user dismiss it; it just
  * can't pass for work in flight, to a restarted server, `leglas requests` or a
  * channel host.
+ * @public
  */
 export async function markFailed(cwd: string, id: string, failure: Failure): Promise<boolean> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
@@ -712,6 +655,7 @@ export async function markFailed(cwd: string, id: string, failure: Failure): Pro
  * Drops one request, the only way a request completes. No "done" status, or the
  * queue becomes a log nobody reads. One id, so anything queued meanwhile
  * survives.
+ * @public
  */
 export async function removeRequest(cwd: string, id: string): Promise<boolean> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
@@ -732,18 +676,15 @@ export async function removeRequest(cwd: string, id: string): Promise<boolean> {
  * requests go: the user keeps typing, and a request queued after collection
  * hasn't been read yet. The survivors are what the next `requests` call hands
  * over.
+ * @public
  */
 export async function clearRequests(cwd: string): Promise<{ cleared: number; pending: number }> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return { cleared: 0, pending: 0 };
 
   return editQueue(cwd, async ({ requests }, save) => {
-    // Pending is what nobody has taken. An ended request isn't waiting, so it's
-    // swept with the collected ones.
     const pending = requests.filter((request) => request.status === "queued");
     const cleared = requests.length - pending.length;
 
-    // Like collecting: acknowledging nothing must not create .leglas/ in a fresh
-    // project.
     if (cleared > 0) {
       await save(pending);
       await Promise.all(

@@ -8,10 +8,6 @@ import { runWithServices, skipStartupCheck } from "./run.js";
 
 const server = { start: vi.fn<typeof startServer>(), close: vi.fn(async () => {}) };
 
-/**
- * A project with no config of its own and nothing registered, so the update
- * check is all that varies. No dev server owner is looked up on this machine.
- */
 const run = (
   options: Parameters<typeof runWithServices>[0],
   deps: Parameters<typeof runWithServices>[1],
@@ -67,7 +63,6 @@ afterEach(() => {
 });
 
 const options = {
-  // A project directory that is gone: the update check must not depend on it.
   cwd: join(mkdtempSync(join(tmpdir(), "leglas-update-")), "gone"),
   open: true,
   json: false,
@@ -77,7 +72,6 @@ const options = {
 };
 
 describe("skipStartupCheck", () => {
-  // CI follows ci-info: only the literal false opts out of a nonempty CI value.
   test.each([
     [{}, false],
     [{ CI: "" }, false],
@@ -163,7 +157,6 @@ describe("startup update check without a listener", () => {
   test.each<[name: string, env: Record<string, string>, json: boolean]>([
     ["CI", { CI: "1" }, false],
     ["LEGLAS_NO_UPDATE_CHECK", { LEGLAS_NO_UPDATE_CHECK: "1" }, false],
-    // An agent's --json run never asks npm, not even on the hour.
     ["--json", {}, true],
   ])("%s suppresses the startup check", async (_name, env, json) => {
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);

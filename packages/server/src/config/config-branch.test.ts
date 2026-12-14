@@ -24,7 +24,6 @@ describe("previews backed by a branch", () => {
 
     expect(config.previews[0]?.branch).toBe("feature/new-hero");
     expect(config.devCommand).toBe("pnpm dev --port {port}");
-    // An ordinary preview beside it is not a branch.
     expect(config.previews[1]?.branch).toBeUndefined();
   });
 

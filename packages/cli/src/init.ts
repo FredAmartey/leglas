@@ -7,11 +7,6 @@ export const AGENTS_MARKER_END = "<!-- leglas:end -->";
 
 export type InitPlan = { writes: Write[]; gitignore: string | null };
 
-/**
- * What an agent entering the repository needs to know. Additive authoring comes
- * first: two directions that both edit the same file can't coexist in one
- * running server, and Leglas never sees the source to stop it.
- */
 const AGENTS_SECTION = `${AGENTS_MARKER_START}
 
 ## Design directions (Leglas)
@@ -164,8 +159,6 @@ export function planInit(options: {
       contents: preamble === "" ? AGENTS_SECTION : `${preamble}\n\n${AGENTS_SECTION}`,
     });
   } else if (options.force === true) {
-    // Replace between the markers so the project's own instructions survive our
-    // updates.
     const start = agents.indexOf(AGENTS_MARKER_START);
     const end = agents.indexOf(AGENTS_MARKER_END);
     const after = end === -1 ? "" : agents.slice(end + AGENTS_MARKER_END.length);
@@ -175,8 +168,6 @@ export function planInit(options: {
     });
   }
 
-  // The config is the user's description of their project: created when absent,
-  // never edited.
   if (options.config === null) {
     writes.push({ path: "leglas.config.ts", contents: STARTER_CONFIG });
   }

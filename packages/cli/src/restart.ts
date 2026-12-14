@@ -7,7 +7,6 @@ import { SHUTDOWN_SIGNALS, type ShutdownSignal, type SignalTarget } from "./shut
 export function createHandoff() {
   let transferred = false;
 
-  /** Ordinary shutdown yields to the handoff as soon as it starts closing the server. */
   function handedOff(): boolean {
     return transferred;
   }

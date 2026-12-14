@@ -12,12 +12,6 @@ import type { JsonValue } from "./json.js";
 import { must } from "./must.js";
 import { FALLBACK_MS } from "./net/live.js";
 
-/**
- * The shell mounted whole against a server answering from a table. For what
- * only shows with the pieces together: a key reaches its panel, what's typed is
- * what's sent, and a viewer gets nothing that changes someone else's rail.
- */
-
 const PREVIEWS: Preview[] = [
   { title: "Table", url: "/?hero=table", note: "The plate fills the frame.", tags: ["Hero"] },
   { title: "Menu", url: "/?hero=menu", note: "Tonight's four.", tags: ["Hero"] },
@@ -48,13 +42,10 @@ const AGENTS: AgentsPayload = {
 
 type Sent = { path: string; body: unknown };
 
-/** Every endpoint the interface read, by name, since the last serve. */
 let reads: string[] = [];
 
-/** The dev server's health as the server reports it; a test can change it between reads. */
 type Health = { devServer: string; reachable: boolean; cwd: string };
 
-/** Answer the interface's reads from a table and remember what it wrote. */
 function serve(
   requests: RequestStatus[] = [],
   framing: JsonValue = { framable: true },
@@ -99,7 +90,6 @@ function serve(
       const body = JSON.parse(String(init?.body ?? "null"));
       sent.push({ path, body });
 
-      // A started set comes back as the planning job, the way the server answers.
       const answer =
         name === "request"
           ? { ok: true, prompt: "the prompt" }
@@ -125,7 +115,6 @@ function serve(
     }
 
     reads.push(name);
-    // Extra answers are read at request time, so a test can change one mid-way.
     const answer = name in extra ? extra[name] : table.get(name);
 
     return new Response(JSON.stringify(answer ?? {}), {
@@ -152,9 +141,7 @@ async function mount(props: {
   previews?: Preview[];
   framing?: JsonValue;
   health?: Health;
-  /** Read directions off stage for the duplicate check, as a real shell does. */
   scan?: boolean;
-  /** Reads answered differently from the table's defaults, by endpoint name. */
   reads?: Record<string, JsonValue>;
 }): Promise<Sent[]> {
   const sent = serve(props.requests, props.framing, props.health, props.reads);
@@ -213,14 +200,12 @@ const type = (el: HTMLTextAreaElement | HTMLInputElement, value: string) => {
 
 const tools = () => find<HTMLElement>('[role="dialog"][aria-label="Leglas tools"]');
 
-/** Sends the composer's form, as Enter or its button does. */
 const submit = (wait = 900) =>
   after(
     () => find("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     wait,
   );
 
-/** The directions on stage, left to right. */
 const onStage = () =>
   [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-preview]")]
     .flatMap((frame) =>
@@ -236,17 +221,14 @@ const onStage = () =>
     .toSorted((left, right) => left.order.localeCompare(right.order))
     .map((pane) => pane.title);
 
-/** The rail's rows, top to bottom. */
 const rows = () =>
   [...document.querySelectorAll("li[data-title]")].map((li) => li.getAttribute("data-title"));
 
-/** Somebody else's rail, shared whole. */
 const VIEWER: ViewerInfo = {
   scope: "rail",
   layout: { order: [], renames: {}, collapsedFamilies: [], compare: null, viewport: null },
 };
 
-/** The button whose words are exactly `text`. */
 const button = (text: string) =>
   must(
     [...document.querySelectorAll("button")].find((b) => b.textContent === text),
@@ -258,9 +240,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ now: 1_790_000_000_000 });
 
-  // The previews are frames onto a dev server that isn't running here.
   // SAFETY: happy-dom hangs its settings off the window it makes, and nothing
-  // types that.
   const happy = (window as { happyDOM?: { settings: { disableIframePageLoading?: boolean } } })
     .happyDOM;
 
@@ -522,7 +502,6 @@ describe("the rail and the stage", () => {
       framing: { framable: false, refusal: { header: "x-frame-options", value: "DENY" } },
     });
 
-    // The browser fires load for its own "refused" page just as for the real one.
     await after(() => find('iframe[data-preview="Docs"]').dispatchEvent(new Event("load")));
 
     const alert = find('[role="alert"]');
@@ -533,8 +512,6 @@ describe("the rail and the stage", () => {
     expect(open?.getAttribute("href")).toBe("https://docs.example.com/start");
     expect(open?.getAttribute("target")).toBe("_blank");
 
-    // Leglas asked without cookies, so a signed-in page may frame after all.
-    // The reader can say so, and isn't asked again.
     const anyway = [...alert.querySelectorAll("button")].find(
       (button) => button.textContent === "Show the frame anyway",
     );
@@ -555,12 +532,7 @@ describe("the rail and the stage", () => {
     expect(find(`li[data-title="Table"]`).textContent).toContain("Comparing");
   });
 
-  // Card starts are measured with every family open, so a fold never moves a
-  // card sideways; measured folded, the roots would pull back in
-  // (Gutter.test.ts).
   test("folding a family moves no card sideways", async () => {
-    // Four variants fork Counter's line to a third lane, putting every root
-    // further in than a folded rail would.
     await mount({
       previews: [
         ...PREVIEWS,
@@ -584,7 +556,6 @@ describe("the rail and the stage", () => {
 
     expect([...folded.keys()]).toEqual(["Table", "Menu", "Counter"]);
 
-    // Each card is indented at all, so equal can't mean both empty.
     for (const [title, indent] of folded) {
       expect(indent, title).toMatch(/^\d+px$/);
       expect(indent, title).toBe(open.get(title));
@@ -1052,7 +1023,6 @@ describe("asking for a change", () => {
     expect(find<HTMLTextAreaElement>("textarea").value).toBe("");
     expect(document.body.textContent).toContain("Asked for a change to Table");
 
-    // The chip beside the send arms the next change in place.
     await after(() => click(find('form button[aria-label^="This change makes a new variant"]')));
     await after(() => type(find("textarea"), "fix the typo"));
     await submit();
@@ -1133,7 +1103,6 @@ describe("building directions", () => {
     agent: "claude",
   };
 
-  /** A set that finished with both its directions built. */
   const DONE = {
     ...JOB,
     state: "done",
@@ -1144,10 +1113,6 @@ describe("building directions", () => {
   const switchedOn = () =>
     localStorage.setItem("leglas:a-project", JSON.stringify({ buildDirections: true }));
 
-  /**
-   * The shell with the switch on and the server listing `jobs`; `list` changes
-   * what the server lists from its next read on.
-   */
   const withJobs = async (jobs: JsonValue[], more: Parameters<typeof mount>[0] = {}) => {
     switchedOn();
     const reads = { ...more.reads, generate: { ok: true, jobs } };
@@ -1217,7 +1182,6 @@ describe("building directions", () => {
     );
     expect(find<HTMLButtonElement>('button[type="submit"]').disabled).toBe(false);
 
-    // From the send on, the server lists the set it started.
     list([
       {
         ...JOB,
@@ -1238,7 +1202,6 @@ describe("building directions", () => {
       },
     ]);
     expect(document.body.textContent).toContain("Planning 3 variations of Table…");
-    // Nothing was typed, so the card quotes nothing.
     expect(document.body.textContent).not.toContain("“”");
   });
 
@@ -1284,7 +1247,6 @@ describe("building directions", () => {
     const { list } = await withJobs([JOB]);
     await after(() => click(row("Pantry")));
 
-    // The replacement arrives: Pantry leaves the rail and Market takes its slot.
     list([
       {
         ...JOB,
@@ -1395,7 +1357,6 @@ describe("building directions", () => {
   const draftLoaded = (title: string) => {
     const frame = find<HTMLIFrameElement>(`iframe[data-preview="${title}"]`);
 
-    // happy-dom disables frame navigation, so supply the window that sends ready.
     Object.defineProperty(frame, "contentWindow", { configurable: true, value: window });
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -1730,7 +1691,6 @@ describe("building directions", () => {
     await after(() => undefined, 61_000);
     expect(document.body.textContent).toContain("Building 2 hero directions");
 
-    // The retry ends later than the newest set did, and its ending was never dismissed.
     list([
       {
         ...older,
@@ -1759,7 +1719,6 @@ describe("building directions", () => {
   });
 
   test("the card counts only the finished directions still on the rail", async () => {
-    // Chalk was removed from the rail after it was built.
     await withJobs([{ ...DONE, slots: [...DONE.slots, slot("Chalk", "ready")] }]);
 
     expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toContain(
@@ -1809,7 +1768,6 @@ describe("building directions", () => {
     });
 
     test("takes no change for a direction that is off the stage, and offers no variations of it", async () => {
-      // Words typed for Table before the set went up must not go to it unseen.
       const sent = await whole("Make it warmer");
       const field = find<HTMLTextAreaElement>("textarea");
 
@@ -1838,8 +1796,6 @@ describe("building directions", () => {
       await after(() => click(row("Table")));
       expect(shownWhole()).toBe(0);
 
-      // Picking one of its directions ends it too, and coming back to the row it
-      // was opened from shows one direction.
       await after(() => click(button("Compare all 2")));
       expect(shownWhole()).toBe(2);
       await after(() => click(row("Ledger")));
@@ -1947,7 +1903,6 @@ describe("building directions", () => {
     );
 
     await after(() => type(find("textarea"), "Dinner in thirty minutes"));
-    // From the send on, the server lists the set it started, building with Codex.
     list([{ ...JOB, agent: "codex", slots: [slot("Ledger", "building")] }]);
     await submit();
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toHaveLength(1);
@@ -1967,10 +1922,8 @@ describe("building directions", () => {
     await openBrief();
     expect(document.querySelector('form button[type="submit"]')).toBeNull();
     expect(document.body.textContent).toContain("Building directions runs on Claude or Codex.");
-    // The picker sits beside the reason, so another agent can be chosen without leaving the brief.
     expect(find("form").textContent).toContain("Cursor");
 
-    // Enter submits the form even with the button gone; the reason stands there too.
     await after(() => type(find("textarea"), "Dinner in thirty minutes"));
     await submit();
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([]);
@@ -2005,14 +1958,9 @@ describe("the duplicate check", () => {
     expect(row("Menu").closest("li")?.textContent).toContain("Finding matches");
   });
 
-  // A recovery reloads every direction the dev server serves, mostly off stage.
-  // Unless those are read again, a restart that changed a page keeps its old
-  // duplicate verdict.
   test("an off-stage direction reloaded by a recovery is read again", async () => {
     const health: Health = { devServer: "http://localhost:3000", reachable: true, cwd: "" };
 
-    // On stage, another origin the check can't read; behind it, two app routes
-    // it reads one at a time.
     await mount({
       previews: [
         { title: "Docs", url: "https://docs.example.com/start", tags: [] },
@@ -2027,19 +1975,14 @@ describe("the duplicate check", () => {
       document.querySelector('iframe[title="Off-stage duplicate scan"]')?.getAttribute("src") ??
       null;
 
-    // Nothing is read behind a stage that has not settled.
     await after(() => find('iframe[data-preview="Docs"]').dispatchEvent(new Event("load")));
 
-    // No frame loads in a test, so each read fails at the 15 s limit and the
-    // failed verdict stands. Each wait past that moves the scan on one read:
-    // React applies the verdict as `after` ends, then starts the next timer.
     expect(reading()).toBe("/?hero=menu");
     await after(() => {}, 60_000);
     expect(reading()).toBe("/?hero=counter");
     await after(() => {}, 60_000);
     expect(reading()).toBeNull();
 
-    // The dev server goes, and comes back.
     health.reachable = false;
     await after(() => {}, FALLBACK_MS);
     health.reachable = true;

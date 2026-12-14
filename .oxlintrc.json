@@ -10,11 +10,16 @@
   ],
   "jsPlugins": [
     {
+      "name": "project",
+      "specifier": "./tools/oxlint/comments.ts"
+    },
+    {
       "name": "anti-slop",
       "specifier": "./tools/oxlint/anti-slop/index.ts"
     }
   ],
   "rules": {
+    "project/no-prose-comments": "error",
     "oxc/no-accumulating-spread": "error",
     "anti-slop/no-array-filter-map": "error",
     "anti-slop/no-reduce-accumulator-copy": "error",

@@ -1,8 +1,3 @@
-/**
- * A set of directions Leglas builds, as the server reports it. The server ships
- * with this shell, so these mirror its `generation.ts` types instead of
- * importing them.
- */
 export type SlotState = "building" | "checking" | "ready" | "failed" | "stopped";
 
 export type PreviewPart = {
@@ -26,9 +21,7 @@ export type GenerationSlot = {
   startedAt: number | null;
   endedAt: number | null;
   failure: { code: string; message: string } | null;
-  /** Its first version did not render and a fix run repaired it. */
   fixed: boolean;
-  /** What its build is doing right now, such as "editing src/heroes/hero-ledger.tsx". */
   activity: string | null;
 };
 
@@ -43,29 +36,20 @@ export type GenerationJob = {
   endedAt: number | null;
   error: string | null;
   slots: GenerationSlot[];
-  /** The direction the set varies, or null for a set of new directions. */
   basedOn: string | null;
-  /** Who builds the set. */
   agent: GenerationAgent;
 };
 
-/** The agents Leglas can build a set with. */
 export type GenerationAgent = "claude" | "codex";
 
-/** An agent as the person reads it. */
 export function agentName(agent: GenerationAgent): string {
   return agent === "codex" ? "Codex" : "Claude";
 }
 
 export type SlotView = { job: GenerationJob; slot: GenerationSlot };
 
-/** The most directions one set may ask for, as the server enforces it. */
 export const MAX_DIRECTIONS = 6;
 
-/**
- * The surface a direction belongs to: the `v-<surface>` parameter in its
- * address, which the switch reads. Null off a switch, such as a branch.
- */
 export function surfaceOf(url: string): string | null {
   let search: URLSearchParams;
 
@@ -82,7 +66,6 @@ export function surfaceOf(url: string): string | null {
   return null;
 }
 
-/** Each generated direction's slot, by title. A newer set's slot wins. */
 export function slotsByTitle(jobs: readonly GenerationJob[]): Map<string, SlotView> {
   const views = new Map<string, SlotView>();
 
@@ -93,10 +76,6 @@ export function slotsByTitle(jobs: readonly GenerationJob[]): Map<string, SlotVi
   return views;
 }
 
-/**
- * Whether a direction's address is this slot's, `v-<surface>=<key>`. A title
- * isn't enough: a hand-made direction may take a deleted failed one's title.
- */
 export function isSlotOf(url: string, view: SlotView): boolean {
   try {
     return (
@@ -108,20 +87,14 @@ export function isSlotOf(url: string, view: SlotView): boolean {
   }
 }
 
-/**
- * How long after planning a slot may start and still be part of the first run.
- * Builds start within milliseconds of the plan; later is a retry or a new idea.
- */
 const RESTART_GAP_MS = 2000;
 
-/** When the set's current run began: its latest retry or new idea, or else the set itself. */
 export function runStartedAt(job: GenerationJob): number {
   let latest = job.startedAt;
 
   for (const slot of job.slots) {
     if (slot.startedAt === null) continue;
 
-    // A set stopped before its plan landed has no plan time; any start there is a retry.
     if (job.plannedAt === null || slot.startedAt - job.plannedAt > RESTART_GAP_MS) {
       latest = Math.max(latest, slot.startedAt);
     }
@@ -130,7 +103,6 @@ export function runStartedAt(job: GenerationJob): number {
   return latest;
 }
 
-/** The set whose result the card should show once nothing runs: the one that ended last. */
 export function lastEnded(jobs: readonly GenerationJob[]): GenerationJob | null {
   let last: GenerationJob | null = null;
 
@@ -141,12 +113,10 @@ export function lastEnded(jobs: readonly GenerationJob[]): GenerationJob | null 
   return last;
 }
 
-/** One ending of a set, so dismissing it does not hide a later ending of the same set. */
 export function endingOf(job: GenerationJob): string {
   return `${job.id}@${job.endedAt ?? ""}`;
 }
 
-/** Every surface the project's directions sit on, in the order they first appear. */
 export function surfacesOf(urls: readonly string[]): string[] {
   const found = new Set<string>();
 
@@ -163,7 +133,6 @@ export function isRunning(job: GenerationJob): boolean {
   return job.state === "planning" || job.state === "building";
 }
 
-/** A set in words: so many of its surface's directions, or so many variations of the one it varies. */
 function directions(count: number, job: GenerationJob): string {
   return job.basedOn === null
     ? `${count} ${job.surface} ${count === 1 ? "direction" : "directions"}`
@@ -183,7 +152,6 @@ export type GenerationCard = {
   text: string;
 };
 
-/** What the card above the composer says about a set. */
 export function cardFor(job: GenerationJob): GenerationCard {
   const ready = job.slots.filter((slot) => slot.state === "ready");
   const failed = job.slots.filter((slot) => slot.state === "failed");
@@ -212,7 +180,6 @@ export function cardFor(job: GenerationJob): GenerationCard {
   }
 
   if (ready.length === job.slots.length) {
-    // After a retry the set's own start says nothing about how long it took.
     const seconds =
       job.endedAt === null || runStartedAt(job) !== job.startedAt
         ? null
@@ -238,7 +205,6 @@ export function cardFor(job: GenerationJob): GenerationCard {
   return { tone: failed.length > 0 ? "failed" : "stopped", text: parts.join(". ") };
 }
 
-/** The build button's words: what it will make, and whose plan pays for it. */
 export function buildLabel(count: number, agent: string): string {
   return `Build ${count} with ${agent}`;
 }

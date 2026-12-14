@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { createEngagement } from "./engagement.js";
 
-/** What the server was told, in order: `true` for watching, `false` for gone. */
 let posts: boolean[] = [];
 
 let answer: () => Promise<Response> = async () => new Response(null, { status: 204 });
@@ -28,7 +27,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The beat, sent every two seconds while engaged. */
 const beating = () => vi.getTimerCount() > 0;
 
 describe("createEngagement", () => {
@@ -55,8 +53,6 @@ describe("createEngagement", () => {
 
     const engagement = createEngagement();
 
-    // The caller reads the queue right after this, so the runner's back-off
-    // must be registered before it settles.
     let settled = false;
 
     const first = engagement.touch().then(() => {
@@ -70,7 +66,6 @@ describe("createEngagement", () => {
     await first;
     expect(settled).toBe(true);
 
-    // Mid-cycle the server already knows: no waiting on a second beat.
     let second = false;
     void engagement.touch().then(() => {
       second = true;
@@ -94,7 +89,6 @@ describe("createEngagement", () => {
 
     await vi.advanceTimersByTimeAsync(100_000);
 
-    // 200s after the first touch but only 100s after the second: still on.
     expect(posts).not.toContain(false);
     expect(vi.getTimerCount()).toBe(1);
   });

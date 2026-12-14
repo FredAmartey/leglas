@@ -1,10 +1,6 @@
 import { readJson, refusal } from "../net/api.js";
 import type { GenerationJob } from "./generation.js";
 
-/**
- * The generate endpoints as the rail calls them. A refusal becomes an Error
- * carrying the server's sentence, which says what to do.
- */
 export async function readGenerations(signal?: AbortSignal): Promise<GenerationJob[]> {
   const response = await fetch("/leglas/api/generate", signal === undefined ? {} : { signal });
 
@@ -29,7 +25,6 @@ async function post(
   return response;
 }
 
-/** `basedOn` is the title of the direction to build variations of, or null for new directions. */
 export async function startGeneration({
   basedOn,
   ...body
@@ -50,7 +45,6 @@ export async function startGeneration({
   return (await readJson<{ job: GenerationJob }>(response)).job;
 }
 
-/** Stop one direction, or the whole set when no slot is named. */
 export async function stopGeneration(id: string, slot?: string): Promise<void> {
   await post("/stop", slot === undefined ? { id } : { id, slot }, "Leglas could not stop it.");
 }

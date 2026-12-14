@@ -7,6 +7,7 @@ import { surfaceSlug } from "./new.js";
  *
  * Directions are chosen between, so they must disagree. Variants pick within a
  * chosen direction, so they must not.
+ * @public
  */
 export type ExplorePlan = {
   surface: string;

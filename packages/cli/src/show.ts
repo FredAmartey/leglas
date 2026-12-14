@@ -9,6 +9,7 @@ import { targetFor, type PendingRequest, type Preview } from "@leglas/server";
  * - the set it's judged against, since a direction described alone gets
  *   improved straight out of the comparison.
  * - what's pending against it: the queue as it stands, not a history.
+ * @public
  */
 export type ShowDirection = {
   title: string;
@@ -58,9 +59,6 @@ function describe(preview: Preview & { local?: boolean }): ShowDirection {
     branch: preview.branch ?? null,
     file: preview.file ?? null,
     local: preview.local === true,
-    // A file preview names its own source; anything else is decoded from the
-    // URL, and a URL outside the convention yields nothing rather than a path
-    // that isn't there.
     target: preview.file ?? targetFor(preview.url),
   };
 }
@@ -82,7 +80,6 @@ export function planShow({ title, previews, requests }: ShowInput): ShowPlan {
     ok: true,
     direction: describe(found),
     variants,
-    // Its variants are listed above, so this is the rest of the comparison.
     comparedWith: previews
       .map((preview) => preview.title)
       .filter((other) => other !== title && !variantTitles.has(other)),

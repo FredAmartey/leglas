@@ -9,11 +9,6 @@ import { appendRequest, readRequests } from "@leglas/server";
 import type { JsonValue } from "./json.js";
 import { runWatch } from "./run-watch.js";
 
-/**
- * The port the watcher beats at. Nothing reaches it: the beat is stubbed for
- * the whole file, so these tests cover the loop's bookkeeping, not HTTP, and
- * never ping a developer's own Leglas on 4100.
- */
 const DEAD_PORT = 4399;
 
 const cwd = () => mkdtempSync(join(tmpdir(), "leglas-watch-"));
@@ -41,14 +36,8 @@ function writeWatchConfig(root: string, config: { [key: string]: JsonValue }): v
   writeFileSync(join(root, ".leglas/watch.json"), `${JSON.stringify(config, null, 2)}\n`);
 }
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
-/**
- * Bounds a hang, not latency. Watch events and reachability probes arrive when
- * the OS gets to them, and a suite that fails a slow machine teaches people to
- * rerun until it passes.
- */
 const until = async (condition: () => Promise<boolean> | boolean): Promise<void> => {
   const deadline = Date.now() + EVENTUALLY_MS;
 
@@ -79,7 +68,6 @@ async function startAndStop(root: string, run?: string): Promise<string[]> {
   return d.lines;
 }
 
-/** Runs watch on a project until the condition holds, then stops it the way a signal would. */
 async function watchUntil(
   root: string,
   run: string,
@@ -97,8 +85,6 @@ async function watchUntil(
 }
 
 describe("runWatch", () => {
-  // Nothing listening, the case the loop is written for: refused at once, as a
-  // closed port does. Tests that care what the server said stub their own.
   beforeEach(() => {
     vi.stubGlobal("fetch", async () => {
       throw new Error("nothing is listening");
@@ -113,8 +99,6 @@ describe("runWatch", () => {
     const root = cwd();
     await appendRequest(root, input);
 
-    // A slow server: the queue must not be touched while the first heartbeat is
-    // in flight, or watch and the embedded runner can both take the request.
     let statusDuringFirstBeat: string | null = null;
     vi.stubGlobal("fetch", async () => {
       if (statusDuringFirstBeat === null) {
@@ -134,7 +118,6 @@ describe("runWatch", () => {
     expect(statusDuringFirstBeat).toBe("queued");
   });
 
-  // Under --json the refusal is the usual failure envelope.
   test("refuses to start with no template anywhere", async () => {
     const d = deps();
     const outcome = await runWatch({ run: undefined, port: DEAD_PORT, cwd: cwd() }, d);
@@ -227,21 +210,16 @@ describe("runWatch", () => {
     const root = cwd();
     await appendRequest(root, input);
 
-    // The stop lands while the agent is still running, and the agent succeeds,
-    // so the request must end up removed, not stranded.
     const { outcome } = await watchUntil(
       root,
       `node -e "setTimeout(() => process.exit(0), 400)" {prompt}`,
       async () => (await readRequests(root))[0]?.status === "picked-up",
     );
 
-    // Settling means the books are closed: the agent exited 0, so the request
-    // is gone.
     expect(outcome.exitCode).toBe(0);
     expect(await readRequests(root)).toEqual([]);
   });
 
-  // docs/cli.md, "Watch as JSON": one object per line, each with an event.
   test("under --json every line is an event, in the order things happened", async () => {
     const root = cwd();
     await appendRequest(root, input);
@@ -276,7 +254,6 @@ describe("runWatch", () => {
 
     const [written] = await readRequests(root);
     const failed = lines.map((line) => JSON.parse(line)).find((line) => line.event === "failed");
-    // An agent that ran and exited nonzero, as FailureCode names it.
     expect(written?.failure?.code).toBe("agent-error");
     expect(failed).toEqual({
       event: "failed",
@@ -297,14 +274,11 @@ describe("runWatch", () => {
 
     const remaining = await readRequests(root);
     expect(remaining).toHaveLength(1);
-    // Left in the queue as ended, not picked-up, which the interface would show
-    // as still being worked on.
     expect(remaining[0]?.status).toBe("failed");
     expect(remaining[0]?.failure?.code).toBe("missing-agent");
     expect(lines.join("\n")).toContain("not retried");
   });
 
-  // --help: the --run command is "Remembered after first use".
   test("remembers the template for the next flagless run", async () => {
     const root = cwd();
     await startAndStop(root, "node {prompt}");
@@ -316,8 +290,6 @@ describe("runWatch", () => {
 });
 
 describe("leglas watch --json, as a process", () => {
-  // Only a real process shows this: stdout is events only and the agent's
-  // output goes to stderr. Needs the build, which `pnpm test` runs first.
   test("stdout is JSON lines while the agent's output goes to stderr", async () => {
     const root = cwd();
     await appendRequest(root, input);
@@ -353,7 +325,6 @@ describe("leglas watch --json, as a process", () => {
     child.kill("SIGTERM");
     await closed;
 
-    // A missing build fails here, with node's "Cannot find module" as the message.
     expect(exited, stderr).toBe(0);
 
     const events = stdout
@@ -368,8 +339,6 @@ describe("leglas watch --json, as a process", () => {
 
 describe("stopping before the loop is listening", () => {
   test("a signal that fired during startup still stops the watcher", async () => {
-    // A stop can land while startup is still awaiting, before the loop
-    // listens, and a listener added to an already-aborted signal never fires.
     const root = cwd();
     const controller = new AbortController();
     controller.abort();

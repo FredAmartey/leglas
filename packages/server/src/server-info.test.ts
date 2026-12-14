@@ -33,7 +33,6 @@ describe("server info", () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-server-info-atomic-"));
     await writeServerInfo(cwd, { port: 4100, url: "http://localhost:4100", pid: 1 });
 
-    // A reader loops on the record the whole time the server keeps rewriting it.
     let writing = true;
     const reads: Array<ServerInfo | null> = [];
 
@@ -55,7 +54,6 @@ describe("server info", () => {
       url: "http://localhost:4300",
       pid: 200,
     });
-    // Nothing the write went through is left beside the record.
     expect(readdirSync(join(cwd, ".leglas"))).toEqual(["server.json"]);
   });
 });

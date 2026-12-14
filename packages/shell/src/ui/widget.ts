@@ -1,15 +1,7 @@
 export const WIDGET_MARGIN = 24;
 
-/**
- * Pointer travel that makes a tap a drag, in px. A trackpad press slides five
- * to ten pixels (taps measured up to 6px), and treating that as a drag closes
- * the popover instead of opening it. Looser than the rail's 4px: a stray
- * reorder is cheap to undo, but this is the only way into the tools. Ten
- * matches the touch slop iOS and Android use.
- */
 export const DRAG_THRESHOLD = 10;
 
-/** The floating button's diameter in px, matching its h-11 w-11. */
 export const WIDGET_SIZE = 44;
 
 export type Point = { x: number; y: number };
@@ -18,13 +10,7 @@ export type Stage = { width: number; height: number };
 
 export type Corner = "bottom-left" | "bottom-right" | "top-left" | "top-right";
 
-/**
- * Keeps the widget reachable: the only way into the tools must survive a drag
- * past an edge or a smaller window.
- */
 export function clampWidget(point: Point, stage: Stage): Point {
-  // On a stage narrower than twice the margin the bounds would invert, so
-  // collapse to the middle.
   const clamp = (value: number, extent: number) => {
     const low = Math.min(WIDGET_MARGIN, extent / 2);
     const high = Math.max(low, extent - WIDGET_MARGIN);
@@ -35,25 +21,14 @@ export function clampWidget(point: Point, stage: Stage): Point {
   return { x: clamp(point.x, stage.width), y: clamp(point.y, stage.height) };
 }
 
-/**
- * Where the widget's box goes so the button sits under the pointer. The popover
- * shares the box and stays mounted while hidden, so pinning the box at the
- * pointer left the button a popover away from the hand. The popover leaves the
- * layout during the drag, leaving just the button to centre.
- */
 export function dragAnchor(point: Point): Point {
   return { x: point.x - WIDGET_SIZE / 2, y: point.y - WIDGET_SIZE / 2 };
 }
 
-/** Whether the pointer has travelled far enough to mean a drag. */
 export function isDrag(start: Point, current: Point, threshold = DRAG_THRESHOLD): boolean {
   return Math.abs(current.x - start.x) > threshold || Math.abs(current.y - start.y) > threshold;
 }
 
-/**
- * The corner a released widget settles into, keeping it off the design and
- * predictable between sessions. Dead centre goes bottom right, where it starts.
- */
 export type Settled = { corner: Corner };
 
 export function nearestCorner(point: Point, stage: Stage): Settled {

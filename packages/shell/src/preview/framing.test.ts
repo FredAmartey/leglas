@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { JsonValue } from "../json.js";
 import { frameRefusal, refusalWords } from "./framing.js";
 
-/** What the server says about a direction's page, from the next read on. */
 const answering = (body: JsonValue, status = 200) =>
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status }));
 
@@ -16,10 +15,8 @@ describe("frameRefusal", () => {
 
     answering({ framable: true });
     expect(await frameRefusal("Docs")).toBeNull();
-    // Unknown: the page didn't answer, which the frame shows itself.
     answering({ framable: null });
     expect(await frameRefusal("Docs")).toBeNull();
-    // A viewer is refused the route; an older server does not have it.
     answering({ error: "no" }, 403);
     expect(await frameRefusal("Docs")).toBeNull();
     answering({ framable: false, refusal: "DENY" });
@@ -47,7 +44,6 @@ describe("refusalWords", () => {
     );
 
     expect(deny.headline).toBe("docs.example.com won’t open inside another page");
-    // The header's words are kept apart so they show as the site sent them.
     expect(deny.reason).toEqual({
       lead: "It sends ",
       quote: "X-Frame-Options: DENY",
@@ -73,7 +69,6 @@ describe("refusalWords", () => {
       "Its Content-Security-Policy says frame-ancestors 'none', and Leglas is not on that list.",
     );
 
-    // The one header the site's owner could send.
     expect(deny.hint.quote).toBe("frame-ancestors http://localhost:4100");
     expect(said(deny.hint)).toBe(
       "If the site is yours, a Content-Security-Policy of frame-ancestors http://localhost:4100 lets it show here.",

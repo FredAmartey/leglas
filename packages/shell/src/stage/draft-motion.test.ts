@@ -46,7 +46,6 @@ test("a live page reveals new blocks once, leaving interactions and the page's o
       first!.getAnimations()[0]!.effect!.getTiming().delay ?? 0,
     );
 
-    // A long list must not show its tail before its first row.
     const list = await add("<ul>" + "<li>Dish</li>".repeat(50) + "</ul>");
 
     expect(list.getAnimations()).toHaveLength(1);
@@ -114,7 +113,6 @@ test("streamed outlines follow visible controls and photos, then clear on resize
   document.body.append(frame, layer);
   const doc = frame.contentDocument!;
   const view = frame.contentWindow!;
-  // happy-dom has no layout engine or link back to the embedding frame.
   Object.defineProperty(view, "frameElement", { value: frame });
   const photo = doc.querySelector("img")!;
   photo.getBoundingClientRect = () => new DOMRect(30, 80, 720, 240);

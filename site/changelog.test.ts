@@ -8,11 +8,6 @@ import { loadAssets } from "./chrome.ts";
 
 const root = join(import.meta.dirname, "..");
 
-/**
- * The page is made from CHANGELOG.md alone, so the file must hold what it
- * shows: a date and title on every release heading, and bullets tagged with one
- * of the three things a release ships.
- */
 describe("CHANGELOG.md", () => {
   const changelog = parseChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8"));
   const released = changelog.entries.filter((entry) => entry.versions[0] !== "Unreleased");
@@ -44,8 +39,6 @@ describe("CHANGELOG.md", () => {
     expect(dates).toEqual([...dates].sort().reverse());
   });
 
-  // The update panel (update.ts) and each GitHub Release link to
-  // changelog/#v<version>, so every released version lands exactly once.
   test("renders as one page that every release link lands on", () => {
     const html = renderPage(changelog, loadAssets(root));
 
@@ -180,7 +173,6 @@ describe("reading the markdown", () => {
     expect(() =>
       parseChangelog("## 1.0.0 (2026-01-02): T\n\n- Words (`leglas`) and more.\n"),
     ).toThrow(/ends its bullet/);
-    // A parenthetical of commands is prose, not a tag.
     expect(
       parseChangelog(
         "## 1.0.0 (2026-01-02): T\n\n- Asked (`claude auth status`, `codex login status`) first. (`leglas`)\n",
@@ -203,7 +195,6 @@ describe("reading the markdown", () => {
         ].join("\n"),
       ),
     ).toThrow(/Indent it by two spaces/);
-    // Above the group, at the entry's level, prose is the intro and stays allowed.
     expect(
       parseChangelog(
         ["## 1.0.0 (2026-01-02): T", "", "- A bullet.", "", "Then prose.", ""].join("\n"),

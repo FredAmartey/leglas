@@ -15,10 +15,6 @@ import { CROP_MIN, FRAME_MAX_HEIGHT, capturePage, cropBox, type Focus } from "./
 
 import { type JsonRecord, isJsonRecord, isString } from "../json.js";
 
-/**
- * Derived from launchBrowser's own deadline and above it, so vitest never kills
- * the test before the launch can succeed or say why.
- */
 const LIVE_TEST_TIMEOUT_MS = START_TIMEOUT_MS * 2;
 
 describe("cropBox", () => {
@@ -53,15 +49,10 @@ class FakePage implements CdpPage {
   readonly sent: Array<{ method: string; params: JsonRecord }> = [];
   private readonly listeners = new Map<string, Set<(params: any) => void>>();
   locatorCalls = 0;
-  /** How tall the fake document is; taller than the frame cap by default. */
   contentHeight = FRAME_MAX_HEIGHT + 40;
-  /** Where the first located element sits. */
   found = { x: 500, y: 100, width: 100, height: 40 };
-  /** What the main document answered with. */
   documentStatus = 200;
-  /** Load errors to emit instead of the default console line, as text or with the resource they are about. */
   loadErrors: (string | { text: string; url: string })[] | null = null;
-  /** Whether a JPEG screenshot fails, as it does when the target closes. */
   jpegFails = false;
 
   async send<T = unknown>(method: string, params: JsonRecord = {}): Promise<T> {
@@ -108,8 +99,6 @@ class FakePage implements CdpPage {
     }
 
     if (method === "Runtime.evaluate") {
-      // Only the locator is counted; counting the readiness evaluations would
-      // hand the first note the second answer.
       const expression = String(params.expression);
 
       if (expression.includes("requestAnimationFrame")) {
@@ -144,7 +133,6 @@ class FakePage implements CdpPage {
   }
 }
 
-/** A browser whose every tab is `page`. */
 const over = (page: CdpPage): Browser => ({
   closed: false,
   close: async () => {},
@@ -269,7 +257,6 @@ describe("capturePage", () => {
       ],
     });
 
-    // The overview still stops at the cap; the crop does not.
     expect(captured.frame.height).toBe(FRAME_MAX_HEIGHT);
     expect(captured.cut).toBe(true);
     const shots = page.sent.filter((entry) => entry.method === "Page.captureScreenshot");
@@ -398,8 +385,6 @@ describe("capturePage", () => {
               }, finishes);
             }
 
-            // The same image takes 60 ms in the original test, so only a script
-            // requested after load should slow this capture.
             page.emit("Network.requestWillBeSent", { requestId: "picture", type: "Image" });
             setTimeout(() => page.emit("Network.loadingFinished", { requestId: "picture" }), image);
           });
@@ -508,7 +493,6 @@ afterAll(async () => {
   );
 });
 
-/** Serves pages with `handle` on a local port and launches a real browser to capture them. */
 async function live(handle: http.RequestListener): Promise<{ port: number; browser: Browser }> {
   const server = http.createServer(handle);
   liveServers.push(server);
@@ -571,9 +555,6 @@ describe.skipIf(executable === null)("a page measured for its layout", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt")(
     "reports text that collides or is cut off, and nothing a person can't see",
     async () => {
-      // The clash, the edge, the box, the stretch, the pinned label, the
-      // sliver and the box flush with the page are real problems; the rest
-      // must not be reported.
       const font = await readFile(
         new URL("../../../shell/src/fonts/Satoshi-Regular.woff2", import.meta.url),
       );
@@ -680,8 +661,6 @@ describe.skipIf(executable === null)("a page measured for its layout", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt")(
     "reports every finding on a crowded page",
     async () => {
-      // The app's own findings are subtracted later, so none of a direction's
-      // may be dropped for a cap.
       const pairs = Array.from(
         { length: 14 },
         (_, index) =>
@@ -725,9 +704,6 @@ describe.skipIf(executable === null)("two captures of one design", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt")(
     "agree, even when the page fades itself in after load",
     async () => {
-      // An entrance animation makes a still design come back different each
-      // time; caught mid-fade, an agent judging one direction twice sees two
-      // designs.
       const { port, browser } = await live((_req, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.end(`<style>
@@ -748,7 +724,6 @@ describe.skipIf(executable === null)("two captures of one design", () => {
         shots.push(await capturePage(browser, { url: `http://127.0.0.1:${port}/`, width: 400 }));
       }
 
-      // Byte-identical and at rest, not blank: the panel is at full opacity.
       expect(shots[1]?.frame.png.equals(shots[0]?.frame.png ?? Buffer.alloc(0))).toBe(true);
       expect(shots[2]?.frame.png.equals(shots[0]?.frame.png ?? Buffer.alloc(0))).toBe(true);
       expect(shots[0]?.frame.png.length).toBeGreaterThan(100);
@@ -761,11 +736,6 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt")(
     "is shot with the script, stylesheet, web font and image it asked for",
     async () => {
-      // A React direction in Vite renders after load, so its code, stylesheets,
-      // fonts and images are all requested after it. This page does the same,
-      // slowly: its words wait for a stylesheet (as React does for one with a
-      // precedence), then ask for their font, and its picture waits for a
-      // script, as a lazy component waits for its code.
       const font = await readFile(
         new URL("../../../shell/src/fonts/Satoshi-Regular.woff2", import.meta.url),
       );
@@ -780,7 +750,6 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
       const picture = '<img src="/picture.svg" width="200" height="100" alt="">';
 
       const pages = new Map([
-        // Everything in the markup, so load waits for all of it.
         ["/reference", `<link rel="stylesheet" href="/face.css">${style}${words}${picture}`],
         [
           "/late",
@@ -797,12 +766,9 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
             });
           </script>`,
         ],
-        // What an early shot shows: the fallback font and no picture.
         ["/bare", `${style}${words}`],
       ]);
 
-      // The script is the slowest, slower than the stylesheet and font
-      // together, so nothing else covers for it.
       const assets = new Map([
         [
           "/face.css",
@@ -855,8 +821,6 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
 
       const reference = await shot("/reference");
 
-      // The font and picture must change the pixels or the comparison proves
-      // nothing.
       expect(reference.equals(await shot("/bare"))).toBe(false);
       expect((await shot("/late")).equals(reference)).toBe(true);
     },
@@ -866,9 +830,6 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt")(
     "is shot after a lazy script reveals its content",
     async () => {
-      // React can hold a lazy component's content up to 300 ms after its
-      // fallback with nothing in flight. This page's late script does the same:
-      // a placeholder, then the real words 250 ms later, no request between.
       const style = `<style>
         body { margin: 0; padding: 24px; background: #fff; }
         h1 { font: 64px/1.1 sans-serif; margin: 0; }
@@ -916,8 +877,6 @@ describe.skipIf(executable === null)("a page drawn after load", () => {
 
       const reference = await shot("/reference");
 
-      // The placeholder must change the pixels or the comparison proves
-      // nothing.
       expect(reference.equals(await shot("/placeholder"))).toBe(false);
       expect((await shot("/late")).equals(reference)).toBe(true);
     },

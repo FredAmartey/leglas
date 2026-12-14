@@ -2,10 +2,6 @@ import { isJsonRecord } from "../json.js";
 
 export type PreviewMessageSignal = "error" | "ready";
 
-/**
- * Parse the deliberately tiny protocol a same-origin preview can use to tell
- * the shell that its client-side setup has completed (or failed).
- */
 export function previewMessageSignal(data: MessageEvent["data"]): PreviewMessageSignal | null {
   if (!isJsonRecord(data)) return null;
   const type = data.type;
@@ -17,7 +13,6 @@ export function previewMessageSignal(data: MessageEvent["data"]): PreviewMessage
   return null;
 }
 
-/** Find a mounted preview by its WindowProxy, never by untrusted message data. */
 export function previewFrameForSource(
   frames: Iterable<HTMLIFrameElement>,
   source: MessageEventSource | null,

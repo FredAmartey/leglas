@@ -7,6 +7,7 @@ import { SILENCE_CEILING_MS } from "./silence.js";
  *
  * The codes are Leglas's own. Messages are written here, never built from
  * captured output, since a provider log can carry a prompt, a path or a token.
+ * @public
  */
 export type FailureCode =
   /** The user pressed stop. Not a failure at all, and never retried for them. */
@@ -41,6 +42,7 @@ export type Failure = { code: FailureCode; message: string };
  * `system`/`api_retry` event per attempt with the attempt, its ceiling and the
  * HTTP status; it's the only signal during a stall, so it feeds the status line
  * and the final verdict.
+ * @public
  */
 export type RetryNotice = {
   attempt: number;
@@ -65,10 +67,8 @@ export type FailureInput = {
   retry?: RetryNotice | null;
 };
 
-/** codex-cli refuses a directory it neither trusts nor finds a git repo in. */
 const NEEDS_TRUST = /not inside a trusted directory|--skip-git-repo-check/i;
 
-/** Node's own spawn failures, which never reach the vendor at all. */
 const MISSING_BINARY = /\b(ENOENT|EACCES|ENOTDIR)\b/;
 
 const NOT_SIGNED_IN =
@@ -90,8 +90,6 @@ function fromStatus(status: number | null, reason: string | null): FailureCode |
 }
 
 function fromLines(lines: readonly string[]): FailureCode | null {
-  // Newest first: the last thing a CLI says is why it stopped, and an early
-  // warning must not outrank a later refusal.
   for (const line of [...lines].reverse()) {
     if (NEEDS_TRUST.test(line)) return "needs-trust";
 
@@ -145,6 +143,7 @@ function message(code: FailureCode, input: FailureInput): string {
  * One verdict per ended run, in order of trust: Leglas's own action first (only
  * it knows a stop was deliberate), then a spawn error (the vendor never ran),
  * then the retry notice, then the output's shape, then a bare exit code.
+ * @public
  */
 export function classifyFailure(input: FailureInput): Failure {
   const lines = input.lines ?? [];
@@ -174,6 +173,7 @@ export function classifyFailure(input: FailureInput): Failure {
  * earns the one cold rerun: an overloaded provider, a spent limit, a missing
  * login or a refused directory would answer the second run the same way, at the
  * user's cost.
+ * @public
  */
 export function conversationFailure(code: FailureCode): boolean {
   return code === "agent-error";

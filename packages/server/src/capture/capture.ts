@@ -8,6 +8,7 @@ import { isNumber, isString, isJsonRecord, type JsonValue } from "../json.js";
  * A fresh render of one direction and the places its notes name. The frame and
  * every crop come from one load, so they never mix animation frames or app
  * states, and note crops can use the live element before stale geometry.
+ * @public
  */
 
 export type Focus = {
@@ -78,19 +79,8 @@ const LOCATOR = `(function (selector, text, tag) {
   return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
 })`;
 
-/**
- * Requests that change how a page looks when they land: code (including lazy
- * components), stylesheets, fonts and images. Media and data are left out,
- * since a video streams and a page can poll forever.
- */
 const DRAWN_WITH = new Set(["Script", "Stylesheet", "Font", "Image"]);
 
-/**
- * Two painted frames, then the fonts. The frames let a render held for a
- * stylesheet or script happen; reading document.fonts.ready then lays out,
- * which starts the new words' font downloads. With frames last, it answered
- * before that layout and missed the font.
- */
 const LAID_OUT = `(async () => {
   await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
   if (document.fonts) await document.fonts.ready;
@@ -101,7 +91,7 @@ function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value));
 }
 
-/** Expand a live element or swept region into a useful crop inside the page. */
+/** Expand a live element or swept region into a useful crop inside the page. @public */
 export function cropBox(
   found: Box,
   region: Focus["region"],
@@ -186,11 +176,6 @@ function validBox(value: JsonValue | undefined): value is Box {
   );
 }
 
-/**
- * A log line with the path of the resource it's about. Chrome's "Failed to load
- * resource" names no file, so a broken module couldn't be told from the page
- * that imports it.
- */
 function resourced(text: JsonValue | undefined, url: JsonValue | undefined): string {
   const line = String(text ?? "");
 
@@ -207,7 +192,6 @@ function locatorExpression(focus: Focus): string {
   return `${LOCATOR}(${JSON.stringify(focus.selector)}, ${JSON.stringify(focus.text)}, ${JSON.stringify(focus.tag)})`;
 }
 
-/** A probe that fails or never answers finds nothing rather than failing the capture. */
 async function inspectLayout(page: CdpPage): Promise<LayoutFinding[]> {
   const response = await bounded(
     page.send<{ result?: { value?: JsonValue } } | null>("Runtime.evaluate", {
@@ -239,13 +223,8 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
     errors.push(message);
   };
 
-  // The main document's status. The proxy turns a down dev server into a 502
-  // page, and a screenshot of that labelled as the direction is worse than
-  // none.
   let documentStatus: number | null = null;
 
-  // What the page has asked for to draw with and not received, and how many
-  // such requests it made. The post-load wait reads both.
   const pending = new Set<string>();
   const afterLoadScripts = new Set<string>();
   let loadFired = false;
@@ -286,7 +265,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
 
       if (!DRAWN_WITH.has(params?.type) || !isString(id)) return;
 
-      // A redirect arrives under the same id and is not a new request.
       if (!pending.has(id)) {
         asked += 1;
 
@@ -355,17 +333,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       throw new Error(`The page did not load: the app answered HTTP ${documentStatus}.`);
     }
 
-    // Waits for what the page draws with. A client-rendered page draws after
-    // load (React in Vite), so its stylesheets, fonts and images come after
-    // load. Shot at load, a web font showed as its fallback, an image as a gap,
-    // and a React 19 stylesheet with a precedence as a blank page.
-    // document.fonts.ready alone knows nothing of a stylesheet in flight.
-    //
-    // So the wait ends when nothing is in flight and one more look (painted
-    // frames, then fonts) asks for nothing new. React can hold a lazy component
-    // up to 300 ms after its fallback with no request showing, so a script
-    // arriving after load gets that window, then another look. Each such script
-    // starts a new window within the same deadline.
     const until = Date.now() + 2_000;
     let waitedForScript: number | null = null;
 
@@ -386,8 +353,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
         () => false,
       );
 
-      // A look that times out still counts; the deadline ends the loop. One
-      // that fails means the page closed or crashed.
       if (!answered) break;
 
       if (pending.size !== 0 || asked !== before) continue;
@@ -401,15 +366,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       waitedForScript = latestScript;
     }
 
-    // Settles the design before the shutter, then waits for a painted frame.
-    // Caught mid-fade, an entrance animation makes each capture of a static
-    // page different. Finite animations jump to their end, the design at rest.
-    // It loops because pages often start their entrance a frame or two after
-    // load; it stops when two passes find nothing to settle.
-    //
-    // Endless animations are left alone: forcing one would freeze it somewhere
-    // it never sits. Those pages stay non-deterministic, and the crops still
-    // land.
     await bounded(
       page.send("Runtime.evaluate", {
         expression: `(async () => {
@@ -454,7 +410,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       undefined,
     ).catch(() => {});
 
-    // Measured on the design at rest, the same one the shutter takes.
     const layout = input.inspect === true ? await inspectLayout(page) : [];
 
     const metrics = await page.send<{
@@ -464,8 +419,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
 
     const size = metrics.cssContentSize ?? metrics.contentSize ?? { width, height: 900 };
     const pageWidth = Math.max(width, Math.ceil(size.width));
-    // The overview stops at the cap; a note can point below it, and its crop is
-    // bounded by the whole document.
     const contentHeight = Math.max(1, Math.ceil(size.height));
     const pageHeight = Math.min(FRAME_MAX_HEIGHT, contentHeight);
     const cut = size.height > FRAME_MAX_HEIGHT;
@@ -484,7 +437,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       height: pageHeight,
     };
 
-    // A picture only for keeping: without it the capture is still whole.
     const jpeg =
       input.jpeg === true
         ? await page
@@ -519,9 +471,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
         source = found;
         resolved = "element";
       } else {
-        // The shell records viewport-relative geometry with no scroll offset,
-        // accurate only if the preview wasn't scrolled, so this is a fallback
-        // after the selector and the element's words.
         source = focus.rect;
         resolved = "recorded-rect";
 
@@ -555,7 +504,7 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
   }
 }
 
-/** Capture a frame and note crops from one fresh page. */
+/** Capture a frame and note crops from one fresh page. @public */
 export async function capturePage(browser: Browser, input: CaptureInput): Promise<CaptureOutput> {
   const abortInput: AbortableCaptureInput = input;
 

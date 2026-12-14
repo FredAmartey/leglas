@@ -21,18 +21,12 @@ import { isJsonObject, type JsonValue } from "./json.js";
 
 export type WatchDeps = { log(line: string): void; error(line: string): void };
 
-/**
- * How often the queue is read. A poll, not fs.watch: files are written by
- * rename, which fs.watch reports inconsistently across platforms.
- */
 const POLL_MS = 2000;
 
-/** A heartbeat is worth a moment, never a stall. */
 const HEARTBEAT_TIMEOUT_MS = 1000;
 
 type SpawnOutcome = { ok: true; code: number } | { ok: false; error: string };
 
-/** One line of `watch --json`, as docs/cli.md lists them. */
 type WatchEvent =
   | { event: "watching"; command: string; agent: string | null }
   | { event: "started"; id: string; title: string; intent: string; target: string | null }
@@ -43,28 +37,19 @@ type WatchEvent =
 
 async function saveTemplate(cwd: string, run: string): Promise<void> {
   const path = join(cwd, WATCH_PATH);
-  // The file also holds the interface's agent choice, so the template joins it;
-  // overwriting would switch the embedded runner off.
   let config: { [key: string]: JsonValue } = {};
 
   try {
     const parsed: JsonValue = JSON.parse(await readFile(path, "utf8"));
 
     if (isJsonObject(parsed)) config = parsed;
-  } catch {
-    // Never watched here before; an empty config is the whole story.
-  }
+  } catch {}
 
   config.run = run;
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
 
-/**
- * Runs the agent on one prompt. No shell, since the prompt is arbitrary browser
- * text. stdio is inherited so the agent's output shows in this terminal as it
- * works; under --json its stdout goes to stderr so stdout stays events only.
- */
 function spawnAgent(
   command: string,
   args: string[],
@@ -100,6 +85,7 @@ function spawnAgent(
  * Hands change requests to the user's own agent as they arrive, with the user's
  * keys and model; Leglas runs none. Resolves when a signal stops the watcher,
  * so the caller looks like every other command.
+ * @public
  */
 export async function runWatch(
   options: {
@@ -111,8 +97,6 @@ export async function runWatch(
   },
   deps: WatchDeps,
 ): Promise<{ exitCode: number }> {
-  // Under --json stdout is events only, and a refusal is the envelope every
-  // other command prints.
   const json = options.json === true;
   const emit = (event: WatchEvent): void => deps.log(JSON.stringify(event));
 
@@ -152,8 +136,6 @@ export async function runWatch(
     );
   }
 
-  // An explicit template is saved once known good. A synthesized one stays
-  // derived from the saved agent choice so the two can't drift.
   if (options.run !== undefined) await saveTemplate(options.cwd, options.run).catch(() => {});
 
   const base = `http://localhost:${options.port ?? DEFAULT_PORT}`;
@@ -166,10 +148,7 @@ export async function runWatch(
         body: JSON.stringify({ watching }),
         signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
       });
-    } catch {
-      // Leglas may be down or on another port. The queue is a file either way;
-      // only the interface's "your agent is listening" needs this.
-    }
+    } catch {}
   };
 
   if (json) {
@@ -187,7 +166,6 @@ export async function runWatch(
   let stopped = false;
   let busy = false;
   let announced = false;
-  /** The request being handled right now, so a stop can wait for its books. */
   let inflight: Promise<void> | null = null;
 
   const handle = async (request: PendingRequest): Promise<void> => {
@@ -202,8 +180,6 @@ export async function runWatch(
       if (target !== null) deps.log(`    ${target}`);
     }
 
-    // Saved before the agent starts, so the interface stops saying the request
-    // is waiting.
     await markPickedUp(options.cwd, request.id);
 
     const { command, args } = commandFor(template, request.prompt);
@@ -218,10 +194,6 @@ export async function runWatch(
       return;
     }
 
-    // Never offered again: a prompt that broke the agent will break it again,
-    // at the user's cost. The verdict goes into the queue so the interface can
-    // show it and the next watcher skips it. The agent's output went straight
-    // to this terminal, so the reason is only what the outcome says.
     failed.add(request.id);
 
     const failure = classifyFailure({
@@ -243,9 +215,6 @@ export async function runWatch(
   const tick = async (): Promise<void> => {
     if (stopped) return;
 
-    // The first beat is awaited: the runner backs off once the server registers
-    // a watcher, so reading the queue before then lets both spawn for one
-    // request. Later beats are fire-and-forget.
     if (announced) {
       void heartbeat(true);
     } else {
@@ -253,7 +222,6 @@ export async function runWatch(
       announced = true;
     }
 
-    // One agent at a time, in queue order, so two never edit one tree.
     if (busy) return;
     busy = true;
 
@@ -284,11 +252,6 @@ export async function runWatch(
       clearInterval(timer);
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
-      // A running agent shares this process group, so Ctrl-C reached it too.
-      // Its bookkeeping must still land before this settles, since the caller
-      // exits on it and a successful request would be stranded as picked-up.
-      // The last heartbeat is best effort; the window it opens closes by itself
-      // in six seconds.
       void Promise.resolve(inflight)
         .catch(() => {})
         .then(() => heartbeat(false))
@@ -300,11 +263,8 @@ export async function runWatch(
 
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
-    // The programmatic Ctrl-C, mostly for tests.
     options.signal?.addEventListener("abort", stop, { once: true });
 
-    // The signal may have fired during the awaited setup above, and a listener
-    // added to an aborted signal never fires.
     if (options.signal?.aborted === true) return stop();
     void tick();
   });

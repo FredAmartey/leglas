@@ -11,10 +11,11 @@ import { isJsonRecord, isString, parseJson } from "../json.js";
  * `events.jsonl` for what was done to the set after, and a picture of each
  * attempt's last render. The events are a log of their own because the CLI
  * adds to it while the server may be rewriting `set.json`.
+ * @public
  */
 export const RECORDS_DIR = ".leglas/generations";
 
-/** Sets kept on disk. Older ones go when a new set starts. */
+/** Sets kept on disk. Older ones go when a new set starts. @public */
 export const KEPT_RECORDS = 100;
 
 export type RunRecord = {
@@ -77,7 +78,6 @@ export type RecordEvent = {
   detail?: string;
 };
 
-/** Newest first, by the start time in each id (`gen-<base 36 ms>`). */
 async function recordIds(cwd: string): Promise<string[]> {
   const names = await readdir(join(cwd, RECORDS_DIR)).catch(() => []);
   const started = (id: string): number => Number.parseInt(id.slice(4), 36);
@@ -87,7 +87,6 @@ async function recordIds(cwd: string): Promise<string[]> {
     .sort((a, b) => started(b) - started(a));
 }
 
-/** Each direction in a set's record by key, with the title its latest attempt went by. */
 async function directionsOf(
   cwd: string,
   id: string,
@@ -116,7 +115,6 @@ async function directionsOf(
   });
 }
 
-/** Adds one event to a set's log. Appends are whole lines, so two writers never tear one. */
 async function appendEvent(cwd: string, id: string, event: RecordEvent): Promise<void> {
   const dir = join(cwd, RECORDS_DIR, id);
 
@@ -124,11 +122,6 @@ async function appendEvent(cwd: string, id: string, event: RecordEvent): Promise
   await appendFile(join(dir, "events.jsonl"), `${JSON.stringify(event)}\n`, "utf8");
 }
 
-/**
- * For each title, the newest set whose direction goes by it now, with that
- * direction's key. A title from a set built with records off can match an
- * older recorded direction of the same name, long gone from the rail.
- */
 async function setsOfTitles(
   cwd: string,
   titles: readonly string[],
@@ -149,7 +142,7 @@ async function setsOfTitles(
   return found;
 }
 
-/** The newest set that built the direction with `key`. */
+/** The newest set that built the direction with `key`. @public */
 export async function setOfKey(cwd: string, key: string): Promise<string | null> {
   for (const id of await recordIds(cwd)) {
     if ((await directionsOf(cwd, id)).some((each) => each.key === key)) return id;
@@ -162,6 +155,7 @@ export async function setOfKey(cwd: string, key: string): Promise<string | null>
  * Notes what happened to generated directions outside the engine: a keep or
  * a remove. Titles no kept record built are skipped, and so is any failure,
  * since the record never gets in the way of the work.
+ * @public
  */
 export async function noteDirections(
   cwd: string,
@@ -198,7 +192,6 @@ export type Records = {
 export function createRecords(cwd: string): Records {
   let queue: Promise<void> = Promise.resolve();
 
-  // One chain for everything: the order writes were asked for is the order they land.
   const enqueue = (task: () => Promise<void>): void => {
     queue = queue.then(task).catch(() => {});
   };
@@ -213,7 +206,6 @@ export function createRecords(cwd: string): Records {
     },
 
     save(record) {
-      // Serialised now, so a later change to the set can't reach an earlier write.
       const body = `${JSON.stringify(record, null, 2)}\n`;
 
       enqueue(async () => {

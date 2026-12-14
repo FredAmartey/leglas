@@ -13,19 +13,15 @@ import type { Drag, DragMeta } from "./drag.js";
 import { RowCard } from "./RowCard.js";
 import { tagTone } from "./tags.js";
 
-/** A direction Leglas is building: its slot, and what the row's buttons do about it. */
 export type RowSlot = {
   slot: GenerationSlot;
-  /** Who is building it, by name. */
   agent: string;
-  /** One of its buttons is waiting on the server. */
   acting: boolean;
   onReplace: () => void;
   onRetry: () => void;
   onStop: () => void;
 };
 
-/** A title as a CSS identifier, for a row's view-transition-name. */
 function rowIdent(title: string): string {
   let hash = 0;
 
@@ -34,7 +30,6 @@ function rowIdent(title: string): string {
   return Math.abs(hash).toString(36);
 }
 
-/** A direction Leglas is building, failed or stopped: its badge in place of the row's tag. */
 function SlotBadge({ agent, aside, slot }: { agent: string; aside: string; slot: GenerationSlot }) {
   return slot.state === "building" || slot.state === "checking" ? (
     <span
@@ -69,11 +64,6 @@ function SlotBadge({ agent, aside, slot }: { agent: string; aside: string; slot:
   );
 }
 
-/**
- * What's happening to a direction, in its row's corner, most pressing first:
- * carried by a drag, compared, built by Leglas, worked on, a duplicate, being
- * checked, else its first tag.
- */
 function RowBadge({
   agent,
   aside,
@@ -85,11 +75,8 @@ function RowBadge({
   tag,
   working,
 }: {
-  /** Who is building the row's direction, when Leglas is. */
   agent: string;
-  /** How the badge steps aside for the row's buttons, a drag or a rename. */
   aside: string;
-  /** Rows folded under this one while it is dragged. */
   carrying: number;
   comparing: boolean;
   same: readonly string[] | undefined;
@@ -148,7 +135,6 @@ function RowBadge({
   );
 }
 
-/** The buttons on a direction that is not ready: stop it, or build it again, try another idea, remove it. */
 function SlotActions({
   className,
   name,
@@ -306,10 +292,6 @@ const OwnerActions = memo(function OwnerActions({
   );
 });
 
-/**
- * The buttons that act on a direction, floating over the row's end, only under
- * the pointer or keyboard focus.
- */
 function RowActions({
   comparing,
   dragging,
@@ -323,7 +305,6 @@ function RowActions({
   comparing: boolean;
   dragging: boolean;
   onToggleCompare: () => void;
-  /** This row's name is being edited, so the buttons stand down. */
   renaming: boolean;
   slot: RowSlot | null;
   st: ShellState;
@@ -340,8 +321,6 @@ function RowActions({
       : "group-hover:pointer-events-auto group-hover:opacity-100 group-has-[button:focus-visible]:pointer-events-auto group-has-[button:focus-visible]:opacity-100"
   }`;
 
-  // A direction being built, failed or stopped has nothing to compare, link or
-  // rename yet; its buttons are about the build.
   if (slot !== null && slot.slot.state !== "ready" && !viewing) {
     return (
       <SlotActions
@@ -355,8 +334,6 @@ function RowActions({
 
   return (
     <div className={floating}>
-      {/* Choosing the second direction happens where the directions are. The
-          active row is the left pane, so this shows on the others only. */}
       {title !== st.active && (
         <Tip label={comparing ? "Stop comparing" : `Compare with ${st.displayName(st.active)}`}>
           <button
@@ -379,10 +356,6 @@ function RowActions({
           </button>
         </Tip>
       )}
-      {/* The reflex copy for "show me", and the deliberate reference beside
-          it; both copy this direction, so both live on its row. None of the
-          four for a viewer: a link would only work in their browser, and the
-          rest change a rail that isn't theirs. */}
       {!viewing && (
         <OwnerActions
           actions={st.ownerActions}
@@ -395,11 +368,6 @@ function RowActions({
   );
 }
 
-/**
- * One direction in the rail: its lineage place, name and note, its badge and
- * its buttons. Stateless: everything arrives as props and goes back through
- * them, so the rail alone decides order, selection and the stage.
- */
 export function RailRow({
   arriving,
   comparing,
@@ -429,15 +397,12 @@ export function RailRow({
   viewing,
   working,
 }: {
-  /** Whether this row, or one folded under it, has only just appeared. */
   arriving: (title: string) => boolean;
-  /** This row is the right-hand pane of a comparison. */
   comparing: boolean;
   crumbBloom: { nonce: number; title: string };
   drag: Drag | null;
   dragMeta: React.RefObject<DragMeta | null>;
   dragging: boolean;
-  /** The segments of this row's line that have not been drawn yet. */
   freshFor: (title: string) => Set<Segment> | undefined;
   gutter: number;
   index: number;
@@ -447,22 +412,17 @@ export function RailRow({
   onEnter: (row: HTMLLIElement) => void;
   onFold: () => void;
   onOpenAlone: () => void;
-  /** The row was picked, whether or not its direction was already on the stage. */
   onPick: () => void;
   onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void;
   onToggleCompare: () => void;
-  /** Directions that render the same as this one. */
   same: readonly string[] | undefined;
-  /** This row is being checked for duplicates right now. */
   scanning: boolean;
   shiftFor: (index: number) => number;
-  /** Set while Leglas builds this direction, or after it failed or was stopped. */
   slot: RowSlot | null;
   st: ShellState;
   tint: string;
   title: string;
   viewing: boolean;
-  /** An agent is changing this direction. */
   working: boolean;
 }) {
   const targeted = title === st.searchTarget;
@@ -478,31 +438,16 @@ export function RailRow({
   const connected =
     isVariant || (meta?.descendants ?? 0) > 0 || (meta?.graph?.through.length ?? 0) > 0;
 
-  // Rows folded for the drag carry their subtree as a count, so a family moving
-  // as one row says how much is moving. A root already says it by its fold
-  // control.
   const carrying =
     dragging && st.dragFolded.has(title) && (meta?.variants ?? 0) === 0
       ? (meta?.descendants ?? 0)
       : 0;
 
-  // How the row shows depth. With lineage on, the card starts at its text
-  // column and the graph sits in the gutter outside every card; both columns
-  // come from what the gutter draws, zero when it draws nothing.
   const rowIndent = isVariant ? insets.variant : insets.root;
   const variantCount = meta?.variants ?? 0;
   const folded = meta?.folded ?? false;
-  // Renaming edits the name in place. Swapping the row for a form moved every
-  // neighbour and hid the note; the field carries the title's own metrics so
-  // nothing shifts.
   const renamingThis = st.renaming === title;
 
-  // The end of the title line holds the badge at rest and the wider buttons
-  // under the pointer. The badge leaves the flow, not just fades, so the name
-  // gets every pixel the buttons don't use. A dragged row keeps its badge
-  // (moved, not acted on), and so does a row being renamed, where the badge is
-  // the field's right wall. A row pushed past where it can go shows why in the
-  // badge's corner.
   const badgeAside =
     isDragged && drag?.blocked
       ? "opacity-0 transition-opacity duration-150"
@@ -534,16 +479,12 @@ export function RailRow({
           : shift
             ? { transform: `translateY(${shift}px)` }
             : {}),
-        // The lineage lines and drag shadow extend outside the row. On a flat
-        // rail, skip layout below the fold and remember each measured height.
         contentVisibility: !dragging && !connected ? "auto" : undefined,
         containIntrinsicBlockSize: "auto 55px",
         paddingLeft: rowIndent,
         viewTransitionName: `row-${rowIdent(title)}`,
       }}
     >
-      {/* Pushed past where it can go, the row says why in the badge corner,
-          only while pushed. */}
       {isDragged && drag?.reason != null ? (
         <span
           aria-live="polite"
@@ -554,9 +495,6 @@ export function RailRow({
           {drag.reason}
         </span>
       ) : null}
-      {/* What the rail can't fit: the full note, the parent and the change
-          asked for. Only for directions that record one, never while
-          renaming. */}
       {connected && meta?.graph ? (
         <Gutter
           active={isActive}
@@ -605,19 +543,13 @@ export function RailRow({
             st.setActive(title);
           }}
           onDoubleClick={(event) => {
-            // The whole card opens the design, except the buttons and the name,
-            // which stops the event itself.
             if (renamingThis) return;
 
             if (event.target instanceof Element && event.target.closest("button")) return;
-            // The second click already selected a word.
             window.getSelection()?.removeAllRanges();
             onOpenAlone();
           }}
           onKeyDown={(event) => {
-            // Only when the card itself has focus. Taking Enter and Space from
-            // the whole subtree broke the rename field: Enter never committed
-            // and spaces never arrived.
             if (event.target !== event.currentTarget) return;
 
             if (event.key === "Enter" || event.key === " ") {
@@ -631,11 +563,6 @@ export function RailRow({
           tabIndex={0}
         >
           <span className="min-w-0 flex-1">
-            {/* The buttons float over the row, so the title gives up the
-                strip they land on or a long name runs under them: four 24px
-                buttons plus gaps, 8px in from the edge, less the row's 12px
-                padding, is 98px (72px on the active row, which has no
-                compare). Only while they're up. */}
             <span
               className={`flex items-center gap-2 ${
                 dragging || renamingThis
@@ -697,16 +624,6 @@ export function RailRow({
                     isActive ? "text-white" : "text-[#D1D5DB] group-hover:text-[#E8EAED]"
                   }`}
                 >
-                  {/* Two targets share this row. Hanging rename on the
-                      flex-1 box made most of the card rename instead of
-                      open; hanging it on the glyphs made a short name a
-                      sliver to hit. So the name gets its own box, at least
-                      70% of the line, growing with the name, with padding
-                      cancelled by negative margin so text and row height
-                      don't move. It reaches the card's edge except on a
-                      family root, where the fold control sits. Opening the
-                      design gets the note, the badge and the rest of the
-                      title line. */}
                   <span
                     className={`block w-fit min-w-[70%] max-w-full truncate -my-1 py-1 pr-2 ${
                       viewing ? "" : "cursor-text"
@@ -737,8 +654,6 @@ export function RailRow({
                 working={isWorking}
               />
             </span>
-            {/* A refused name replaces this line rather than adding one,
-                keeping the row's height. */}
             <span
               className={`mt-0.5 line-clamp-2 block cursor-text text-xs leading-snug transition-colors ${
                 renamingThis && st.renameError
@@ -751,8 +666,7 @@ export function RailRow({
             >
               {renamingThis && st.renameError
                 ? st.renameError
-                : // A branch's own URL is a random loopback port; its branch is the useful line.
-                  (st.searchDetail(title) ??
+                : (st.searchDetail(title) ??
                   preview?.note ??
                   (preview?.branch === undefined ? preview?.url : preview.branch))}
             </span>

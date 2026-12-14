@@ -22,16 +22,13 @@ describe("framingFor", () => {
       framable: false,
       refusal: { header: "x-frame-options", value: "DENY" },
     });
-    // Only the page's own origin may frame it, and the shell is not that.
     expect(verdict({ "x-frame-options": "sameorigin" }).framable).toBe(false);
     expect(
       framingFor(headers({ "x-frame-options": "SAMEORIGIN" }), "http://localhost:4100/x", SHELL),
     ).toEqual({ framable: true });
-    // ALLOW-FROM was never implemented by Chrome, which ignores it.
     expect(verdict({ "x-frame-options": "ALLOW-FROM https://example.com" })).toEqual({
       framable: true,
     });
-    // Conflicting values block when any of them is a real answer.
     expect(verdict({ "x-frame-options": "deny, sameorigin" }).framable).toBe(false);
     expect(verdict({ "x-frame-options": "foo, bar" })).toEqual({ framable: true });
   });
@@ -45,7 +42,6 @@ describe("framingFor", () => {
       verdict({ "x-frame-options": "DENY", "content-security-policy": "frame-ancestors *" }),
     ).toEqual({ framable: true });
     expect(verdict({ "content-security-policy": "frame-ancestors 'self'" }).framable).toBe(false);
-    // An empty list lets nobody in.
     expect(verdict({ "content-security-policy": "frame-ancestors" }).framable).toBe(false);
   });
 
@@ -59,14 +55,10 @@ describe("framingFor", () => {
     expect(csp("http://localhost:3000")).toBe(false);
     expect(csp("https://*.example.com")).toBe(false);
     expect(csp("http:")).toBe(true);
-    // No scheme borrows the page's own, so an https page naming localhost:4100
-    // doesn't admit an http shell.
     expect(csp("localhost:4100")).toBe(false);
     expect(csp("localhost:4100", "http://example.com/")).toBe(true);
-    // No port means the scheme's default, which the shell is not on.
     expect(csp("http://localhost")).toBe(false);
 
-    // An IPv6 host is written in brackets, and the shell can be reached at one.
     expect(
       framingFor(
         new Headers({ "content-security-policy": "frame-ancestors http://[::1]:4100" }),
@@ -100,7 +92,6 @@ describe("checkFraming", () => {
       return response;
     };
 
-    // Same origin as the shell after the redirect, so SAMEORIGIN admits it.
     expect(await checkFraming("https://example.com/", SHELL, fetcher)).toEqual({
       framable: true,
     });

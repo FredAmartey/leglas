@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 
-/** Asks before directions are cleared from the rail. */
 export function DeleteDirectionsDialog({
   busy,
   count,

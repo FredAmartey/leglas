@@ -33,7 +33,6 @@ describe("loadConfig", () => {
     expect(result.errors).toEqual([]);
     expect(result.config?.devServer).toBe("http://localhost:5173");
     expect(result.config?.previews[0]?.title).toBe("Wave");
-    // The resolved path, so the CLI can report what it used.
     expect(result.path).toBe(join(dir, "leglas.config.ts"));
   });
 

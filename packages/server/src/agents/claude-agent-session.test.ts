@@ -15,12 +15,10 @@ import {
 import type { AgentEffort } from "./agents.js";
 import type { RunnerChild } from "./runner.js";
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
 type Message = import("@anthropic-ai/claude-agent-sdk").SDKUserMessage;
 
-/** What the SDK streams back, as far as the session reads it. */
 type SdkEvent = {
   type: string;
   subtype?: string;
@@ -124,7 +122,6 @@ async function nextInput(warm: FakeWarmQuery): Promise<Message> {
   return next.value;
 }
 
-/** Ends the turn `child` runs with a result naming `sessionId`, and resolves to its exit code. */
 function ended(
   query: FakeQuery,
   child: RunnerChild,
@@ -140,14 +137,10 @@ function ended(
   return closed;
 }
 
-/** The abort controller an SDK warmup was started with. */
 type Warmup = { controller: AbortController | null };
 
 describe("Claude Agent SDK transport", () => {
   test("a release outlasts a warm started while an earlier release was settling", async () => {
-    // warm() doesn't wait for a reset in flight, so one started between two
-    // releases could land a process after the second returned. The last call
-    // wins.
     const sdk = harness();
     const session = createClaudeAgentSession("/project", [], sdk.startup);
     await session.warm();
@@ -164,7 +157,6 @@ describe("Claude Agent SDK transport", () => {
     expect(sdk.calls[1]?.options.abortController.signal.aborted).toBe(true);
     await until(() => required(sdk.warms[1]).close.mock.calls.length === 1);
 
-    // Released, not closed: a later ask still brings it up.
     await session.warm();
     expect(sdk.calls).toHaveLength(3);
     expect(required(sdk.warms[2]).close).not.toHaveBeenCalled();
@@ -172,9 +164,6 @@ describe("Claude Agent SDK transport", () => {
   });
 
   test("a warm asked for after a release began survives it", async () => {
-    // The reverse race: the idle clock fires as the composer takes focus. The
-    // release started first, but the warm is newer and its process serves the
-    // coming request.
     const sdk = harness();
     const session = createClaudeAgentSession("/project", [], sdk.startup);
     await session.warm();
@@ -187,15 +176,12 @@ describe("Claude Agent SDK transport", () => {
     expect(sdk.calls).toHaveLength(2);
     expect(sdk.calls[1]?.options.abortController.signal.aborted).toBe(false);
     expect(required(sdk.warms[1]).close).not.toHaveBeenCalled();
-    // Still warm: another ask starts nothing new.
     await session.warm();
     expect(sdk.calls).toHaveLength(2);
     await session.close();
   });
 
   test("a released conversation is loaded into the next warm process", async () => {
-    // Without this, the first request after an idle release fell to the `claude
-    // --resume` CLI, and so did every one after it.
     const sdk = harness();
     const session = createClaudeAgentSession("/project", [], sdk.startup);
     await session.warm();
@@ -207,7 +193,6 @@ describe("Claude Agent SDK transport", () => {
 
     await session.release();
 
-    // Warmed on intent with the conversation to continue, before the request.
     await session.warm("claude_1");
     expect(sdk.calls).toHaveLength(2);
     expect(sdk.calls[1]?.options.resume).toBe("claude_1");
@@ -229,7 +214,6 @@ describe("Claude Agent SDK transport", () => {
   });
 
   test("a handle warmed for another conversation is replaced, whichever way the request goes", async () => {
-    // Warmed fresh, and the request continues a session.
     const sdk = harness();
     const session = createClaudeAgentSession("/project", [], sdk.startup);
     await session.warm();
@@ -241,9 +225,6 @@ describe("Claude Agent SDK transport", () => {
     expect(sdk.calls[1]?.options.resume).toBe("claude_3");
     await session.close();
 
-    // Warmed for a session, and the request starts fresh: the runner starts
-    // cold after its turn cap or a failure, and a process that loaded the old
-    // conversation would carry it into that turn.
     const again = harness();
     const fresh = createClaudeAgentSession("/project", [], again.startup);
     await fresh.warm("claude_3");
@@ -256,8 +237,6 @@ describe("Claude Agent SDK transport", () => {
   });
 
   test("a fresh turn after a resumed conversation rotates the process", async () => {
-    // After the turn cap or a failure, a live process that resumed the old
-    // conversation must not get the fresh turn.
     const sdk = harness();
     const session = createClaudeAgentSession("/project", [], sdk.startup);
 
@@ -268,7 +247,6 @@ describe("Claude Agent SDK transport", () => {
       images: [],
     });
 
-    // Nothing was warmed for it, and the run still loads the session it names.
     expect(sdk.calls[0]?.options.resume).toBe("claude_5");
     const warm = required(sdk.warms[0]);
     await nextInput(warm);
@@ -278,7 +256,6 @@ describe("Claude Agent SDK transport", () => {
     expect(sdk.calls).toHaveLength(2);
     expect(sdk.calls[1]?.options).not.toHaveProperty("resume");
     expect(warm.output.close).toHaveBeenCalledOnce();
-    // A new process starts at the person's own settings, so the effort is set on it again.
     expect(sdk.warms[1]?.output.applied).toEqual([{ effortLevel: "high" }]);
     await expect(nextInput(required(sdk.warms[1]))).resolves.toMatchObject({
       message: { role: "user", content: "clean slate" },
@@ -444,8 +421,6 @@ describe("Claude Agent SDK transport", () => {
 
     const child = await running;
 
-    // Let the turn end completely, close included, before anyone listens, as
-    // when the runner is slower than the SDK.
     child.stdout.resume();
     await new Promise((resolve) => child.stdout.once("end", resolve));
     await new Promise((resolve) => setImmediate(resolve));

@@ -4,6 +4,7 @@ import type { AddPreview, ShareReach, ShareTunnel } from "./args.js";
  * What a command accepts beyond the shape of its arguments, for the parser and
  * the MCP tools alike. Syntax stays with the parser: unknown flags, missing
  * values, numbers that are not numbers.
+ * @public
  */
 
 export const MIN_PORT = 1;
@@ -31,6 +32,7 @@ export function valueRefusal(flag: string): string {
 /**
  * A preview needs something to show, and every text it carries has to say
  * something: an empty note or tag is a slip, not a choice.
+ * @public
  */
 export function addRefusal(preview: AddPreview): string | null {
   const texts: [flag: string, value: string | undefined][] = [
@@ -59,6 +61,7 @@ export function addRefusal(preview: AddPreview): string | null {
  * Stopping takes nothing that would start a share, and a share holds one
  * direction or a pair. Reach counts only when it was asked for, since it has
  * a default.
+ * @public
  */
 export function shareRefusal(options: {
   titles: readonly string[];
@@ -106,7 +109,7 @@ export function widthRefusal(width: number): string | null {
     : null;
 }
 
-/** A width or a port only means something for a screenshot. */
+/** A width or a port only means something for a screenshot. @public */
 export function showRefusal(options: {
   screenshot: boolean;
   width: number | null;

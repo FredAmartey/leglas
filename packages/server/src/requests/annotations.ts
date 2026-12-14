@@ -8,9 +8,10 @@ import { isNumber, isString, isJsonRecord, type JsonValue, parseJson } from "../
  * Notes left on a spot in a preview, waiting to become a change request. A note
  * carries its own anchor, so its words only say what's wrong. Not a comment
  * system: one machine, no accounts, nobody to reply. Notes exist to be sent.
+ * @public
  */
 
-/** Where notes wait, beside the queue and the rest of the machine-local state. */
+/** Where notes wait, beside the queue and the rest of the machine-local state. @public */
 export const ANNOTATIONS_PATH = ".leglas/annotations.json";
 
 export type AnnotationRect = { x: number; y: number; width: number; height: number };
@@ -42,7 +43,6 @@ export type Annotation = {
   anchor: AnnotationAnchor;
 };
 
-/** Caps for values that arrive from a browser, so one note cannot eat the file. */
 const NOTE_CAP = 500;
 
 const SELECTOR_CAP = 300;
@@ -61,7 +61,6 @@ function text(value: JsonValue | undefined, cap: number): string {
   return isString(value) ? value.trim().slice(0, cap) : "";
 }
 
-/** A fraction of an element's box, clamped to it, defaulting to its middle. */
 function fraction(value: JsonValue | undefined): number {
   if (!isNumber(value) || !Number.isFinite(value)) return 0.5;
 
@@ -76,6 +75,7 @@ function size(value: JsonValue | undefined): number {
  * Reads one anchor from whatever the browser sent. Every field is coerced and
  * capped rather than refused, since a note with malformed geometry is still
  * worth keeping; only a missing selector makes it worthless.
+ * @public
  */
 export function anchorFrom(value: JsonValue | undefined): AnnotationAnchor | null {
   if (!isJsonRecord(value)) return null;
@@ -162,7 +162,6 @@ export async function readAnnotations(cwd: string): Promise<Annotation[]> {
         },
       ];
     });
-    // A broken file must never stop the interface, same rule as the queue.
   } catch {
     return [];
   }
@@ -174,20 +173,11 @@ async function write(cwd: string, annotations: readonly Annotation[]): Promise<v
   await writeFile(path, `${JSON.stringify({ annotations }, null, 2)}\n`, "utf8");
 }
 
-/**
- * The tail of every change to the notes file, so they run one at a time. Each
- * reads the whole list, changes an entry and writes it back around awaits, so
- * two overlapping lose one edit. The two writers are a person typing and a run
- * finishing, both in this process. Two Leglas processes on one project still
- * race, as the queue does.
- */
 let writing: Promise<unknown> = Promise.resolve();
 
-/** Run one read-change-write after whatever is already in line. */
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const next = writing.then(work, work);
-  // The chain must survive a failed change, or a rejection would take down
-  // every later note.
+  // SAFETY: One failed edit must not prevent later notes from being saved.
   writing = next.then(
     () => undefined,
     () => undefined,
@@ -220,6 +210,7 @@ export async function addAnnotation(
  * how forgetting works.
  *
  * A missing id returns null and writes nothing.
+ * @public
  */
 export async function updateAnnotation(
   cwd: string,
@@ -233,9 +224,6 @@ export async function updateAnnotation(
     if (found === undefined) return null;
     const words = text(note, NOTE_CAP);
 
-    // Opening a note and pressing Enter isn't a second thought. Reissuing it
-    // would pull the pin out of a change about to answer it and leave it behind
-    // as a note about finished work.
     if (words === found.note) return found;
 
     const revised: Annotation = {
@@ -253,7 +241,7 @@ export async function updateAnnotation(
   });
 }
 
-/** Drop the named notes, reporting how many were there to drop. */
+/** Drop the named notes, reporting how many were there to drop. @public */
 export async function removeAnnotations(cwd: string, ids: readonly string[]): Promise<number> {
   return inTurn(async () => {
     const wanted = new Set(ids);
@@ -261,15 +249,13 @@ export async function removeAnnotations(cwd: string, ids: readonly string[]): Pr
     const remaining = annotations.filter((entry) => !wanted.has(entry.id));
     const dropped = annotations.length - remaining.length;
 
-    // Like an empty queue: forgetting notes that were never there must not
-    // create .leglas/ in a fresh project.
     if (dropped > 0) await write(cwd, remaining);
 
     return dropped;
   });
 }
 
-/** The notes on one direction, in the order they were left. */
+/** The notes on one direction, in the order they were left. @public */
 export function annotationsFor(annotations: readonly Annotation[], title: string): Annotation[] {
   return annotations.filter((entry) => entry.title === title);
 }
@@ -278,15 +264,13 @@ export function annotationsFor(annotations: readonly Annotation[], title: string
  * One anchor as a line an agent can act on, most durable fact first. The
  * element's words lead, since an agent can grep them and a person recognises
  * them; geometry is last, since it goes stale first.
+ * @public
  */
 export function describeAnchor(anchor: AnnotationAnchor): string {
   const where =
     `about ${anchor.rect.width}×${anchor.rect.height} at ` +
     `(${anchor.rect.x}, ${anchor.rect.y}) in a ${anchor.viewport}px-wide viewport`;
 
-  // A swept region isn't "this element"; saying so would send an agent to
-  // rewrite a container instead of the row inside it. What it covers leads, and
-  // the element is named as what holds them.
   if (anchor.region !== undefined) {
     const covered = (anchor.covers ?? [])
       .map((entry) => (entry.text === "" ? `<${entry.tag}>` : `<${entry.tag}> “${entry.text}”`))
@@ -310,6 +294,7 @@ export function describeAnchor(anchor: AnnotationAnchor): string {
  * The notes as the numbered section of a change request. Numbered like the
  * interface's pins, since someone checking the agent's work reads both. Each
  * note leads with what was asked, then its address.
+ * @public
  */
 export function describeAnnotations(annotations: readonly Annotation[]): string {
   return annotations

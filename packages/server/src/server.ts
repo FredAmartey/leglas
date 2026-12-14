@@ -118,21 +118,15 @@ import {
   type JsonValue,
 } from "./json.js";
 
-/** Everything Leglas owns lives under this prefix; the rest belongs to the app. */
+/** Everything Leglas owns lives under this prefix; the rest belongs to the app. @public */
 export const LEGLAS_PREFIX = "/leglas";
 
 export const DEFAULT_PORT = 4100;
 
-/** Ports tried before giving up, so a few stale instances do not block startup. */
 const PORT_ATTEMPTS = 20;
 
 const REFERENCE_MAX_BYTES = 10_000_000;
 
-/**
- * How long a watch heartbeat counts. Watch beats every 2s, so three beats: one
- * missed beat under load mustn't make the interface flicker, and six seconds of
- * silence means the process is gone.
- */
 const ATTACHED_WINDOW_MS = 6000;
 
 const CONTENT_TYPES = {
@@ -157,7 +151,7 @@ function isContentExtension(extension: string): extension is keyof typeof CONTEN
   return Object.hasOwn(CONTENT_TYPES, extension);
 }
 
-/** Where file-backed previews are served from, under the Leglas prefix. */
+/** Where file-backed previews are served from, under the Leglas prefix. @public */
 export const FILES_PREFIX = `${LEGLAS_PREFIX}/files`;
 
 export type ServerOptions = {
@@ -250,7 +244,6 @@ function etagMatches(value: string | string[] | undefined, etag: string): boolea
   );
 }
 
-/** Serialize once, then derive and answer from those exact bytes. */
 function sendConditionalJson<T>(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -274,7 +267,6 @@ function sendConditionalJson<T>(
   res.end(payload);
 }
 
-/** How long one `show --screenshot` may take, and how much of that the load may use. */
 const CAPTURE_DEADLINE_MS = 15_000;
 
 const CAPTURE_LOAD_MS = Math.floor(CAPTURE_DEADLINE_MS * LOAD_SHARE);
@@ -315,15 +307,6 @@ function isKnownAgent(value: unknown): value is KnownAgentId {
   return isString(value) && Object.hasOwn(KNOWN_AGENTS, value);
 }
 
-/**
- * Only the machine itself may mutate. The API decides what runs on this
- * computer, so writers are decided by the socket, which a network peer can't
- * forge: every POST needs a loopback peer. Headers prove nothing, and Origin is
- * only browser-enforced. The Origin check below isn't authentication; it
- * defends the local browser against cross-site and DNS-rebinding pages. When
- * present it must match Host, and Host must be a name this machine would reach
- * itself by. LAN teammates can still open and view shared directions.
- */
 function isAllowedMutationHost(hostname: string): boolean {
   const bare =
     hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
@@ -382,23 +365,10 @@ export function isTrustedMutation(req: http.IncomingMessage): boolean {
   }
 }
 
-/**
- * Whether a request is over, by either record. The runner knows what it ran;
- * the queue file knows what happened across restarts. A request that ended
- * before this process started has only the file, and still needs a rerun button
- * and a dismiss.
- */
 function isEnded(request: PendingRequest, failedIds: readonly string[]): boolean {
   return isTerminal(request.status) || failedIds.includes(request.id);
 }
 
-/**
- * A request body as the object a route expects, or null. `JSON.parse("null")`
- * succeeds and the next property read throws in a listener nobody awaits, so
- * four characters from a local client could end the process. Arrays and bare
- * numbers are valid JSON and just as wrong. Each route checks the fields it
- * uses.
- */
 function jsonBody(body: string): JsonRecord | null {
   try {
     const parsed = parseJson(body || "{}");
@@ -409,7 +379,6 @@ function jsonBody(body: string): JsonRecord | null {
   }
 }
 
-/** The words of a request, trimmed; null when the body sent something that is not text. */
 function requestIntent(value: JsonValue | undefined): string | null {
   if (value === null || value === undefined) return "";
 
@@ -429,6 +398,7 @@ function hasJsonBody(req: http.IncomingMessage): boolean {
  * Whether the dev server accepts connections. TCP, not HTTP: a framework
  * mid-compile accepts the socket long before it answers, and starting up should
  * count as reachable.
+ * @public
  */
 export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   return new Promise((resolve) => {
@@ -441,7 +411,6 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
     }
 
     const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-    // `URL.hostname` keeps an IPv6 literal's brackets, which the lookup rejects.
     const socket = net.connect(port, url.hostname.replace(/^\[|\]$/g, ""));
 
     const settle = (reachable: boolean) => {
@@ -456,7 +425,6 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   });
 }
 
-/** Serve one file from inside a directory, refusing anything that escapes it. */
 function serveFrom(res: http.ServerResponse, dir: string, relativePath: string): boolean {
   const relative = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(dir, relative);
@@ -478,10 +446,7 @@ function serveFrom(res: http.ServerResponse, dir: string, relativePath: string):
 }
 
 function serveShellFile(res: http.ServerResponse, shellDir: string, urlPath: string): boolean {
-  // normalize() collapses ".." before it can leave the shell directory.
   const relative = normalize(urlPath.slice(LEGLAS_PREFIX.length)).replace(/^(\.\.[/\\])+/, "");
-  // normalize("") is ".", and "/leglas" and "/leglas/" both mean the root, so
-  // all three serve index.html.
   const isRoot = relative === "" || relative === "." || relative === "/";
 
   return serveFrom(res, shellDir, isRoot ? "index.html" : relative);
@@ -510,11 +475,6 @@ function fileStamp(path: string): string | null {
   }
 }
 
-/**
- * Watches the file-backed pieces the shell re-reads after a nudge. `.leglas` is
- * watched as a directory, not four file handles, so atomic replacements work;
- * its parent is watched too, since `.leglas` may appear later.
- */
 function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): LiveFiles {
   const leglasDir = join(cwd, ".leglas");
 
@@ -546,13 +506,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
     }
   };
 
-  /**
-   * Stat-polls a file only when its native watcher failed or died. The case is
-   * a filesystem where `fs.watch` never fires (network mounts, some container
-   * bind mounts); without this those setups get no nudges and wait out the
-   * shell's 15s fallback. Every caller is an error handler; with a working
-   * `fs.watch`, nothing is polled.
-   */
   const fallbackWatch = (target: WatchedTarget): void => {
     if (closed || fallback.has(target.path)) return;
 
@@ -599,11 +552,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
         leglasWatcher = null;
       }
 
-      // Look again shortly. Until then only the parent watcher would notice
-      // `.leglas` being created, and one missed event there would leave the
-      // state directory unwatched for the session with no sign why. Short in
-      // practice: the server writes its rendezvous file into `.leglas` on
-      // listen.
       retryLeglas();
 
       return;
@@ -643,9 +591,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
     }
   };
 
-  // Re-arm the inner watcher whenever the state directory is created, removed
-  // or replaced. Failures are silent; the shell's fallback read is the source
-  // of truth.
   try {
     const watcher = watchFs(cwd, { persistent: false }, (_event, filename) => {
       const name =
@@ -662,7 +607,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
     watchers.add(watcher);
   } catch {
     fallbackLeglas();
-    // Only an acceleration; the endpoints still read files directly.
   }
 
   if (configPath !== null) {
@@ -687,7 +631,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
       watchers.add(watcher);
     } catch {
       fallbackWatch({ path: configPath, change: "config" });
-      // A missing or unwatchable config does not make the server unavailable.
     }
   }
 
@@ -712,7 +655,6 @@ function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): 
 }
 
 type HealthWatch = LiveFiles & {
-  /** The last verdict, or null while nobody is listening and nothing has been asked. */
   reachable(): boolean | null;
 };
 
@@ -832,10 +774,6 @@ function listen(server: http.Server, port: number): Promise<number> {
   });
 }
 
-/**
- * Binds the requested port, or the next free one, so a stale instance on 4100
- * doesn't stop startup; it says where it started.
- */
 async function bind(server: http.Server, requested: number): Promise<number> {
   if (requested === 0) return listen(server, 0);
 
@@ -916,34 +854,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       : null;
   };
 
-  // Sweep up browsers from a Leglas killed outright or crashed. Not awaited,
-  // since a slow temp directory mustn't hold up the interface. A live Leglas's
-  // browser is left alone; see reapOrphanedBrowsers.
   if (options.pool === undefined) {
     void reapOrphanedBrowsers().catch(() => {});
   }
 
   const target = config?.devServer ?? "http://localhost:3000";
   const proxy = createProxyHandler({ target });
-  // Boot config is frozen on purpose; this snapshot lets the live endpoint say
-  // when it's stale.
   const bootConfigPath = findConfigFile(cwd);
   const bootConfigSnapshot = snapshotConfig(cwd);
 
-  /**
-   * When watch last said it was listening, in memory only: a file would outlive
-   * the watcher and promise an agent that's gone.
-   */
   let lastSeen: number | null = null;
   const externallyAttached = () => lastSeen !== null && Date.now() - lastSeen < ATTACHED_WINDOW_MS;
   let runner: RunningAgent | null = null;
   let generations: Generations | null = null;
 
-  /**
-   * Detection asks every vendor CLI for its login status (about a second), so
-   * ordinary reads use a short cache. Opening the picker asks for a fresh
-   * answer and waits, so a newly installed or signed-in CLI shows on that look.
-   */
   let agentsCache: { at: number; agents: DetectedAgent[] } | null = null;
   let agentsInflight: Promise<DetectedAgent[]> | null = null;
   const AGENTS_FRESH_MS = 30_000;
@@ -967,25 +891,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return probeAgents();
     }
 
-    // Login state can change with the interface open, but a routine read
-    // needn't wait on every CLI. Serve the last answer and refresh in the
-    // background; the picker still uses refresh=1 and waits.
     if (Date.now() - agentsCache.at > AGENTS_FRESH_MS) {
-      void probeAgents().catch(() => {
-        // A failed refresh leaves the last successful answer intact.
-      });
+      void probeAgents().catch(() => {});
     }
 
     return Promise.resolve(agentsCache.agents);
   };
 
-  /**
-   * Resolves against the same live registry the rail polls, by the same rule. A
-   * direction added after boot joins only as a plain URL: a branch needs its
-   * checkout and a file its mount, both built at boot, so capturing a fresh one
-   * would load the wrong page. The rail holds those until the restart the CLI
-   * asks for.
-   */
   const readLiveConfig = async () => {
     const boot = config?.previews ?? [];
     const local = await readLocalPreviews(cwd).catch(() => null);
@@ -1021,16 +933,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const livePreviews = async (): Promise<Preview[]> =>
     (await livePreviewDefinitions()).map(readyPreview).filter((preview) => preview !== null);
 
-  // Start detection before the browser asks, overlapping CLI login checks with
-  // shell loading; an early API read joins the same promise.
-  void probeAgents().catch(() => {
-    // The endpoint can retry on demand; startup itself must stay available.
-  });
+  void probeAgents().catch(() => {});
 
-  /**
-   * Reads a JSON object, hands it to a share write and answers with its result.
-   * The body is refused before the write, as every POST here does.
-   */
   const readShareBody = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1054,10 +958,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
   };
 
-  /**
-   * A generate route's body: JSON or a 400, and a 503 until the generations
-   * exist. One call per route, so the scan in server.test.ts sees each of them.
-   */
   const readGenerationBody = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1080,7 +980,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
   };
 
-  /** Stop, retry or replace: a set by its id, and a direction by its slot. */
   const actOnGeneration = async (
     res: http.ServerResponse,
     action: string,
@@ -1112,7 +1011,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const path = url.split("?")[0] ?? "/";
     const query = new URLSearchParams(url.includes("?") ? url.slice(url.indexOf("?") + 1) : "");
 
-    // Anything but a read counts as a mutation, whatever routes exist today.
     if (
       !context.remote &&
       req.method !== "GET" &&
@@ -1134,10 +1032,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (context.remote && path === `${LEGLAS_PREFIX}/api/health`) {
-      // Only the verdict, the one the watcher holds: viewers all ask on the
-      // watcher's nudge, so a probe each would be that many sockets for one
-      // answer. The full answer names the working directory and dev server
-      // address, which viewers have no business with.
       const known = liveHealth?.reachable() ?? null;
 
       return void (known === null ? probe(target) : Promise.resolve(known)).then((reachable) =>
@@ -1231,8 +1125,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
         let basedOn: GenerationBase | null = null;
 
-        // Variations name their direction as the rail does; its switch key is
-        // in its address.
         if (parsed.basedOn !== undefined && parsed.basedOn !== null && parsed.basedOn !== "") {
           const title = parsed.basedOn;
 
@@ -1486,8 +1378,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // Written out, not looped, because the body guard's test finds POST routes
-    // by this exact shape. A route it can't see goes unchecked.
     if (!context.remote && path === `${LEGLAS_PREFIX}/api/share/grants` && req.method === "POST") {
       return void readShareBody(req, res, (body) => shares?.createGrant(body));
     }
@@ -1543,9 +1433,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/framing` && req.method === "GET") {
-      // Only the interface or a terminal asks. A page elsewhere in the browser
-      // couldn't read the answer but could make Leglas fetch, so cross-site
-      // callers are refused first.
       const site = req.headers["sec-fetch-site"];
 
       if (site !== undefined && site !== "same-origin" && site !== "none") {
@@ -1561,9 +1448,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 404, { ok: false, error: "There is no direction by that name." });
         }
 
-        // Only a page the frame loads straight from its own address can refuse
-        // framing. Everything else goes through Leglas, and viewers never get
-        // here.
         if (
           preview.file !== undefined ||
           preview.branch !== undefined ||
@@ -1572,12 +1456,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 200, { framable: true });
         }
 
-        // The address is the project's own (config or local previews, where
-        // `devCommand` comes from too). The capture browser already loads this
-        // URL for every request's frame, so asking for headers reaches nothing
-        // new, and only a verdict comes back.
-        //
-        // The embedder is the interface as this browser reached it.
         const embedder = `http://${req.headers.host ?? "localhost"}${LEGLAS_PREFIX}/`;
 
         sendJson(res, 200, await checkFraming(preview.url, embedder));
@@ -1733,8 +1611,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         try {
           await mkdir(join(cwd, REFERENCES_DIR), { recursive: true });
           await writeFile(join(cwd, file), body);
-          // Something new arrived, so drop what was pasted an hour ago and
-          // never sent.
           void pruneReferences(cwd).catch(() => {});
 
           return sendJson(res, 200, {
@@ -1768,9 +1644,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
         }
 
-        // Variant unless told otherwise, since overwriting the source destroys
-        // the comparison. An unknown value is refused, not defaulted: the two
-        // do different work and only one is reversible.
         if (parsed.mode !== undefined && parsed.mode !== "variant" && parsed.mode !== "replace") {
           return sendJson(res, 400, {
             ok: false,
@@ -1839,8 +1712,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
         const references = parsed.references ?? [];
 
-        // A missing reference was pruned after an hour. Dropping it silently
-        // would send a request the user didn't make.
         if (references.length > 0) {
           const present = new Set(
             (await readdir(join(cwd, REFERENCES_DIR)).catch((): string[] => [])).map((name) =>
@@ -1866,8 +1737,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(parsed.width)))
             : 1440;
 
-        // Same live lookup as /api/config, so a direction registered after boot
-        // resolves.
         const previews = await livePreviews();
         const preview = previews.find((entry) => entry.title === parsed.title);
 
@@ -1875,8 +1744,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Unknown preview, or empty request." });
         }
 
-        // Notes carry their own address and words, so pins alone make a
-        // request. Nothing at all still doesn't.
         const notes = annotationsFor(await readAnnotations(cwd).catch(() => []), preview.title);
 
         const intent = requestIntent(parsed.intent);
@@ -1889,17 +1756,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Unknown preview, or empty request." });
         }
 
-        // The composer stays open during a run so the next change can queue.
-        // The same words at the same direction twice is a copy of waiting work
-        // and costs a provider turn; it usually comes from retyping after a
-        // stop.
         const live = (await readRequests(cwd).catch(() => [])).filter(
           (entry) => entry.status === "queued" || entry.status === "picked-up",
         );
 
-        // Pins stay after a fork, so pressing send twice sends the same
-        // request. The notes are part of its identity: same words, different
-        // pins is a different request.
         const sameNotes = (entry: PendingRequest) => {
           const before = [...(entry.notes ?? [])].sort().join(",");
 
@@ -1917,9 +1777,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             ? (previews.find((entry) => entry.title === parsed.compare) ?? null)
             : null;
 
-        // The images are part of the ask: "make it like the other one" against
-        // a different other one or picture is a different request. Judged from
-        // what was asked, not captured, since a capture can fail.
         const sameContext = (entry: PendingRequest) =>
           (entry.compare ?? null) === (compare?.title ?? null) &&
           [...(entry.references ?? [])].sort().join(",") === [...references].sort().join(",");
@@ -1929,8 +1786,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             (entry) =>
               entry.title === preview.title &&
               entry.intent === intent &&
-              // The same words in the other mode aren't the same request: one
-              // forks, one rewrites.
               (entry.mode ?? "replace") === mode &&
               sameNotes(entry) &&
               sameContext(entry),
@@ -1973,8 +1828,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             title: preview.title,
             url: preview.url,
             intent,
-            // The ids travel with the request so a change in place can forget
-            // the notes it answered. A fork leaves them.
             ...composed,
           };
 
@@ -1995,8 +1848,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             return answerPrior(result);
           }
 
-          // The runner polls every two seconds, but the queue just grew here;
-          // no reason to wait.
           runner?.nudge();
 
           return sendJson(res, 200, {
@@ -2005,9 +1856,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             attachments: captured.attachments,
           });
         } catch {
-          // The prompt is useful even if the queue couldn't be written, so
-          // copying still works. Its files stay for the same reason; the next
-          // boot prunes unclaimed ones.
           return sendJson(res, 200, {
             ok: true,
             ...composed,
@@ -2152,9 +2000,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // The composer taking focus is the earliest honest sign a request is
-    // coming. Warming here, not at boot, keeps an idle Leglas from holding a
-    // vendor process and its MCP servers.
     if (path === `${LEGLAS_PREFIX}/api/agents/warm` && req.method === "POST") {
       return void readAgentChoice(cwd).then(
         (choice) => {
@@ -2180,9 +2025,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/agent` && req.method === "POST") {
-      // Only the machine's owner decides what runs on it. A LAN teammate can
-      // look, queue and rename, but not choose the executor, so this route
-      // requires a local socket.
       if (!isLoopbackAddress(req.socket.remoteAddress)) {
         return sendJson(res, 403, {
           ok: false,
@@ -2273,9 +2115,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // Watch reports it's alive here, with no identity: two watchers on one
-    // project is the user's own mistake, and the interface says the same either
-    // way.
     if (path === `${LEGLAS_PREFIX}/api/watch` && req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
@@ -2291,16 +2130,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Body needs a watching boolean." });
         }
 
-        // A watcher shutting down clears the mark at once, so the hint stops
-        // promising an agent.
         lastSeen = parsed.watching ? Date.now() : null;
         sendJson(res, 200, { ok: true });
       });
     }
 
     if (path === `${LEGLAS_PREFIX}/api/requests` && req.method === "GET") {
-      // Read fresh like config: an agent can collect or clear requests with the
-      // interface open.
       const snapshot = runner?.snapshot() ?? {
         running: false,
         requestId: null,
@@ -2319,15 +2154,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             id,
             title,
             intent,
-            // A fork leaves its parent's document alone; the interface keeps
-            // the parent's duplicate verdict because of this.
             mode,
-            // Which pins this change speaks for, so the interface can show a
-            // note already in an agent's prompt as read.
             notes: notes ?? [],
-            // The file can't know the run in flight. Otherwise it's the record,
-            // across restarts; the in-memory failed set only covers a verdict
-            // that couldn't be written.
             status:
               snapshot.running && snapshot.requestId === id
                 ? "running"
@@ -2342,13 +2170,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             name: snapshot.running ? snapshot.agent : null,
             activity: snapshot.running ? snapshot.activity : null,
             startedAt: snapshot.running ? snapshot.startedAt : null,
-            // A stop asked for but not yet obeyed, so the card stops describing
-            // a live run.
             stopping: snapshot.running && snapshot.stopping,
-            // Why a run that looks stalled is stalled, while it is stalled.
             waiting: snapshot.running ? snapshot.waiting : null,
-            // When a quiet run last said anything. A run on its way out is
-            // stopping, not quiet.
             quietSince: snapshot.running && !snapshot.stopping ? snapshot.quietSince : null,
           },
         }),
@@ -2356,9 +2179,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/requests/cancel` && req.method === "POST") {
-      // The id says which run the click meant. Without one the active run stops
-      // (old callers); with one, a run that ended in between is left alone
-      // instead of the stop hitting its successor.
       if (!hasJsonBody(req)) {
         return sendJson(res, 200, { ok: true, cancelled: runner?.cancel() ?? false });
       }
@@ -2406,9 +2226,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 404, { ok: false, error: "No such request." });
         }
 
-        // Either record will do: the in-memory set for a run this server saw,
-        // or the queue's verdict for one inherited from an earlier process.
-        // Without the second, a restart left the request stuck.
         if (!isEnded(request, runner?.snapshot().failedIds ?? [])) {
           return sendJson(res, 400, {
             ok: false,
@@ -2435,14 +2252,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             url: request.url,
             intent: request.intent,
             target: request.target,
-            // The prompt names captures by path, and watch, a custom command
-            // and `requests --json` hand the text over as is.
             prompt:
               attachments.length === 0
                 ? request.prompt
                 : rehomeText(request.prompt, request.id, retryId),
-            // The stored prompt already carries the mode's instructions; its
-            // notes and visual context travel with the retry.
           };
 
           if (request.mode !== undefined) retry.mode = request.mode;
@@ -2457,8 +2270,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
           if (request.references !== undefined) retry.references = request.references;
           await appendRequest(cwd, retry, retryId);
-          // appendRequest assigns a fresh id, outside the runner's failed set,
-          // so no retry exception is needed.
           runner?.nudge();
 
           return sendJson(res, 200, { ok: true });
@@ -2468,8 +2279,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // The notes on a preview and the two ways they change. Read every poll like
-    // the queue, since a note can be left in one pane while another is open.
     if (path === `${LEGLAS_PREFIX}/api/annotations` && req.method === "GET") {
       return void readAnnotations(cwd).then((annotations) =>
         sendConditionalJson(req, res, { annotations }),
@@ -2515,8 +2324,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // Rewording without losing the place. Only the words are taken; the anchor
-    // isn't the browser's to resend.
     if (path === `${LEGLAS_PREFIX}/api/annotations/update` && req.method === "POST") {
       if (!hasJsonBody(req)) {
         return sendJson(res, 400, { ok: false, error: "A note must be JSON." });
@@ -2536,10 +2343,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Body needs the note to reword." });
         }
 
-        // Missing words are refused, not read as empty. Elsewhere a bad field
-        // is coerced, at worst recording a note roughly; here the worst case is
-        // a request that forgot its words wiping the sentence it meant to fix.
-        // Sending an empty note on purpose still clears it.
         if (!isString(parsed.note)) {
           return sendJson(res, 400, { ok: false, error: "A reworded note needs its words." });
         }
@@ -2589,9 +2392,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // Dismissing an ended request. The runner won't touch it again, so removal
-    // only syncs the file, but it's limited to ended ids so a live request
-    // can't be swept.
     if (path === `${LEGLAS_PREFIX}/api/requests/dismiss` && req.method === "POST") {
       if (!hasJsonBody(req)) {
         return sendJson(res, 400, { ok: false, error: "Dismiss must be JSON." });
@@ -2632,9 +2432,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
-    // The rail holds renames; this saves them for the commands, so a renamed
-    // direction answers to that name in a terminal. The whole map at once, as
-    // the interface holds it.
     if (path === `${LEGLAS_PREFIX}/api/renames` && req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
@@ -2656,8 +2453,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           ),
         );
 
-        // Failing to save a rename isn't worth an error: the rail still shows
-        // it, and the CLI still takes config titles.
         void writeRenames(cwd, renames).then(
           () => sendJson(res, 200, { ok: true }),
           () => sendJson(res, 200, { ok: false }),
@@ -2666,8 +2461,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/health`) {
-      // The directory lets a command in another process tell this server from
-      // one serving another project on a port it happened to find.
       return void probe(target).then((reachable) =>
         sendConditionalJson(req, res, { devServer: target, reachable, cwd }),
       );
@@ -2698,10 +2491,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
       if (!context.remote) return serveMount();
 
-      // A mount is the preview's whole directory under a slug from its title,
-      // so the share's manifest decides which a viewer may read, and nothing
-      // starting with a dot is served: a file preview at the root mounts the
-      // project.
       if (relative.split("/").some((segment) => segment.startsWith("."))) {
         return sendJson(res, 403, { ok: false, error: "Not available to viewers." });
       }
@@ -2752,8 +2541,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }),
   );
 
-  // An upgraded socket detaches from its server, so close() would hang on any
-  // open live-reload connection.
   const sockets = new Set<net.Socket>();
   server.on("connection", (socket) => {
     sockets.add(socket);
@@ -2761,13 +2548,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   });
 
   const handleUpgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer): boolean => {
-    // Returns whether the socket was taken, so the share manager can count a
-    // viewer against the link.
     if (live.upgrade(req, socket, head)) return true;
     const path = (req.url ?? "/").split("?")[0] ?? "/";
 
-    // The live hub owns one shell upgrade; other Leglas upgrades are refused,
-    // and everything outside the prefix is the app's.
     if (path.startsWith(`${LEGLAS_PREFIX}/`)) {
       socket.destroy();
 
@@ -2833,12 +2616,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     runnerOptions.claudeAgentSession = options.claudeAgentSession;
   runner = startRunner(runnerOptions);
 
-  /**
-   * Renders one direction as `show --screenshot` does and reports what the page
-   * said and the text on it that collides or is cut off. A generation calls a
-   * direction ready only when this is clean; with no browser it can't tell and
-   * returns null.
-   */
   const renderDirection = async (
     title: string,
     { picture = false }: { picture?: boolean } = {},
@@ -2873,16 +2650,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
       if (layout.length === 0) return { errors: captured.errors, layout, frame };
 
-      // The page without any direction selected: what is wrong there already is
-      // the app's, not this direction's to fix.
       const plain = new URL(url);
 
       plain.search = new URLSearchParams(
         [...plain.searchParams].filter(([key]) => !key.startsWith("v-")),
       ).toString();
 
-      // Without that page to compare, every finding stays: one fix run too many
-      // beats a problem missed.
       const before = await capturePage(browser, { ...settings, url: plain.href }).catch(() => null);
       const known = new Set(before?.layout.map(describeFinding) ?? []);
 
@@ -2936,8 +2709,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         liveFiles.close();
         liveHealth?.close();
         await options.updates?.close();
-        // The share closes alongside the rest: a tunnel sitting on SIGTERM for
-        // three seconds mustn't hold the browser, runner and branches open.
         await Promise.all([
           shares?.close() ?? Promise.resolve(),
           branches.stop(),

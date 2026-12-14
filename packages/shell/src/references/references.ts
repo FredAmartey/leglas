@@ -1,10 +1,3 @@
-/**
- * Images attached to a change request, for "make it feel like this". Uploaded
- * when attached rather than when sent, so sending only names ids and the strip
- * shows which landed before the words are typed. Pure arithmetic over a small
- * shape a real File satisfies.
- */
-
 export const REFERENCE_TYPES: readonly string[] = [
   "image/png",
   "image/jpeg",
@@ -12,24 +5,19 @@ export const REFERENCE_TYPES: readonly string[] = [
   "image/gif",
 ];
 
-/** Four is a mood board; more is a folder the agent will not look through. */
 export const REFERENCE_CAP = 4;
 
-/** The server's exact limit, so a refusal here is never a surprise there. */
 export const REFERENCE_BYTES_CAP = 10_000_000;
 
 export type ReferenceStatus = "uploading" | "ready" | "failed";
 
 export type ReferenceDraft = {
-  /** Local identity, before and regardless of a server id. */
   key: string;
   name: string;
   type: string;
   bytes: number;
-  /** An object URL for the thumbnail, revoked when the draft leaves. */
   url: string;
   status: ReferenceStatus;
-  /** The server's id once the upload landed. */
   id: string | null;
 };
 
@@ -43,12 +31,6 @@ export type Refusal = "too-many" | "too-big" | "not-an-image";
 
 export type Admission<T> = { accepted: T[]; refused: { file: T; why: Refusal }[] };
 
-/**
- * Which offered files may join the drafts, and why the rest can't. Reasons, not
- * a boolean, so the toast can say what would have worked. The cap counts what's
- * attached: five dropped on an empty composer keep four; one more on those four
- * keeps none.
- */
 export function admit<T extends FileLike>(
   current: readonly ReferenceDraft[],
   files: readonly T[],
@@ -80,10 +62,6 @@ export function admit<T extends FileLike>(
   return { accepted, refused };
 }
 
-/**
- * One sentence for the toast, or nothing if everything was taken. The first
- * reason wins, since one message is what a batch can act on.
- */
 export function refusalMessage(
   refused: readonly { file: FileLike; why: Refusal }[],
 ): string | null {
@@ -106,17 +84,12 @@ export function refusalMessage(
   }
 }
 
-/** A name worth showing, since a pasted screenshot is called "image.png" by every browser. */
 export function displayName(name: string): string {
   const trimmed = name.replace(/\s+/g, " ").trim();
 
   return trimmed === "" ? "image" : trimmed;
 }
 
-/**
- * The header value naming the file to the server. Headers must be printable
- * ASCII; the server treats the name as decoration and sanitises it again.
- */
 export function headerName(name: string): string {
   const ascii = displayName(name)
     .replace(/[^\x20-\x7E]/g, "")
@@ -125,7 +98,6 @@ export function headerName(name: string): string {
   return (ascii === "" ? "image" : ascii).slice(0, 80);
 }
 
-/** Bytes as the strip says them: whole units, one decimal below ten. */
 export function describeBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
@@ -136,18 +108,12 @@ export function describeBytes(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
-/** The ids a request names: only what actually landed. */
 export function referenceIds(drafts: readonly ReferenceDraft[]): string[] {
   return drafts.flatMap((draft) =>
     draft.status === "ready" && draft.id !== null ? [draft.id] : [],
   );
 }
 
-/**
- * Why a set can't be sent yet, or null. An upload in flight resolves itself; a
- * failed one needs a decision, or sending would drop an attachment made on
- * purpose.
- */
 export function sendBlocker(drafts: readonly ReferenceDraft[]): "uploading" | "failed" | null {
   if (drafts.some((draft) => draft.status === "failed")) return "failed";
 
@@ -156,7 +122,6 @@ export function sendBlocker(drafts: readonly ReferenceDraft[]): "uploading" | "f
   return null;
 }
 
-/** Whether a drag carries files at all, before anything is read from it. */
 export function carriesFiles(types: ArrayLike<string> | readonly string[] | undefined): boolean {
   if (types === undefined) return false;
 

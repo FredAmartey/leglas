@@ -3,11 +3,6 @@ import { buildLabel, MAX_DIRECTIONS } from "./generation.js";
 const STEP =
   "flex size-6 items-center justify-center rounded text-[#9CA3AF] transition-[background-color,color,transform] duration-150 hover:bg-white/[0.06] hover:text-white active:scale-[0.96] disabled:pointer-events-none disabled:opacity-30 motion-reduce:transition-none";
 
-/**
- * The composer's controls while taking a brief: how many directions, and a
- * button saying what it'll make and whose plan pays. A stepper, not a menu,
- * since the range is small and the number should show.
- */
 export function BriefToolbar({
   agent,
   count,
@@ -17,13 +12,10 @@ export function BriefToolbar({
   ready,
   starting,
 }: {
-  /** Who builds it, by name. */
   agent: string;
   count: number;
   onCount: (count: number) => void;
-  /** The agent picker, beside a reason that asks for a different agent. */
   picker: React.ReactNode;
-  /** Why it cannot build right now, said in place of the button's promise. */
   reason: string | null;
   ready: boolean;
   starting: boolean;

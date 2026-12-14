@@ -48,9 +48,7 @@ describe("parseTemplate", () => {
   });
 
   test.each([
-    // A placeholder glued to another word is always a typo for substitution.
     ["claude --message={prompt}", "{prompt} must stand as a word of its own"],
-    // A second placeholder is refused rather than filling both.
     ["claude -p {prompt} {prompt}", "once"],
     ["{prompt}", "program"],
     ["   ", "agent command"],
@@ -71,7 +69,6 @@ describe("parseTemplate", () => {
       "two words",
       "{prompt}",
     ]);
-    // Attached to a word, the quoted section joins it.
     expect(template('agent --note="two words" {prompt}').args).toEqual([
       "--note=two words",
       "{prompt}",
@@ -90,7 +87,6 @@ describe("commandFor", () => {
     expect(command).toBe("claude");
     expect(args).toEqual(["-p", "line one\nline two"]);
 
-    // Shell punctuation stays exactly as it is.
     const prompt = 'make it warmer; rm -rf $HOME && echo "done" `whoami`';
 
     expect(commandFor(template("claude -p {prompt}"), prompt).args).toEqual(["-p", prompt]);
@@ -102,7 +98,6 @@ describe("nextRequest", () => {
     const requests = [request({ id: "a" }), request({ id: "b" })];
 
     expect(nextRequest(requests, new Set())?.id).toBe("a");
-    // A failed one is not run again, rather than burning tokens on it.
     expect(nextRequest(requests, new Set(["a"]))?.id).toBe("b");
     expect(nextRequest(requests, new Set(["a", "b"]))).toBeNull();
   });

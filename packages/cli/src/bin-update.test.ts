@@ -103,8 +103,6 @@ describe("CLI update wiring", () => {
     },
   );
 
-  // After a restart hands off, a Ctrl-C belongs to the child, so the ordinary
-  // shutdown must not stop or exit again.
   test("after a restart hands off, a shutdown signal goes to the child alone", async () => {
     process.argv = [process.execPath, "/invoked/leglas", "--no-open"];
     vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -113,14 +111,12 @@ describe("CLI update wiring", () => {
     const kill = vi.spyOn(child, "kill").mockReturnValue(true);
     const exit = vi.fn<(code: number) => void>();
 
-    // The ordinary shutdown is the one startViewer installs by default.
     await start(false, { handoff: { spawn: () => child, exit, target } });
 
     const { stop } = await mocked.run.mock.results[0]!.value;
     const restart = service.onRestart.mock.calls[0]![0];
     await restart({ file: "npx", args: ["-y", "leglas@1.1.0"], shell: false });
 
-    // One signal reaches both the handoff and the ordinary shutdown.
     target.emit("SIGINT");
     await Promise.resolve();
 

@@ -7,7 +7,7 @@ import {
   MIN_SHOW_WIDTH,
 } from "./rules.js";
 
-/** The whole of `leglas --help`, and of `leglas <command> --help`. */
+/** The whole of `leglas --help`, and of `leglas <command> --help`. @public */
 export const HELP = `leglas - compare design directions inside your own running app
 
 Usage

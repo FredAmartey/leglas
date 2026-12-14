@@ -14,8 +14,6 @@ const VIEWPORT = { height: 996, width: 1728 };
 test("fitShift leaves a tooltip that fits, pulls one in from the right, and pins a wide one left", () => {
   expect(fitShift(edges(800, 400, 120, 26), VIEWPORT.width)).toBe(0);
 
-  // The widget parked bottom right measured a right edge of 1739 on a 1728
-  // viewport, so its label was cut off.
   const shift = fitShift(edges(1649, 901, 90, 26), VIEWPORT.width);
   expect(shift).toBeLessThan(0);
   expect(1739 + shift).toBeLessThanOrEqual(VIEWPORT.width - TIP_MARGIN);
@@ -29,12 +27,10 @@ test("shouldFlipBelow stays put when there is room above, or when below is no be
   expect(shouldFlipBelow(edges(1649, 901, 90, 26), edges(1668, 936, 44, 44), VIEWPORT.height)).toBe(
     false,
   );
-  // A viewport too short for either placement: moving gains nothing.
   expect(shouldFlipBelow(edges(10, -19, 90, 26), edges(10, 15, 44, 44), 60)).toBe(false);
 });
 
 describe("placeTip", () => {
-  // The fold chevron: hard against the rail's left edge.
   const anchor = edges(24, 184, 20, 20);
   const above = { at: "top", shift: 0, x: 34, y: 176 } as const;
 
@@ -49,9 +45,6 @@ describe("placeTip", () => {
   });
 
   test("re-fits when the label grows while it is open", () => {
-    // The fold chevron's label changes from "Show 2 variants" to the wider
-    // "Fold the variants away" without closing the tip, and the short label's
-    // fit left the wide one clipped by the rail edge.
     const short = { ...above, ...placeTip(above, { height: 26, width: 96 }, anchor, VIEWPORT) };
     const grown = placeTip(short, { height: 26, width: 150 }, anchor, VIEWPORT);
     expect(grown).not.toBeNull();

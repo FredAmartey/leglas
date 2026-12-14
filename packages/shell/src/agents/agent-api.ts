@@ -63,11 +63,6 @@ export function chooseAgentEffort(agent: string, effort: AgentEffort | null): Pr
   return post("/leglas/api/agent", { agent, effort });
 }
 
-/**
- * Says a request is probably coming, so the chosen agent can warm now. Sent
- * when the composer takes focus; the server keeps nothing warm at boot and
- * releases idle agents.
- */
 export function warmAgent(): Promise<void> {
   return post("/leglas/api/agents/warm", null);
 }

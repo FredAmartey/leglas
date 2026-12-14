@@ -37,6 +37,20 @@ Tests sit beside the code they test, in the same directory.
 where, how the packages depend on each other, where state lives and the
 path a change request takes from the interface to an agent and back.
 
+## Comments in code
+
+See [Engineering decisions](ENGINEERING.md) for the constraints behind these checks, the code they affect and the tests to run.
+
+Use names, types and tests to explain new code. `pnpm lint` rejects new
+prose comments. Keep legal notices, required tool directives, type annotations
+and public API docs marked `@public`. JSDoc inside exported types, interfaces
+and function parameter types ships in declarations and needs no extra tag.
+Use `SAFETY:` for a safety invariant or
+`External:` with a source URL for an upstream constraint.
+
+The rule checks existing code too. Fix the underlying problem before
+removing a workaround and its explanation.
+
 ## Ways to help
 
 Bugs and ideas go in [issues](https://github.com/FredAmartey/leglas/issues);

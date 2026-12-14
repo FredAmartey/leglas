@@ -83,9 +83,6 @@ describe("stageShare", () => {
 });
 
 describe("sameShare", () => {
-  // An update is offered when the rail makes a different manifest from the live
-  // share. Rename and fold order and the growing route list (see sameShare)
-  // don't make a new share.
   test("is blind to rename order, fold order and its route list, and to nothing else", () => {
     const families: Preview[] = [
       { title: "Aurora", url: "/?v=aurora", tags: [] },
@@ -184,8 +181,6 @@ describe("observedRoutes", () => {
       origin,
     );
 
-    // Sorted, deduplicated, this origin only, and only from directions the
-    // share carries.
     expect(routes).toEqual(["/@vite/client", "/src/main.tsx"]);
   });
 
@@ -225,7 +220,6 @@ describe("words", () => {
     expect(expiryLine(now + 23 * 3_600_000, now)).toBe("23h left");
     expect(expiryLine(now + 90 * 60_000, now)).toBe("2h left");
     expect(expiryLine(now + 40 * 60_000, now)).toBe("40m left");
-    // Never zero while it still works, and plain once it does not.
     expect(expiryLine(now + 20_000, now)).toBe("1m left");
     expect(expiryLine(now, now)).toBe("expired");
     expect(expiryLine(now - 5_000, now)).toBe("expired");
@@ -234,7 +228,6 @@ describe("words", () => {
   test("directoryOf offers the folder beside a refused path, never the root", () => {
     expect(directoryOf("/node_modules/.vite/deps/react.js")).toBe("/node_modules/.vite/deps/");
     expect(directoryOf("/assets/app.js")).toBe("/assets/");
-    // A path at the root has no folder worth offering: it would be every path.
     expect(directoryOf("/favicon.ico")).toBeNull();
     expect(directoryOf("/")).toBeNull();
   });

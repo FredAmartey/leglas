@@ -124,7 +124,6 @@ describe("runAdd with --json", () => {
   });
 });
 
-/** `leglas add … --json`, then `leglas list --json`, both asking that Leglas: their envelopes. */
 async function addThenList(cwd: string, over: Partial<AddPreview>, fetch: typeof globalThis.fetch) {
   const added = collect();
   await runAdd({ preview: preview(over), json: true, cwd }, { ...added.deps, fetch });
@@ -175,8 +174,6 @@ describe("the address of the running interface", () => {
     expect(added).not.toHaveProperty("interfaceUrl");
   });
 
-  // A branch or file direction added while Leglas runs reaches its rail only
-  // after a restart.
   test("is left out for a direction the running rail doesn't show yet", async () => {
     const cwd = scratch();
     await writeServerInfo(cwd, { port: 4321, url: "http://localhost:4321", pid: 1 });

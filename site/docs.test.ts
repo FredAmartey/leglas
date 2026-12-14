@@ -21,7 +21,6 @@ import {
 
 const root = join(import.meta.dirname, "..");
 
-/** The first button in some rendered HTML: what it copies and the text it shows. */
 function copyButton(html: string): { copies: string; text: string } | null {
   const match = /<button\b([^>]*)>([\s\S]*?)<\/button>/.exec(html);
 
@@ -43,7 +42,6 @@ function copyButton(html: string): { copies: string; text: string } | null {
   };
 }
 
-/** A checkout of the manual, with every page it names and nothing else. */
 function manual(): string {
   const dir = mkdtempSync(join(tmpdir(), "leglas-docs-"));
   mkdirSync(join(dir, "docs"));
@@ -67,24 +65,13 @@ const page = (name: string): DocPage => {
   return found;
 };
 
-/**
- * The manual is read on GitHub and on the site from the same files, so the page
- * must show every construct they use and refuse one it would pass through as
- * source. Runs against the real docs/ folder.
- */
 describe("docs/", () => {
-  // The order of the rest is test/docs.test.ts's, against docs/README.md.
   test("the index leads, and each page is served at its own path", () => {
     expect(pages[0]?.slug).toBe("");
     expect(docsPath("")).toBe("docs/index.html");
     expect(docsPath("guide")).toBe("docs/guide/index.html");
   });
 
-  /**
-   * `docs/lessons.md` and `docs/plans/` are local notes in `.git/info/exclude`.
-   * Serving every markdown file turned them into manual pages in any
-   * maintainer's checkout.
-   */
   test("a file the manual does not name is not one of its pages", () => {
     const dir = manual();
     writeFileSync(join(dir, "docs/lessons.md"), "# Lessons\n\nNot for anybody else.\n");
@@ -110,7 +97,6 @@ describe("docs/", () => {
       const html = renderDoc(entry, pages, assets);
       expect(html).toContain(`<h1>${entry.title}</h1>`);
 
-      // Strip code, where markdown characters are content, then look for source.
       const prose = html
         .replace(/<pre>[\s\S]*?<\/pre>/g, "")
         .replace(/<code>[\s\S]*?<\/code>/g, "");
@@ -195,7 +181,6 @@ describe("the reader", () => {
   const render = (markdown: string): string =>
     renderBlocks(parseBlocks(markdown, "x.md"), fake, pages);
 
-  // A heading keeps its letters in any script, and repeats get GitHub's suffix.
   test("headings get GitHub's ids", () => {
     expect(slug("The rail and the stage")).toBe("the-rail-and-the-stage");
     expect(slug("Add beside, never rewrite")).toBe("add-beside-never-rewrite");
@@ -241,8 +226,6 @@ describe("the reader", () => {
     expect(render("# T\n\nA sentence.\n1. then a step\n")).toBe(
       "<p>A sentence.</p>\n<ol><li>then a step</li></ol>",
     );
-    // GitHub numbers a list from its first item and ignores the rest, so only
-    // 1, 2, 3 reads the same in both places.
     expect(() => render("# T\n\n2. starts late\n")).toThrow(
       "x.md:3: a numbered list that does not count from 1",
     );
@@ -343,7 +326,6 @@ describe("the reader", () => {
       'Install the skill with `npx skills add x/y`, then "read" it & go.',
     );
     expect(copyButton(html)?.text).toContain("give this");
-    // The sentence keeps its words around the button that replaced the link.
     expect(html).toMatch(/^<p>Go on, <button[\s\S]*<\/button> now\.<\/p>$/);
     expect(html).not.toContain("<a ");
     expect(

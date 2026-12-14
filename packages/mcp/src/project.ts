@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
  *
  * With none of those the tools refuse: a wrong directory is worse than none,
  * because it writes.
+ * @public
  */
 
 export type Located = { ok: true; directory: string } | { ok: false; reason: string };
@@ -32,14 +33,14 @@ export type Project = {
   locate(): Promise<Located>;
 };
 
-/** A project fixed to one directory: what an embedder or a test already knows. */
+/** A project fixed to one directory: what an embedder or a test already knows. @public */
 export function fixedProject(directory: string): Project {
   const located: Located = { ok: true, directory };
 
   return { locate: async () => located };
 }
 
-/** The part of the SDK's `Server` this needs, so it tests without a transport. */
+/** The part of the SDK's `Server` this needs, so it tests without a transport. @public */
 export type RootsHost = {
   getClientCapabilities(): { roots?: unknown } | undefined;
   listRoots(): Promise<{ roots: { uri: string }[] }>;
@@ -59,7 +60,7 @@ export type HostProjectOptions = {
   pluginRoot?: string | undefined;
 };
 
-/** Covers no roots, an empty workspace and a failed answer alike. */
+/** Covers no roots, an empty workspace and a failed answer alike. @public */
 export const UNRESOLVED_PROJECT =
   "Leglas could not tell which project to work in. This agent host started the " +
   "Leglas MCP server in the plugin's own directory and named no workspace to " +
@@ -92,8 +93,6 @@ async function discover(host: RootsHost, options: HostProjectOptions): Promise<L
 
   const pluginRoot = options.pluginRoot?.trim();
 
-  // An unexpanded ${PLUGIN_ROOT} matches no real directory, so the check just
-  // doesn't fire.
   if (pluginRoot !== undefined && pluginRoot !== "" && contains(canonical(pluginRoot), cwd)) {
     return { ok: false, reason: UNRESOLVED_PROJECT };
   }
@@ -113,17 +112,10 @@ async function declaredRoots(host: RootsHost): Promise<string[]> {
       .map((root) => toDirectory(root.uri))
       .filter((directory): directory is string => directory !== null);
   } catch {
-    // Roots advertised but not listed: the working directory is as good a guess
-    // as before.
     return [];
   }
 }
 
-/**
- * Roots can't be asked for before the client initializes. A stdio server
- * connects well before that and the channel polls at once, so this wait is the
- * normal path.
- */
 function initialized(host: RootsHost): Promise<void> {
   if (host.getClientCapabilities() !== undefined) return Promise.resolve();
 
@@ -136,7 +128,6 @@ function initialized(host: RootsHost): Promise<void> {
   });
 }
 
-/** Roots are file URIs by the spec; a host that sends a bare path still reads. */
 function toDirectory(uri: string): string | null {
   if (uri.startsWith("file:")) {
     try {
@@ -155,7 +146,6 @@ function contains(parent: string, child: string): boolean {
   return child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 }
 
-/** Compared paths are real paths: /tmp is a symlink on macOS, among others. */
 function canonical(directory: string): string {
   const absolute = resolve(directory);
 

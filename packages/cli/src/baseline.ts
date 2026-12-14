@@ -1,6 +1,5 @@
 export type Baseline = { contents: string };
 
-/** Components are capitalised; anything else in the file is not the surface. */
 const NAMED_EXPORT = /export\s+(?:async\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9_]*)/;
 
 const DEFAULT_EXPORT = /export\s+default\s+(?:async\s+)?(?:function|class)\s+([A-Z][A-Za-z0-9_]*)/;
@@ -10,6 +9,7 @@ const BARE_DEFAULT = /export\s+default\s/;
 /**
  * A baseline that re-exports the real component, so it never goes stale against
  * the user's own code the way a copy would.
+ * @public
  */
 export function baselineFrom(
   surface: string,
@@ -18,7 +18,6 @@ export function baselineFrom(
 ): Baseline | null {
   const normalised = sourcePath.replace(/\\/g, "/");
   const withoutExtension = normalised.replace(/\.[jt]sx?$/, "");
-  // .leglas/variants/<surface>/ is three levels down from the project root.
   const importPath = `../../../${withoutExtension}`;
 
   const defaultMatch = DEFAULT_EXPORT.exec(sourceContents);
@@ -34,7 +33,6 @@ export function baselineFrom(
     name = defaultMatch[1];
     importLine = `import ${name} from "${importPath}";`;
   } else if (BARE_DEFAULT.test(sourceContents)) {
-    // An anonymous default still works; the local name is ours to choose.
     name = `${surface.charAt(0).toUpperCase()}${surface.slice(1)}Current`;
     importLine = `import ${name} from "${importPath}";`;
   } else {

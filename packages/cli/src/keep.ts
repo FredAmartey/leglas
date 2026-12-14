@@ -22,7 +22,6 @@ function draftPath(url: string) {
   }
 }
 
-/** A component name derived from the destination filename. */
 function exportNameFor(to: string): string {
   const stem = basename(to, extname(to));
 
@@ -37,6 +36,7 @@ function exportNameFor(to: string): string {
  * Plan the end of an exploration: the winner moves into real source and the
  * rest is archived. Anything Leglas didn't generate is refused, not guessed at.
  * The import in the user's own component is left to them, as with `leglas new`.
+ * @public
  */
 export function planKeep(options: {
   title: string;
@@ -65,8 +65,6 @@ export function planKeep(options: {
 
   const to = normalize(options.to);
 
-  // The move joins this onto the project, so an absolute path would land nested
-  // inside it.
   if (to.startsWith("..") || isAbsolute(to)) {
     return { ok: false, error: "The destination has to be inside the project." };
   }
@@ -78,8 +76,6 @@ export function planKeep(options: {
     };
   }
 
-  // Every direction of the surface goes, the winner included: it's ordinary
-  // code now.
   const removeDir = posix.dirname(from);
 
   const dropTitles = options.previews.flatMap((preview) => {

@@ -1,10 +1,5 @@
 import { isJsonRecord, isString, type JsonValue } from "../json.js";
 
-/**
- * A page that told the browser not to frame it, and the header it used. A
- * refused absolute URL looks like nothing: the browser draws its own broken
- * page and fires load as usual, so the server asks the page for the headers.
- */
 export type FrameRefusal = {
   header: "x-frame-options" | "content-security-policy";
   value: string;
@@ -18,11 +13,6 @@ function isRefusal(value: JsonValue | undefined): value is FrameRefusal {
   );
 }
 
-/**
- * The refusal behind a direction's page, or null. Unknown counts as none: an
- * unanswered page shows itself in the frame, and a viewer or older server has
- * no answer.
- */
 export async function frameRefusal(title: string): Promise<FrameRefusal | null> {
   try {
     const response = await fetch(`/leglas/api/previews/framing?title=${encodeURIComponent(title)}`);
@@ -38,7 +28,6 @@ export async function frameRefusal(title: string): Promise<FrameRefusal | null> 
   }
 }
 
-/** A sentence around some words the site itself sent, kept apart so they can be shown as sent. */
 export type Quoted = { lead: string; quote: string; tail: string };
 
 export type RefusalWords = { headline: string; reason: Quoted; hint: Quoted };
@@ -77,11 +66,6 @@ function because(refusal: FrameRefusal): Quoted {
   }
 }
 
-/**
- * What the pane says about a refusal: the headline names the site, the reason
- * quotes the header, and the hint is the one fix, a frame-ancestors directive,
- * which outranks X-Frame-Options whichever header refused.
- */
 export function refusalWords(refusal: FrameRefusal, src: string, embedder: string): RefusalWords {
   return {
     headline: `${hostOf(src)} won’t open inside another page`,

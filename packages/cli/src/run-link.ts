@@ -13,6 +13,7 @@ export type LinkDeps = {
  * A link for the person to open: the rail, one direction on the stage, or two
  * side by side. Names resolve the way `share` resolves them, so the name the
  * rail shows works too.
+ * @public
  */
 export async function runLink(
   options: { titles: string[]; port: number | null; json: boolean; cwd: string },

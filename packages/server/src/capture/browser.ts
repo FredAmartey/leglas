@@ -20,6 +20,7 @@ import type { TimerHandle } from "../timers.js";
  * The browser Leglas borrows for screenshots. Chromium exposes everything
  * needed over CDP, so no browser package ships with Leglas; it finds the copies
  * desktop browsers and dev tools leave on the machine.
+ * @public
  */
 
 export type BrowserSearch = {
@@ -75,18 +76,12 @@ function firstOnPath(name: string, env: NodeJS.ProcessEnv): string | null {
       accessSync(candidate, constants.X_OK);
 
       return candidate;
-    } catch {
-      // A later PATH entry may contain it.
-    }
+    } catch {}
   }
 
   return null;
 }
 
-/**
- * Where the test tools put a Chrome for Testing, by platform folder. Every
- * entry is tried against each cached build, since a cache holds one platform.
- */
 const FOR_TESTING = [
   [
     "chrome-mac-arm64",
@@ -107,7 +102,6 @@ const FOR_TESTING = [
   ["chrome-win64", "chrome.exe"],
 ] as const;
 
-/** The smaller shell the same tools install beside it. */
 const HEADLESS_SHELL = [
   ["chrome-headless-shell-mac-arm64", "chrome-headless-shell"],
   ["chrome-headless-shell-mac-x64", "chrome-headless-shell"],
@@ -115,17 +109,12 @@ const HEADLESS_SHELL = [
   ["chrome-headless-shell-win64", "chrome-headless-shell.exe"],
 ] as const;
 
-/** A cache directory's build number, so the newest install is tried first. */
 function buildNumber(entry: string): number {
   const digits = /(\d+)\s*$/.exec(entry)?.[1];
 
   return digits === undefined ? 0 : Number(digits);
 }
 
-/**
- * Where Playwright and Puppeteer keep their browsers here, builds newest first.
- * Windows keeps them under LOCALAPPDATA, so the caller passes it.
- */
 function cacheRoots(
   platform: NodeJS.Platform,
   home: string,
@@ -163,7 +152,7 @@ function readableDirectories(dir: string): string[] {
   }
 }
 
-/** Find the first supported browser in the documented, stable search order. */
+/** Find the first supported browser in the documented, stable search order. @public */
 export function findBrowser(search: BrowserSearch = {}): string | null {
   const env = search.env ?? process.env;
   const platform = search.platform ?? process.platform;
@@ -181,10 +170,6 @@ export function findBrowser(search: BrowserSearch = {}): string | null {
 
   const caches = cacheRoots(platform, home, readdir);
 
-  // A headless shell before a desktop browser. Same Blink and Skia, so the
-  // picture is byte-identical once the page stops animating. Measured here: a
-  // third of a second to start against two and a half, one process against
-  // nine, about 90MB against 900MB.
   const shell = firstExisting(
     caches.flatMap(({ root, entries }) =>
       entries.flatMap((entry) => HEADLESS_SHELL.map((rest) => join(root, entry, ...rest))),
@@ -236,10 +221,6 @@ export function findBrowser(search: BrowserSearch = {}): string | null {
         ? join(home, "Library", "Caches", "ms-playwright")
         : join(home, ".cache", "ms-playwright");
 
-    // Playwright ships Chrome for Testing under `chromium-<build>` and a
-    // smaller shell under `chromium_headless_shell-<build>`. Both drive CDP,
-    // and on a machine with no desktop browser one is often the only Chromium.
-    // Newest first.
     const playwright = readdir(playwrightRoot)
       .filter(
         (entry) => entry.startsWith("chromium-") || entry.startsWith("chromium_headless_shell-"),
@@ -251,7 +232,6 @@ export function findBrowser(search: BrowserSearch = {}): string | null {
         return [
           ...FOR_TESTING.map((rest) => join(root, ...rest)),
           ...HEADLESS_SHELL.map((rest) => join(root, ...rest)),
-          // Older builds shipped a plain Chromium app.
           join(root, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"),
           join(root, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
           join(root, "chrome-linux", "chrome"),
@@ -262,7 +242,6 @@ export function findBrowser(search: BrowserSearch = {}): string | null {
 
     if (playwrightBrowser !== null) return playwrightBrowser;
 
-    // Puppeteer keeps the same two kinds a directory apart.
     const puppeteerCache = join(home, ".cache", "puppeteer");
 
     for (const kind of ["chrome", "chrome-headless-shell"]) {
@@ -317,6 +296,7 @@ export type LaunchOptions = {
  * How long a browser has to expose its endpoint. Ten seconds wasn't enough for
  * the first Chrome start on a cold CI runner. It's the deadline for failure,
  * not a wait: a capture's own shorter deadline abandons it first.
+ * @public
  */
 export const START_TIMEOUT_MS = 30_000;
 
@@ -333,7 +313,7 @@ type PendingCommand = {
   timer: ReturnType<typeof setTimeout>;
 };
 
-/** What a launch uses of the browser's process, so a test can hand it a fake one. */
+/** What a launch uses of the browser's process, so a test can hand it a fake one. @public */
 type BrowserProcess = Pick<ChildProcess, "pid" | "kill" | "once" | "stdout" | "stderr">;
 
 function lines(stream: NodeJS.ReadableStream, listener: (line: string) => void): void {
@@ -376,11 +356,6 @@ async function connectWebSocket(url: string): Promise<CdpSocket> {
   };
 }
 
-/**
- * Waits for the browser to print its debugging endpoint. What it printed on the
- * way is kept and a failure carries the tail, since the browser is the one
- * party that knows why it didn't start.
- */
 function endpoint(process: BrowserProcess, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -434,10 +409,8 @@ function endpoint(process: BrowserProcess, timeoutMs: number): Promise<string> {
   });
 }
 
-/** Names the Leglas that launched a browser, written inside its own profile. */
 const OWNER_FILE = "leglas-owner.json";
 
-/** Every browser profile Leglas makes is named this way, and only Leglas's. */
 const PROFILE_PREFIX = "leglas-browser-";
 
 export type ReapDeps = {
@@ -455,15 +428,8 @@ export type ReapDeps = {
   remove?: (path: string) => Promise<void>;
 };
 
-/**
- * How long a profile with no owner record is left alone. The record is written
- * before spawning, so a directory without one is mid-creation or debris from a
- * launch that died; waiting rules out the first, whose removal would pull a
- * live browser's profile away.
- */
 const RECORD_GRACE_MS = 60_000;
 
-/** How long an orphan gets to accept its own close before we stop waiting. */
 const REAP_CLOSE_MS = 2_000;
 
 function permissionDenied(cause: unknown): cause is { code: "EPERM" } {
@@ -472,22 +438,14 @@ function permissionDenied(cause: unknown): cause is { code: "EPERM" } {
 
 function livePid(pid: number): boolean {
   try {
-    // Signal 0 checks the process exists without touching it.
     nodeProcess.kill(pid, 0);
 
     return true;
   } catch (error) {
-    // EPERM means it exists and belongs to someone else, which still counts.
     return permissionDenied(error);
   }
 }
 
-/**
- * Asks one orphaned browser to close over its own endpoint. The URL carries a
- * token that browser minted, so a different browser on a reused port rejects it
- * and anything else can't speak CDP. That's why this isn't a kill by pid: a pid
- * can be reused between proving whose it is and signalling it.
- */
 async function closeOrphan(
   url: string,
   connect: (url: string) => Promise<CdpSocket>,
@@ -497,7 +455,6 @@ async function closeOrphan(
   try {
     socket = await connect(url);
   } catch {
-    // Nothing listening, or not CDP: the browser is gone or was never ours.
     return false;
   }
 
@@ -516,9 +473,7 @@ async function closeOrphan(
   } finally {
     try {
       socket.close();
-    } catch {
-      // It went on its own, which is the point.
-    }
+    } catch {}
   }
 }
 
@@ -531,6 +486,7 @@ async function closeOrphan(
  * Each browser has its own profile directory, where the launching Leglas writes
  * its pid before spawning. A live owner means another Leglas is using it, and
  * it's left alone.
+ * @public
  */
 export async function reapOrphanedBrowsers(deps: ReapDeps = {}): Promise<number> {
   const root = deps.tmpdir ?? osTmpdir();
@@ -568,8 +524,6 @@ export async function reapOrphanedBrowsers(deps: ReapDeps = {}): Promise<number>
   try {
     names = await list(root);
   } catch {
-    // An unreadable temp directory isn't worth reporting; the next start tries
-    // again.
     return 0;
   }
 
@@ -580,8 +534,6 @@ export async function reapOrphanedBrowsers(deps: ReapDeps = {}): Promise<number>
     if (!name.startsWith(PROFILE_PREFIX)) continue;
     const directory = join(root, name);
 
-    // On Linux the temp directory is shared by every account; another user's
-    // profile is skipped before anything opens it.
     const details = await profileOf(directory).catch(() => null);
 
     if (details === null) continue;
@@ -594,9 +546,7 @@ export async function reapOrphanedBrowsers(deps: ReapDeps = {}): Promise<number>
       const raw = await read(join(directory, OWNER_FILE));
       const parsed = raw === null ? null : parseJson(raw);
       record = isJsonRecord(parsed) ? parsed : null;
-    } catch {
-      // Mid-creation or debris; the grace period below tells which.
-    }
+    } catch {}
 
     const owner = isNumber(record?.owner) ? record.owner : null;
 
@@ -613,7 +563,7 @@ export async function reapOrphanedBrowsers(deps: ReapDeps = {}): Promise<number>
   return reaped;
 }
 
-/** Launch Chromium and expose the small, serialized CDP surface captures use. */
+/** Launch Chromium and expose the small, serialized CDP surface captures use. @public */
 export async function launchBrowser(
   executable: string,
   options: LaunchOptions = {},
@@ -627,25 +577,15 @@ export async function launchBrowser(
     `leglas-browser-${randomBytes(8).toString("hex")}`,
   );
 
-  // Claims the profile before the browser exists. A second Leglas starting now
-  // sweeps the temp directory, and a profile with no owner looks like debris.
-  // Best effort: an unwritable profile is still a working browser. Written
-  // synchronously, since awaiting would let a browser exit before anything
-  // listens for it.
   const owned = (fields: { browser?: number | null; ws?: string }): void => {
     try {
-      // Owner-only, both of them: the record holds the browser's debugging URL,
-      // which lets anyone who reads it drive the browser, and Linux shares the
-      // temp directory across accounts.
       mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
       writeFileSync(
         join(userDataDir, OWNER_FILE),
         `${JSON.stringify({ owner: nodeProcess.pid, ...fields })}\n`,
         { encoding: "utf8", mode: 0o600 },
       );
-    } catch {
-      // Nothing here is worth failing a launch.
-    }
+    } catch {}
   };
 
   owned({});
@@ -666,10 +606,6 @@ export async function launchBrowser(
       "--mute-audio",
       "--force-color-profile=srgb",
       "--window-size=1440,900",
-      // Desktop startup work a screenshot doesn't need. Measured here: about
-      // 300MB and half a second off a Chrome launch, most of the wait off a
-      // headless shell. `--use-mock-keychain` matters most on macOS, where
-      // Chrome otherwise waits on the login keychain.
       "--disable-dev-shm-usage",
       "--disable-breakpad",
       "--disable-client-side-phishing-detection",
@@ -695,8 +631,6 @@ export async function launchBrowser(
     throw error;
   }
 
-  // Record the endpoint now that it exists. Its token lets a later Leglas close
-  // this browser by asking instead of signalling an unproven pid.
   owned({ browser: process.pid ?? null, ws: websocketUrl });
 
   let socket: CdpSocket;
@@ -791,18 +725,12 @@ export async function launchBrowser(
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
-        // A browser silent this long is wedged, not slow. Rejecting only this
-        // command would leave the socket trusted, so every queued capture would
-        // pay its own full timeout on the same dead browser. Closing the socket
-        // makes the next acquire replace it.
         socketClosed = true;
         rejectPending();
 
         try {
           socket.close();
-        } catch {
-          // Already gone; the close listener has done this anyway.
-        }
+        } catch {}
 
         reject(new Error(`The browser did not answer ${method}.`));
       }, commandTimeoutMs);
@@ -906,8 +834,6 @@ export async function launchBrowser(
   return {
     withPage,
     close,
-    // A socket gone with the process alive is the same to a caller: the pool
-    // must not hand it out.
     get closed() {
       return processClosed || socketClosed;
     },
@@ -922,7 +848,7 @@ export type BrowserPool = {
   close(): Promise<void>;
 };
 
-/** Hold one browser warm across nearby captures, then release it while idle. */
+/** Hold one browser warm across nearby captures, then release it while idle. @public */
 export function createBrowserPool(
   options: {
     find?: () => string | null;
@@ -950,10 +876,6 @@ export function createBrowserPool(
 
   let browser: Browser | null = null;
   let exposed: Browser | null = null;
-  /**
-   * Captures in flight, so the idle timer can't close the browser under queued
-   * work, which counting only the last completion would.
-   */
   let working = 0;
   let launching: Promise<Browser | null> | null = null;
   let cancelTimer: (() => void) | null = null;
@@ -1007,8 +929,6 @@ export function createBrowserPool(
 
     if (browser !== null && !browser.closed) return exposed;
 
-    // Retired, not forgotten, or the process and its profile would outlive
-    // every replacement.
     if (browser !== null) {
       const dead = browser;
       browser = null;

@@ -26,8 +26,6 @@ const preview = (title: string, url: string): Preview => ({
 });
 
 describe("targetFor", () => {
-  // Only a url the scaffold generated names a file, and only one that stays in
-  // the variants directory.
   test.each([
     ["/?v-hero=aurora", ".leglas/variants/hero/aurora.tsx"],
     ["/pricing?utm=x&v-hero=aurora", ".leglas/variants/hero/aurora.tsx"],
@@ -49,9 +47,6 @@ describe("composeRequest, as a variant", () => {
     file,
   });
 
-  // A variant is its parent plus the change. An agent told only to build
-  // something new makes a fresh design under a related name, not comparable
-  // with its source.
   test("builds a new direction from a copy of the parent and registers it under it", () => {
     const { prompt, target } = composeRequest(
       preview("Poster", "/?v-hero=poster"),
@@ -73,8 +68,6 @@ describe("composeRequest, as a variant", () => {
     expect(prompt).toContain('--asked-for "the pouch looks fake"');
     expect(prompt).toContain(".leglas/variants/hero/switch.tsx");
 
-    // Discovery and the server are already done, and the look comes after
-    // registering.
     expect(prompt).toContain(
       "Request collection, direction discovery and the live-server check are already complete",
     );
@@ -85,8 +78,6 @@ describe("composeRequest, as a variant", () => {
     expect(prompt).toContain("Register it before you look");
     expect(prompt.indexOf("--based-on")).toBeLessThan(prompt.indexOf("look at it once"));
 
-    // The two prompts ask for opposite work, and getting it wrong overwrites a
-    // direction.
     expect(prompt).not.toContain("Make the change in that file");
     expect(prompt).not.toContain("change only");
   });
@@ -161,8 +152,6 @@ describe("composeRequest, as a variant", () => {
     expect(prompt).toContain("note-1.png  what note 1 points at, with room around it");
     expect(prompt).toContain('Alongside it on screen is "Ledger"');
     expect(prompt).toContain("Reference images the user attached");
-    // Named as files, because only some agents get the pictures themselves and
-    // all of them can open a path.
     expect(prompt).toContain(
       "Each path above is a file in this project. Open every one and look at it before changing anything.",
     );
@@ -224,8 +213,6 @@ describe("composeRequest, as a variant", () => {
     }
   });
 
-  // A quote in the request would end the argument and hand the shell the rest
-  // of the sentence.
   test("quotes the request so a typed quote cannot break the command", () => {
     const { prompt } = composeRequest(
       preview("Poster", "/?v-hero=poster"),
@@ -274,7 +261,6 @@ describe("composeRequest", () => {
   });
 
   test("changes only this direction, in its file, and skips the verification ceremony", () => {
-    // Padding from a textarea must not reach the agent.
     const { prompt: known, target } = composeRequest(
       preview("Aurora", "/?v-hero=aurora"),
       "  warmer\n\n",
@@ -293,11 +279,8 @@ describe("composeRequest", () => {
     expect(known).toContain("Leave every other direction exactly as it is");
     expect(known).toContain("What to change: warmer");
     expect(known).not.toMatch(/\n{3}/);
-    // It is already registered, so nothing is re-registered.
     expect(known).not.toContain("leglas add");
 
-    // Leaving this out cost minutes of post-edit test runs and repo searches
-    // per request.
     expect(known).toContain("Make the change in that file and finish.");
     expect(unknown).toContain("Once found, make the change and finish.");
 
@@ -342,8 +325,6 @@ describe("request lifecycle", () => {
     const queue = join(root, ".leglas/requests.json");
     mkdirSync(join(root, ".leglas"));
     writeFileSync(queue, JSON.stringify({ requests: [input] }));
-    // A request from before the two modes rewrote the direction in place, so it
-    // reads back as that. The file on disk is left untouched.
     expect(await readRequests(root)).toEqual([
       { ...input, id: "0", mode: "replace", status: "queued" },
     ]);
@@ -351,8 +332,6 @@ describe("request lifecycle", () => {
   });
 
   test("clear keeps a request that arrived while the agent was working", async () => {
-    // The user keeps typing into the queue. An agent clearing what it didn't
-    // collect throws away an ask it never saw, after the toast said it landed.
     const root = cwd();
     await appendRequest(root, input);
     await collectRequests(root);
@@ -456,13 +435,9 @@ describe("terminal requests", () => {
       }),
     ).toBe(true);
 
-    // Read back by a process that never saw the run, which must not read as
-    // "your agent is on it".
     const [stored] = await readRequests(root);
     expect(stored?.status).toBe("failed");
     expect(stored?.failure?.code).toBe("provider-overloaded");
-    // A stop is its own state, so nothing downstream reads it as a failure
-    // worth rerunning.
     await markFailed(root, queued?.id ?? "", {
       code: "cancelled",
       message: "You stopped this run.",
@@ -495,7 +470,6 @@ describe("terminal requests", () => {
     const [first, second] = await readRequests(root);
     expect(first?.status).toBe("failed");
     expect(first?.failure).toBeUndefined();
-    // An unknown status is queued, the way it always was.
     expect(second?.status).toBe("queued");
   });
 
@@ -509,8 +483,6 @@ describe("terminal requests", () => {
       message: "You stopped this run.",
     });
 
-    // Handing over the change the user just stopped would be the worst reading
-    // of the queue.
     expect((await collectRequests(root)).map((request) => request.title)).toEqual(["Live"]);
     const after = await readRequests(root);
     expect(after.map((request) => request.status)).toEqual(["cancelled", "picked-up"]);
@@ -526,7 +498,6 @@ describe("terminal requests", () => {
       message: "Codex exited with code 1.",
     });
 
-    // The failed one is finished with, so it's swept, not reported as pending.
     expect(await clearRequests(root)).toEqual({ cleared: 1, pending: 1 });
     expect((await readRequests(root)).map((request) => request.title)).toEqual(["Waiting"]);
   });
@@ -542,7 +513,6 @@ describe("what the agent is told to run", () => {
       "npx -y leglas",
     );
 
-    // Quoted the way --based-on is, so a quote in the name survives.
     expect(prompt).toContain(
       'npx -y leglas show "Say \\"hi\\" \\$(whoami) \\`now\\`" --screenshot',
     );
@@ -627,7 +597,6 @@ describe("attachments read back from the queue", () => {
               attachment(".leglas/captures/abc123/note-1.png", "poem"),
             ],
           },
-          // Every attachment refused leaves the field out, not an empty list.
           {
             ...entry,
             id: "def456",

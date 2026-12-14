@@ -33,7 +33,6 @@ const slot = (title: string, state: string, extra: Partial<Slot> = {}): Slot => 
   ...extra,
 });
 
-/** A running Leglas that answers health, accepts the start and then reports the job in the given order. */
 function leglas(start: { status: number; body: object }, snapshots: object[]) {
   let next = 0;
 

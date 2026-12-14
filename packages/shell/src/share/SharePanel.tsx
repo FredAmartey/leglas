@@ -44,12 +44,10 @@ const PROVIDER_NAMES: Record<TunnelProviderId, string> = {
   ngrok: "ngrok",
 };
 
-/** How long the tick stays on the copy button before it turns back into one. */
 const COPIED_MS = 1400;
 
 type Busy = "start" | "stop" | "update" | "grant" | "revoke" | "extend" | "rotate" | "allow" | null;
 
-/** A plus, for giving a link another day. */
 function PlusGlyph() {
   return (
     <svg
@@ -67,7 +65,6 @@ function PlusGlyph() {
   );
 }
 
-/** One of the two share scopes as a radio row: what it is, then what it amounts to. */
 function ScopeRow({
   checked,
   detail,
@@ -120,7 +117,6 @@ function ScopeRow({
   );
 }
 
-/** Before a share: what to send, how it gets out, one button. */
 function ShareSetup({
   busy,
   choice,
@@ -144,7 +140,6 @@ function ShareSetup({
   provider: TunnelProviderId | "none";
   rail: ReturnType<typeof railShare>;
   reach: ShareReach;
-  /** How many paths the sharer's own browser has already seen load. */
   seeded: number;
   stage: ReturnType<typeof stageShare>;
   stageOfPair: boolean;
@@ -255,11 +250,6 @@ function ShareSetup({
   );
 }
 
-/**
- * One link as a row: its name and who's on it, then the address and its
- * actions. Actions appear under the pointer, since a share can hold sixteen
- * links in a 368px panel; rail rows do the same.
- */
 function GrantRow({
   busy,
   copied,
@@ -279,7 +269,6 @@ function GrantRow({
   onCopy: () => void;
   onExtend: () => void;
   onRevoke: () => void;
-  /** The last link: revoking it leaves the share with no way in. */
   only: boolean;
 }) {
   const left = expiryLine(grant.expiresAt, now);
@@ -298,8 +287,6 @@ function GrantRow({
       >
         Guest preview
       </a>
-      {/* The state gives way to the actions, so a row stays one line. Every
-          link shares the host, so the address is said once above the list. */}
       <span
         className={`shrink-0 text-[10px] group-hover:hidden group-has-[button:focus-visible]:hidden ${
           ending ? "text-amber-300/80" : grant.viewers > 0 ? "text-[#D1D5DB]" : "text-[#84848C]"
@@ -307,9 +294,6 @@ function GrantRow({
       >
         {grant.viewers > 0 ? `${viewersLine(grant.viewers)} · ${left}` : left}
       </span>
-      {/* Faded, not `hidden`: display:none takes buttons out of the tab
-          order and the accessibility tree. Rail rows fade for the same
-          reason. */}
       <span className="pointer-events-none absolute right-2 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[button:focus-visible]:pointer-events-auto group-has-[button:focus-visible]:opacity-100 motion-reduce:transition-none">
         <Tip label={copied ? "Copied" : "Copy this link"}>
           <button
@@ -336,9 +320,6 @@ function GrantRow({
             <PlusGlyph />
           </button>
         </Tip>
-        {/* Short, because the list scrolls and a tip inside a scroller is
-            clipped. The label says in three words that this is the last way
-            in. */}
         <Tip label={only ? "Turn off · the last link" : "Turn off"}>
           <button
             aria-label={`Turn the ${label} link off`}
@@ -355,7 +336,6 @@ function GrantRow({
   );
 }
 
-/** The row that makes another link, with the name typed before it exists. */
 function NewLink({ busy, onCreate }: { busy: Busy; onCreate: (name: string) => void }) {
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
@@ -408,7 +388,6 @@ function NewLink({ busy, onCreate }: { busy: Busy; onCreate: (name: string) => v
   );
 }
 
-/** During a share: the link, whether it answers, who is looking, update or stop. */
 function ShareLive({
   busy,
   changed,
@@ -470,11 +449,6 @@ function ShareLive({
             {tunnel.url === undefined ? (
               <span>Opening a tunnel through {PROVIDER_NAMES[tunnel.provider]}…</span>
             ) : tunnel.slow ? (
-              /*
-               * Not a failure: a new tunnel name takes a while to spread, and
-               * this machine's resolver may hear last. The link is already
-               * theirs to send.
-               */
               <span>
                 Still waiting for the link to answer from here. New tunnel names take a minute to
                 spread, so it may already work for whoever you send it to.
@@ -571,9 +545,6 @@ function ShareLive({
                     >
                       Allow
                     </button>
-                    {/* Several refusals from one folder is a bundler's asset
-                        directory; allowing them one by one is work the
-                        sharer shouldn't have to do. */}
                     {directory === null ? null : (
                       <button
                         aria-label={`Let everything in ${directory} through`}
@@ -613,8 +584,6 @@ function ShareLive({
             {share.scope === "rail" ? "They see the rail as you do" : "They see what you shared"}
           </span>
         )}
-        {/* For a leak with no known source: every link ends and the address
-            changes, so no old copy reaches anything. */}
         <Tip
           label={
             <>
@@ -649,12 +618,6 @@ function ShareLive({
   );
 }
 
-/**
- * Sharing, as the popover under the rail's share control. Before a share: what
- * to send (the rail as seen, or what's on stage), how it gets out (the tunnel
- * program found), one button. During: the link, whether it answers, who's
- * looking, update or stop. Viewers never reach this panel.
- */
 export function SharePanel({
   active,
   compare,
@@ -669,7 +632,6 @@ export function SharePanel({
   tunnels,
 }: {
   active: string;
-  /** The right pane while the stage is split, else null. */
   compare: string | null;
   displayName: (title: string) => string;
   notify: ShellState["notify"];
@@ -678,7 +640,6 @@ export function SharePanel({
   prefs: Prefs;
   previews: readonly Preview[];
   share: ShareStatus | null;
-  /** The control that opened this, for focus to return to. */
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   tunnels: readonly TunnelProviderId[];
 }) {
@@ -687,10 +648,6 @@ export function SharePanel({
   const [reach, setReach] = useState<ShareReach>("open");
   const [busy, setBusy] = useState<Busy>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  /**
-   * A clock the panel reads, so "23h left" becomes "40m left" while it's open.
-   * A minute is enough; nothing here counts seconds.
-   */
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return;
@@ -700,20 +657,10 @@ export function SharePanel({
     return () => window.clearInterval(timer);
   }, [open]);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /**
-   * The share this panel started. Its link goes to the clipboard once, as soon
-   * as it exists, and only for a share started here, so a share from another
-   * tab can't overwrite this one's clipboard.
-   */
   const startedHere = useRef<string | null>(null);
   const autoCopied = useRef<string | null>(null);
   useDismissal(open, panelRef, triggerRef, onClose);
 
-  /**
-   * What the shared directions already loaded here, read when the panel opens:
-   * it walks each frame's timing entries, which only change when a direction is
-   * opened.
-   */
   const [seed, setSeed] = useState<string[]>([]);
   const [stageSeed, setStageSeed] = useState<string[]>([]);
   const railTitles = useMemo(() => railShare(prefs, previews).request.titles, [prefs, previews]);
@@ -735,8 +682,6 @@ export function SharePanel({
     );
   }, [open, railTitles, active, compare]);
 
-  // Recomputed only when inputs change: the shell re-renders on every hover and
-  // poll, and this panel stays mounted.
   const rail = useMemo(
     () => railShare(prefs, previews, reach, seed),
     [prefs, previews, reach, seed],
@@ -749,10 +694,6 @@ export function SharePanel({
 
   const provider: TunnelProviderId | "none" = tunnels[0] ?? "none";
 
-  /**
-   * What an update would send: the same kind of share, from the rail as it is
-   * now. Offered only when it differs.
-   */
   const next: ShareRequest | null =
     share === null ? null : share.scope === "rail" ? rail.request : stage.request;
 
@@ -767,11 +708,6 @@ export function SharePanel({
       routes: share.routes,
     });
 
-  /**
-   * The link worth handing out: the public one once the tunnel has a name, or
-   * the local one with no tunnel. Nothing while a tunnel opens, since a local
-   * link copied then only works here.
-   */
   const first = share?.grants[0] ?? null;
 
   const link =
@@ -795,8 +731,6 @@ export function SharePanel({
       if (outcome === "blocked") {
         setCopiedId(null);
 
-        // A copy nobody asked for that the browser refused (tab in the
-        // background, gesture needed) isn't worth a warning; a failed click is.
         if (quiet) return;
         notify({
           detail: url,
@@ -824,9 +758,6 @@ export function SharePanel({
       }
     });
 
-  // The link goes to the clipboard as soon as it exists, since pasting it is
-  // next and the name will have spread by the time it's clicked. One more word
-  // when it answers.
   const tunnelStatus = share?.tunnel.status ?? null;
   useEffect(() => {
     if (share === null || link === null || startedHere.current !== share.id) return;
@@ -856,7 +787,6 @@ export function SharePanel({
         ttl: TOAST_TTL.plain,
       });
     }
-    // notify and copyLink are stable enough for this; the share is the event.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [share?.id, link, tunnelStatus]);
 
@@ -868,7 +798,6 @@ export function SharePanel({
       ttl: TOAST_TTL.action,
     });
 
-  // The server nudges `share` after every change, and that's the read.
   const start = (request: ShareRequest) => {
     if (busy !== null) return;
     setBusy("start");
@@ -907,11 +836,6 @@ export function SharePanel({
       .finally(() => setBusy(null));
   };
 
-  /**
-   * One shape for the four link writes: mark busy, take the share the server
-   * returns and say what happened. The server nudges too; this just makes it
-   * immediate.
-   */
   const grantWrite = (kind: Exclude<Busy, null>, run: () => Promise<ShareStatus>, said: string) => {
     if (busy !== null) return;
     setBusy(kind);
@@ -923,7 +847,6 @@ export function SharePanel({
       .finally(() => setBusy(null));
   };
 
-  /** A failed tunnel is tried again with what was shared, not with the rail now. */
   const retry = () => {
     if (busy !== null || share === null) return;
 

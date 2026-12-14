@@ -55,8 +55,6 @@ function dependency(node: Node) {
   return null;
 }
 
-// Edit only literal module references. Preserve directives, comments, JSX text
-// and local bindings (including recursive calls to the old component name).
 export async function relocate(cwd: string, plan: Extract<KeepPlan, { ok: true }>, source: string) {
   const [{ parse }, { traverseFast }] = await Promise.all([
     import("@babel/parser"),

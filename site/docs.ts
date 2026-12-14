@@ -4,29 +4,13 @@ import { join, posix } from "node:path";
 import { inline } from "./changelog.ts";
 import { REPO, bar, document, escape, foot, promptButton, type Assets } from "./chrome.ts";
 
-/**
- * docs/*.md, as pages, so GitHub and the site show one text. Reads only the
- * markdown these files use (headings, paragraphs, bullet and numbered lists,
- * fenced code, tables, centred capture blocks); anything else fails the build
- * instead of rendering as source.
- */
-
 export type DocPage = {
-  /** The file under docs/, README.md for the index. */
   file: string;
-  /** The directory under /docs/ the page is served from; "" for the index. */
   slug: string;
   title: string;
   markdown: string;
 };
 
-/**
- * The manual, in site order. Named rather than read from the folder, because
- * `docs/lessons.md` and `docs/plans/` are local notes beside it, and serving
- * them would fail this suite in any maintainer's checkout while CI, with only
- * committed files, passes. A name here with no file stops the build;
- * `test/docs.test.ts` checks, against git, that no committed page is missing.
- */
 export const PAGES = [
   "guide",
   "sharing",
@@ -59,7 +43,6 @@ export function loadDocs(root: string): DocPage[] {
   return [read("README.md"), ...PAGES.map((page) => read(`${page}.md`))];
 }
 
-/** Where a page is written under the site, so build.ts and the tests agree. */
 export function docsPath(slug: string): string {
   return slug === "" ? posix.join("docs", "index.html") : posix.join("docs", slug, "index.html");
 }
@@ -73,11 +56,6 @@ export type Block =
   | { kind: "html"; text: string }
   | { kind: "details"; summary: string; text: string };
 
-/**
- * A page's body after the title heading, as blocks. A line this reader doesn't
- * know is an error with file and line, since the alternative is a page showing
- * markdown.
- */
 export function parseBlocks(markdown: string, file: string): Block[] {
   const lines = markdown.split("\n");
   const blocks: Block[] = [];
@@ -151,8 +129,6 @@ export function parseBlocks(markdown: string, file: string): Block[] {
 
       blocks.push({ kind: "list", ordered: false, items });
     } else if (/^\d+\. /.test(line)) {
-      // GitHub numbers a list from its first item and ignores the rest, so only
-      // 1, 2, 3 reads the same in both places.
       const items: string[] = [];
 
       while (i < lines.length && /^\d+\. /.test(lines[i] ?? "")) {
@@ -173,8 +149,6 @@ export function parseBlocks(markdown: string, file: string): Block[] {
 
       blocks.push({ kind: "list", ordered: true, items });
     } else if (CAPTURE.test(line)) {
-      // The centred capture blocks, the only HTML the docs use. Rebuilt from an
-      // allowlist, not copied, so a block is this shape or a build error.
       const start = i;
       const html: string[] = [];
 
@@ -188,8 +162,6 @@ export function parseBlocks(markdown: string, file: string): Block[] {
         text: captureBlock(html.join("\n"), (why) => refuse(start, why)),
       });
     } else if (line.trim() === "<details>") {
-      // A collapsible block: one summary line, then capture blocks, rebuilt the
-      // same way.
       const start = i;
       let summary: string | undefined;
       const inner: string[] = [];
@@ -260,14 +232,8 @@ export function parseBlocks(markdown: string, file: string): Block[] {
   return blocks;
 }
 
-/** A capture block opens with a paragraph tag; the docs centre their images that way. */
 const CAPTURE = /^<p[\s>]/;
 
-/**
- * The one HTML shape the docs use: a centred paragraph of images, or an italic
- * caption. Parsed and written back from its values, so no other attribute or
- * tag reaches the page.
- */
 export function captureBlock(text: string, refuse: (why: string) => never): string {
   const match = /^<p align="center">([\s\S]*)<\/p>\s*$/.exec(text);
 
@@ -285,8 +251,6 @@ export function captureBlock(text: string, refuse: (why: string) => never): stri
     const [, image, caption, prose, stray] = piece;
 
     if (image !== undefined) {
-      // Attributes are read in order until nothing is left; a bare word, an
-      // unquoted value or a second form of quoting is a refusal, not a skip.
       const attributes = new Map<string, string>();
       let rest = image.trim();
 
@@ -332,7 +296,6 @@ export function captureBlock(text: string, refuse: (why: string) => never): stri
     : `<p align="center">\n  ${parts.join("\n  ")}\n</p>`;
 }
 
-/** Cells split on pipes that are not escaped, the way GitHub reads `\|` inside a cell. */
 function cells(row: string): string[] {
   return row
     .replace(/^\|/, "")
@@ -341,7 +304,6 @@ function cells(row: string): string[] {
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 }
 
-/** GitHub's heading ids, so a link written for the repository resolves on the site too. */
 export function slug(text: string): string {
   return text
     .toLowerCase()
@@ -351,11 +313,6 @@ export function slug(text: string): string {
     .replace(/\s+/g, "-");
 }
 
-/**
- * A GitHub link resolved for the site: another manual page becomes its
- * directory, the README the homepage, and anything else in the tree points at
- * GitHub. Absolute links and fragments pass through.
- */
 export function resolveLink(href: string, page: DocPage, pages: DocPage[]): string {
   if (/^(https?:|mailto:|#)/.test(href)) return href;
   const hash = href.indexOf("#");
@@ -375,11 +332,6 @@ export function resolveLink(href: string, page: DocPage, pages: DocPage[]): stri
   return `${REPO}/blob/main/${inTree}${fragment}`;
 }
 
-/**
- * The first ```prompt block in the section a link's fragment names on another
- * docs page. On the site the link becomes a copy button; on GitHub it stays a
- * link.
- */
 export function promptFor(href: string, pages: DocPage[]): string | undefined {
   const hash = href.indexOf("#");
 
@@ -395,8 +347,6 @@ export function promptFor(href: string, pages: DocPage[]): string | undefined {
   const seen = new Map<string, number>();
   let inSection = false;
 
-  // Ids repeat as renderBlocks writes them ("setup-1" for a second "Setup"), so
-  // a link to either finds its prompt.
   for (const block of parseBlocks(target.markdown, target.file)) {
     if (block.kind === "heading") {
       const base = slug(block.text);
@@ -414,8 +364,6 @@ const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 export function renderBlocks(blocks: Block[], page: DocPage, pages: DocPage[]): string {
   const text = (markdown: string): string => {
-    // A link to a prompt block becomes a button, via a marker the inline pass
-    // leaves alone.
     const buttons: string[] = [];
 
     const marked = markdown.replace(LINK, (_, label: string, href: string) => {

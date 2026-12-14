@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { parseArgs } from "./args.js";
 import { runAdd } from "./run-previews.js";
 
-/** A running Leglas that serves this project and has these directions on its rail. */
+/** A running Leglas that serves this project and has these directions on its rail. @public */
 export function leglasServing(cwd: string, titles: readonly string[]) {
   return vi
     .fn<typeof globalThis.fetch>()
@@ -14,7 +14,7 @@ export function leglasServing(cwd: string, titles: readonly string[]) {
     );
 }
 
-/** Registers a direction on this machine the way `leglas add <flags> --json` does. */
+/** Registers a direction on this machine the way `leglas add <flags> --json` does. @public */
 export async function addLocal(cwd: string, ...flags: string[]) {
   const parsed = parseArgs(["add", ...flags]);
 

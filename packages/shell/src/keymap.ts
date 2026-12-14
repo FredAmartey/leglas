@@ -1,15 +1,3 @@
-/**
- * Keystrokes resolved to actions, and the list the help overlay renders.
- * Separate from the listener so bindings test without a DOM and the overlay
- * can't drift from the real keys.
- *
- * Every binding is a letter, digit or arrow. The first version used `\` and
- * `[`, which need AltGr on German and French layouts; AltGr arrives as ctrl+alt
- * on Windows and alt on macOS, which `resolveKey` drops to leave the browser
- * and OS their shortcuts, so those keys never fired outside a US layout. Shift
- * isn't a guard: `?` is shift+/ everywhere, and AZERTY needs shift for digits.
- */
-
 export type KeyAction =
   | { kind: "commands" }
   | { kind: "help" }
@@ -29,15 +17,12 @@ export type Keystroke = {
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
-  /** True when focus is in a text field, where every key is just typing. */
   typing?: boolean;
 };
 
-/** Highest direction reachable by a digit; 0 is not a slot. */
 export const MAX_JUMP = 9;
 
 export function resolveKey(stroke: Keystroke): KeyAction | null {
-  // Search and Commands work from a text field. Leave AltGr to the keyboard.
   if (
     (stroke.metaKey || stroke.ctrlKey) &&
     !stroke.altKey &&
@@ -79,8 +64,6 @@ export function resolveKey(stroke: Keystroke): KeyAction | null {
 
   if (letter === "r") return { kind: "request" };
 
-  // The way back to the tools when the widget was switched off from inside
-  // them, and a shortcut in its own right.
   if (letter === "t") return { kind: "tools" };
 
   if (key.length === 1 && key >= "1" && key <= String(MAX_JUMP)) {
@@ -92,24 +75,14 @@ export function resolveKey(stroke: Keystroke): KeyAction | null {
 
 export type Shortcut = {
   keys: readonly string[];
-  /** Word between two caps, for a range. */
   join?: string;
   label: string;
 };
 
-/**
- * How the search chord is written in the search hint and the overlay: symbol
- * and word on a Mac, words alone elsewhere.
- */
 export function searchCap(mac: boolean): string {
   return mac ? "⌘Cmd+K" : "Ctrl+K";
 }
 
-/**
- * The keymap as the overlay lists it, ordered by how often each key is used.
- * Takes the platform as an argument so it stays pure and both sets of caps can
- * be tested.
- */
 export function shortcutList(mac: boolean, viewer = false, continuity = true): readonly Shortcut[] {
   const all: readonly (Shortcut & { changes?: boolean })[] = [
     { keys: ["↑", "↓"], label: "Move between directions" },
@@ -126,8 +99,6 @@ export function shortcutList(mac: boolean, viewer = false, continuity = true): r
     { keys: ["Esc"], label: "Clear the search, or close what is open" },
   ];
 
-  // A viewer can look and compare, never change what runs, so the keys that ask
-  // for work aren't listed.
   const listed: Shortcut[] = [];
 
   for (const { changes, ...shortcut } of all) {

@@ -6,11 +6,6 @@ import { describe, expect, test } from "vitest";
 
 import { SNAPSHOT, publicSurface, resolve, topLevelDeclarations } from "./api-surface.js";
 
-/**
- * The snapshot is the published promise; this catches the build drifting from
- * it in the PR that caused it. A failure means an exported signature moved: run
- * `pnpm api:update`, then check the planned version still fits.
- */
 describe("the public API surface", () => {
   test("matches the snapshot", () => {
     const root = join(import.meta.dirname, "..");
@@ -24,11 +19,6 @@ describe("the public API surface", () => {
   });
 });
 
-/**
- * `tsc` copies JSDoc into the declarations. An earlier reader counted brackets
- * in that prose, and one unmatched `(` swallowed its declaration, which then
- * read as an external name while the snapshot test passed.
- */
 describe("reading declarations", () => {
   const declarationOf = (source: string, name: string): string =>
     topLevelDeclarations(source).get(name) ?? "";
@@ -79,11 +69,6 @@ describe("reading declarations", () => {
   });
 });
 
-/**
- * Names are followed along the path they travel. A flat index by name lets a
- * module-local declaration reached first stand in for a public one of the same
- * name, and the snapshot would describe a type nobody exports.
- */
 describe("resolving a name through re-exports", () => {
   const dist = (files: Record<string, string>): string => {
     const directory = mkdtempSync(join(tmpdir(), "leglas-surface-"));
@@ -97,7 +82,6 @@ describe("resolving a name through re-exports", () => {
 
   test("a same-named declaration in another module cannot stand in", () => {
     const directory = dist({
-      // Listed first, so anything walking breadth-first meets its Thing first.
       "index.d.ts": [
         'export { helper } from "./helpers.js";',
         'export type { Thing } from "./public.js";',
@@ -126,7 +110,6 @@ describe("resolving a name through re-exports", () => {
     expect(found).toEqual({ kind: "external", from: "@somewhere/else" });
   });
 
-  // The guarantee is the refusal: a surface with a hole in it is not written.
   test("the surface refuses to build around a name nothing declares", () => {
     const root = mkdtempSync(join(tmpdir(), "leglas-surface-root-"));
 

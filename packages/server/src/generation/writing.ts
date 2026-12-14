@@ -2,8 +2,6 @@ import { resolve } from "node:path";
 
 import { isJsonRecord, isString, isNumber, parseJson } from "../json.js";
 
-// Only literal display data crosses into the preview. Expressions, event
-// handlers, component calls and arbitrary tool inputs stay out of the page.
 export type PreviewPart = {
   parent: number;
   tag: string;
@@ -25,9 +23,7 @@ function quoted(value: string) {
     const text = parseJson(value);
 
     return isString(text) ? text : undefined;
-  } catch {
-    // A delta can split an escape sequence.
-  }
+  } catch {}
 
   return undefined;
 }
@@ -72,8 +68,6 @@ function declarations(value: string) {
   return css.join(";");
 }
 
-// This small JSX subset stops at incomplete syntax. Never evaluate a draft
-// to guess a missing value. The checked project frame supplies the full app.
 function renderPrefix(source: string, name: string): PreviewPart[] {
   const component = source.indexOf("function " + name + "(");
 
@@ -105,8 +99,6 @@ function renderPrefix(source: string, name: string): PreviewPart[] {
 
       if (end < 0) break;
 
-      // Only a literal label or a pair of literal labels with a known initial
-      // boolean can be shown before React runs. Unknown expressions stay inert.
       if (part?.tag === "button") {
         const label = source.slice(cursor + 1, end - 1).trim();
 
@@ -214,8 +206,6 @@ function renderPrefix(source: string, name: string): PreviewPart[] {
 
 const MAX_INPUT = 96 * 1024;
 
-// Claude sends a JSON string inside each stream event. Decode only after
-// the exact destination is known and a complete chunk of JSX is available.
 export function observeWrite(
   cwd: string,
   file: string,

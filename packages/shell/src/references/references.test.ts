@@ -27,8 +27,6 @@ const draft = (overrides: Partial<ReferenceDraft> = {}): ReferenceDraft => ({
 });
 
 describe("admit", () => {
-  // The server's suite uploads at this cap and one byte over, so with one
-  // shared number a refusal here is a refusal there.
   test("refuses at exactly the server's limit, so a retry can never fix a refusal", () => {
     const edge = png("edge.png", REFERENCE_BYTES_CAP);
     const over = png("over.png", REFERENCE_BYTES_CAP + 1);
@@ -40,7 +38,6 @@ describe("admit", () => {
   });
 
   test("takes images up to the cap, counting what is already attached", () => {
-    // Two slots left. An oversized file offered first spends none of them.
     const current = [draft({ key: "1" }), draft({ key: "2" })];
     const big = png("huge.png", REFERENCE_BYTES_CAP + 1);
     const offered = [big, png("a.png"), png("b.png"), png("c.png")];
@@ -117,8 +114,6 @@ describe("what a request names", () => {
     ];
 
     expect(referenceIds(drafts)).toEqual(["a", "d"]);
-    // A failure needs a decision, so it outranks an upload in flight on either
-    // side of it, which only waits; a clean set sends.
     expect(sendBlocker(drafts)).toBe("failed");
     expect(
       sendBlocker([

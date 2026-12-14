@@ -72,6 +72,7 @@ export type Grant = {
  * minus the control routes; `listed` is only the share's own list. The list is
  * decided by path on the server, so a console, a service worker and curl all
  * hit it the same way.
+ * @public
  */
 export type ShareReach = "open" | "listed";
 
@@ -80,34 +81,19 @@ type ShareManifest = {
   titles: string[];
   layout: ShareLayout;
   reach: ShareReach;
-  /**
-   * Paths a viewer may load in `listed` mode: an entry ending in `/` covers
-   * everything beneath it, anything else one exact path. Seeded from what the
-   * sharer's browser loaded for these directions, since nobody can list a
-   * bundler's asset graph by hand.
-   */
   routes: string[];
 };
 
-/** How many refusals a share remembers, so the panel can offer to allow them. */
 const MAX_REFUSED = 40;
 
-/** Whether the list lets this path through, checked on the settled path. */
+/** Whether the list lets this path through, checked on the settled path. @public */
 export function routeAllowed(routes: readonly string[], url: string): boolean {
   const [rawPath = "/"] = url.split("?", 2);
-  // The settled path, never a list of readings: asking whether any spelling is
-  // allowed lets the most permissive win, and "/assets/../secrets" starts with
-  // "/assets/" as a string.
   const path = canonical(rawPath);
 
   return routes.some((route) => {
-    // The root isn't a directory, or an app served at "/" would allow every
-    // path.
     const prefix = route.endsWith("/") && route !== "/";
 
-    // An exact route also matches itself with a trailing slash; dev servers
-    // treat both as one resource, and a browser asks for a directory index with
-    // the slash.
     return prefix
       ? path.startsWith(route) || `${path}/` === route
       : path === route || path === `${route}/`;
@@ -137,7 +123,7 @@ type ShareManagerOptions = {
   startTunnel?: typeof startTunnel;
   now?: () => number;
   nowMono?: () => bigint;
-  /** The budget in {@link VIEWER_DEADLINE_MS}, shortened so tests can reach it. */
+  /** The budget in {@link VIEWER_DEADLINE_MS}, shortened so tests can reach it. @public */
   viewerDeadlineMs?: number;
 };
 
@@ -156,28 +142,19 @@ type ActiveShare = ShareManifest & {
   grantRequests: Map<string, Set<{ req: http.IncomingMessage; res: http.ServerResponse }>>;
   launch: ReturnType<typeof setImmediate> | null;
   expiryTimer: ReturnType<typeof setTimeout> | null;
-  /** Paths `listed` mode turned away, newest last, so they can be allowed. */
   refused: string[];
-  /** Viewer requests currently inside the dev server. */
   running: number;
-  /** Per link, in arrival order, waiting for a slot. */
   waiting: Map<string, Waiting[]>;
-  /** Links with somebody waiting, in the order their turn comes. */
   rota: string[];
 };
 
-/** One viewer request holding a place in the queue. */
 type Waiting = {
   req: http.IncomingMessage;
   res: http.ServerResponse;
   grantId: string;
-  /** When this request's budget runs out, as a wall-clock instant. */
   spentAt: number;
-  /** Runs the request. Called once, by whoever gives it the slot. */
   start: () => void;
-  /** Turn it away for having waited too long. */
   shed: () => void;
-  /** Takes it out of the queue. Idempotent, and clears the deadline. */
   drop: () => boolean;
 };
 
@@ -193,7 +170,7 @@ type ViewerConfig = ShareManagerOptions["viewerConfig"] & {
 type ShareManager = {
   tunnels(): Promise<TunnelProviderId[]>;
   status(): ShareStatus | null;
-  /** Whether a file-preview mount belongs to a direction in the share. */
+  /** Whether a file-preview mount belongs to a direction in the share. @public */
   fileSlugAllowed(slug: string, grantId: string): Promise<boolean>;
   allowRoute(input: JsonValue | undefined): ShareResult;
   create(input: JsonValue | undefined): Promise<ShareResult>;
@@ -204,11 +181,10 @@ type ShareManager = {
   update(input: JsonValue | undefined): Promise<ShareResult>;
   viewerConfig(grantId: string): Promise<ViewerConfig | null>;
   stop(): Promise<void>;
-  /** Stop, and refuse every share from now on: the server is going. */
+  /** Stop, and refuse every share from now on: the server is going. @public */
   close(): Promise<void>;
 };
 
-/** Everything Leglas serves itself. Not imported from the server, which imports this file. */
 const OWN_PREFIX = "/leglas";
 
 const ENTRY_PREFIX = `${OWN_PREFIX}/s/`;
@@ -228,6 +204,7 @@ export const MAX_TOMBSTONES = 32;
  *
  * Twelve because a real page load peaked at six concurrent requests (the
  * browser's per-origin cap), so two page loads never wait.
+ * @public
  */
 export const VIEWER_CONCURRENCY = 12;
 
@@ -235,12 +212,14 @@ export const VIEWER_CONCURRENCY = 12;
  * How many of one link's requests may wait. Above a full HTTP/2 burst, since a
  * tunnel lifts the six-connection cap. Per link, so one link can't fill the
  * queue and shed another.
+ * @public
  */
 export const VIEWER_QUEUE = 128;
 
 /**
  * How long a viewer request has to start a response from arrival, covering the
  * slot wait and the dev server as one budget.
+ * @public
  */
 export const VIEWER_DEADLINE_MS = 30_000;
 
@@ -266,44 +245,24 @@ export const VIEWER_DEADLINE_MS = 30_000;
  * (words an app could own; Leglas previews web pages), and the paths an app
  * needs to run, like `/@fs/`, `/@id/`, `/_next/`, `/_nuxt/`, `/_app/` and
  * `/_astro/`.
+ * @public
  */
 export const DEV_CONTROL_ROUTES: readonly string[] = [
-  /** read, Vite 8.2.2: opens `?file=` in the machine's editor. Rsbuild 2.2.3 too. */
   "/__open-in-editor",
-  /** read, react-dev-utils 12.0.1: the same, older name. */
   "/__open-stack-frame-in-editor",
-  /** read, react-dev-utils 12.0.1: serves a module's source through the overlay. */
   "/__get-internal-source",
-  /** read, vite-plugin-inspect 12.0.2: the module graph and every transformed source. */
   "/__inspect",
-  /** read, vite-plugin-vue-devtools 8.2.1: its whole interface and RPC surface. */
   "/__devtools__",
-  /** read, browser-sync 3.0.4: its client surface and server metadata. */
   "/__browser_sync__",
-  /**
-   * read, webpack-dev-server 6.0.0: the file listing,
-   * `/webpack-dev-server/invalidate` (forces a rebuild) and
-   * `/webpack-dev-server/open-editor` (launch-editor again). The subtree match
-   * covers all three.
-   */
   "/webpack-dev-server",
-  /** reported: Rails Web Console, an interactive server-side REPL. */
   "/__web_console",
-  /** reported: the Better Errors gem, likewise. */
   "/__better_errors",
-  /** reported: Laravel Ignition, whose solutions endpoint runs code. */
   "/_ignition",
-  /** reported: Symfony's profiler, which serves traces, config and source. */
   "/_profiler",
-  /** reported: Symfony's web debug toolbar. */
   "/_wdt",
-  /** reported: Django Debug Toolbar, which serves settings, SQL and templates. */
   "/__debug__",
-  /** reported: Go's pprof, where some GETs start expensive profiling. */
   "/debug/pprof",
-  /** reported: Spring Boot Actuator, which can serve env, beans and heap dumps. */
   "/actuator",
-  /** reported: Gatsby's development GraphQL surface, schema and content. */
   "/___graphql",
 ];
 
@@ -314,17 +273,11 @@ export const DEV_CONTROL_ROUTES: readonly string[] = [
  * `__nextjs_attach-nodejs-inspector` (a debugger for the serving process), and
  * versions add more, so the namespace goes. Viewers lose only the overlay's
  * source mapping.
+ * @public
  */
 export const DEV_CONTROL_PREFIXES: readonly string[] = [
-  /** read, Next 16.3.1. Its app assets sit at `/_next/` and stay allowed. */
   "/__nextjs_",
-  /** read, Nuxt DevTools 4.0.0-alpha.16. Nuxt's bundle is at `/_nuxt/`, a different prefix. */
   "/__nuxt_devtools__",
-  /**
-   * read, Parcel 2.16.4: `__parcel_launch_editor` takes a `file` and calls
-   * launch-editor. Its source-map, source-root, code-frame, HMR and health
-   * routes serve source or are useless to a viewer.
-   */
   "/__parcel_",
 ];
 
@@ -332,36 +285,20 @@ export const DEV_CONTROL_PREFIXES: readonly string[] = [
  * Query keys that turn an ordinary path into a control channel. Werkzeug's
  * debugger (Flask) hangs off whichever path raised the error and takes commands
  * in the query, so no path rule sees it. Reported, not read here.
+ * @public
  */
 export const DEV_CONTROL_QUERY_KEYS: readonly string[] = ["__debugger__"];
 
-/**
- * The one reading that says what will be served. {@link spellings} is for
- * refusing, where any dangerous reading should win; for allowing, the most
- * permissive reading would win, so allow decisions use this settled path only.
- */
 function canonical(path: string): string {
   let form = path;
 
   try {
     form = decodeURIComponent(path);
-  } catch {
-    // A malformed escape is not a spelling of anything; the raw form stands.
-  }
+  } catch {}
 
   return posix.normalize(form.replaceAll("\\", "/").replace(/\/{2,}/g, "/"));
 }
 
-/**
- * Every spelling of a path to consider, since the dev server does its own
- * matching. Vite 8.2.2 answers `/__OPEN-IN-EDITOR` like the lowercase one, so
- * case is the confirmed gap; `//a`, `/./a` and `/x/../a` are the same class,
- * closed because refusing a path the app never had costs nothing.
- *
- * Decoded once: decoding in a loop would refuse paths that legitimately contain
- * an encoded percent. A backslash is a slash, since both of Node's URL parsers
- * read `/foo\..\x` as `/x`.
- */
 function spellings(path: string): string[] {
   const seen = new Set<string>();
 
@@ -375,9 +312,7 @@ function spellings(path: string): string[] {
 
   try {
     forms.push(decodeURIComponent(path));
-  } catch {
-    // A malformed escape is not a spelling of anything; the raw form stands.
-  }
+  } catch {}
 
   for (const value of forms) {
     add(value);
@@ -392,7 +327,7 @@ function spellings(path: string): string[] {
   return [...seen];
 }
 
-/** Takes the whole url, not the path, because one of these hides in the query. */
+/** Takes the whole url, not the path, because one of these hides in the query. @public */
 export function isDevControlRequest(url: string): boolean {
   const [rawPath = "/", query] = url.split("?", 2);
 
@@ -419,6 +354,7 @@ export function isDevControlRequest(url: string): boolean {
  * (eight of the demo app's twenty-two files are under `node_modules/.vite/deps`
  * or `.pnpm`). Climbing back out of `node_modules` is caught by the normalised
  * spelling.
+ * @public
  */
 export function isHiddenPath(path: string): boolean {
   return spellings(path).some((form) => {
@@ -427,8 +363,6 @@ export function isHiddenPath(path: string): boolean {
 
     return segments.some((segment, at) => {
       if (!segment.startsWith(".") || segment === "." || segment === "..") return false;
-      // Only dot directories are exempt, never a dotfile under one: a package's
-      // own `.env` is still a `.env`.
       const last = at === segments.length - 1;
 
       return last || !(modules >= 0 && at > modules);
@@ -436,10 +370,8 @@ export function isHiddenPath(path: string): boolean {
   });
 }
 
-/** Where file previews are served, the same prefix the server mounts them under. */
 const FILES_PREFIX_PATH = "/leglas/files/";
 
-/** How long a detection of tunnel programs stands before the next ask looks again. */
 const DETECT_TTL_MS = 10_000;
 
 function stringArray(value: unknown): value is string[] {
@@ -547,8 +479,6 @@ function manifestFrom(
     return { ok: false, error: "The route list must be an array of paths." };
   }
 
-  // Only paths that could be asked for: a route without a leading slash never
-  // matches, so it's reported as a mistake.
   const routes = [...new Set((value.routes ?? []).map((route) => route.split("?", 1)[0] ?? ""))]
     .filter((route) => route !== "")
     .slice(0, 400);
@@ -557,8 +487,6 @@ function manifestFrom(
     return { ok: false, error: "Every route must be a path beginning with a slash." };
   }
 
-  // The shared directions are always in; a share that refuses its own pages
-  // isn't one.
   const own = titles.flatMap((title) => {
     const url = byTitle.get(title)?.url;
 
@@ -571,13 +499,6 @@ function manifestFrom(
   };
 }
 
-/**
- * Finds the grant a token names, in constant time across live grants. Compared
- * as written, not decoded: base64url decoding drops unknown characters, so a
- * token with a stray trailing character would match. Every grant is compared
- * with no early exit, so timing reveals nothing about which or how many links
- * exist.
- */
 function matchOne(candidate: string, grants: Iterable<Grant>): Grant | null {
   const received = Buffer.from(candidate, "utf8");
   let found: Grant | null = null;
@@ -597,17 +518,10 @@ function grantFor(share: ActiveShare, candidate: string): Grant | null {
   return matchOne(candidate, share.grants.values());
 }
 
-/** The same, over the links that have ended, so a viewer can be told which. */
 function endedGrantFor(share: ActiveShare, candidate: string): Grant | null {
   return matchOne(candidate, share.tombstones);
 }
 
-/**
- * Whether a link is over, by two clocks with the earlier winning. After sleep
- * the wall clock is right and the monotonic one under-counts, so the wall clock
- * expires links across a closed laptop; a wall clock dragged backwards loses to
- * the monotonic one. Neither alone can extend a link.
- */
 function expired(grant: Grant, now: number, nowMono: bigint): boolean {
   return now >= grant.expiresAt || nowMono >= grant.expiresAtMono;
 }
@@ -629,7 +543,6 @@ function cookieToken(req: http.IncomingMessage): string | null {
   return null;
 }
 
-/** The scheme the viewer used, as the tunnel reports it; http when nobody says. */
 function forwardedProto(req: http.IncomingMessage): string {
   const forwarded = req.headers["x-forwarded-proto"];
   const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
@@ -641,10 +554,6 @@ function publicOrigin(req: http.IncomingMessage): string {
   return `${forwardedProto(req)}://${req.headers.host ?? "127.0.0.1"}`;
 }
 
-/**
- * Whether a request came through a tunnel: cloudflared and ngrok name the real
- * client, and a sharer opening their own local link names nobody.
- */
 function throughTunnel(req: http.IncomingMessage): boolean {
   return (
     req.headers["x-forwarded-for"] !== undefined ||
@@ -753,33 +662,22 @@ function closeListener(share: ActiveShare): Promise<void> {
 /**
  * Owns the one active share. Arriving on the second listener is what makes a
  * request a viewer, even with a local peer.
+ * @public
  */
 export function createShareManager(options: ShareManagerOptions): ShareManager {
   const detect = options.detectTunnels ?? detectTunnels;
   const runTunnel = options.startTunnel ?? startTunnel;
   const now = options.now ?? Date.now;
-  /**
-   * `hrtime` doesn't advance while the machine sleeps, which is why it's paired
-   * with the wall clock.
-   */
   const nowMono = options.nowMono ?? process.hrtime.bigint;
   const deadlineMs = options.viewerDeadlineMs ?? VIEWER_DEADLINE_MS;
   let detected: Promise<TunnelProviderId[]> | null = null;
   let active: ActiveShare | null = null;
   let creating = false;
-  /**
-   * Bumped by every stop. A create reads it before starting and again once it
-   * holds a listener: a stop in between (while reading previews, finding
-   * tunnels, binding a port) must not report success and leave the share to
-   * come up behind it. Same shape as `closed` below.
-   */
   let stops = 0;
   let closed = false;
   let stopPromise: Promise<void> | null = null;
   let detectedAt = 0;
 
-  // Looked up again after a while, since the panel tells people to install
-  // cloudflared or ngrok and should notice when they do.
   const tunnels = (): Promise<TunnelProviderId[]> => {
     if (detected === null || Date.now() - detectedAt > DETECT_TTL_MS) {
       detectedAt = Date.now();
@@ -824,12 +722,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
 
   const status = (): ShareStatus | null => (active === null ? null : snapshot(active));
 
-  /**
-   * Ends one link and releases what it holds: its sockets and the proxied
-   * requests running under it, since an SSE stream would otherwise keep
-   * delivering after the cut. The tombstone lets the next request on that token
-   * be told which ending it was.
-   */
   const endGrant = (share: ActiveShare, grant: Grant, why: "expiry" | "revoke"): void => {
     if (!share.grants.delete(grant.id)) return;
     grant.endedAt = now();
@@ -849,8 +741,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
 
     share.grantRequests.delete(grant.id);
 
-    // Requests waiting under this link get the same answer a live one would,
-    // not a dropped connection.
     for (const held of Array.from(share.waiting.get(grant.id) ?? [])) {
       if (held.drop()) refuse(held.req, held.res, why);
     }
@@ -861,12 +751,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     if (turn >= 0) share.rota.splice(turn, 1);
   };
 
-  /**
-   * Drops whatever has run out and schedules the next check. The timer only
-   * makes the end prompt; expiry is checked against the clock wherever work
-   * begins, since a suspended process can wake long past a timer that never
-   * fired.
-   */
   const sweepExpiry = (): void => {
     const share = active;
 
@@ -900,11 +784,9 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     if (ended) options.live.nudge("share");
   };
 
-  /** A fresh link, its deadline written on both clocks at once. */
   const mintGrant = (share: ActiveShare, name: string): Grant => {
     let token = randomBytes(24).toString("base64url");
-    // Uniqueness is an invariant, not a probability: a repeat would keep a
-    // revoked token valid through another grant.
+    // SAFETY: Grant identifiers must stay unique across live and revoked grants.
     const taken = new Set([...share.grants.values(), ...share.tombstones].map((g) => g.token));
 
     while (taken.has(token)) token = randomBytes(24).toString("base64url");
@@ -927,11 +809,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return grant;
   };
 
-  /**
-   * Which link a token names and whether it stands. An ended link gets its own
-   * answer (a lapsed one can be replaced, a revoked one won't come back);
-   * anything else is not a link here, without saying whether it ever was.
-   */
   const resolve = (
     share: ActiveShare,
     candidate: string,
@@ -953,10 +830,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { refusal: "inactive" };
   };
 
-  /**
-   * Gives free slots to whoever is next, one link at a time, so a link with a
-   * hundred requests can't block a link with one.
-   */
   const pump = (share: ActiveShare): void => {
     while (share.running < VIEWER_CONCURRENCY && share.rota.length > 0) {
       const grantId = share.rota[0];
@@ -970,7 +843,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
         continue;
       }
 
-      // The queue removes it, and tidies the link away once it's empty.
       next.drop();
       const turn = share.rota.indexOf(grantId);
 
@@ -979,15 +851,12 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
         share.rota.push(grantId);
       }
 
-      // Checked against the clock here, not left to a timer: when a whole queue
-      // runs out at once, each request freed by the one ahead would otherwise
-      // get a slot with no budget left and be destroyed without a reason.
       if (Date.now() >= next.spentAt) {
         next.shed();
         continue;
       }
 
-      // Checked again: a link revoked while this waited must not get work now.
+      // SAFETY: A link may have been revoked while the request was waiting.
       if (!share.grants.has(grantId)) {
         refuse(next.req, next.res, "revoke");
         continue;
@@ -997,12 +866,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     }
   };
 
-  /**
-   * Puts one viewer request through the ceiling. The slot is held until the
-   * response starts, not ends: routing and compiling are the dev server's cost,
-   * and holding to `finish` would let twelve SSE streams take every slot for
-   * good.
-   */
   const admit = (
     share: ActiveShare,
     grant: Grant,
@@ -1027,14 +890,11 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       sendJson(res, 503, { ok: false, error: "The dev server is busy. Try again." });
     };
 
-    /** One budget for both waits, armed on arrival and disarmed when the response starts. */
     const deadline = setTimeout(() => {
       if (over) return;
       const waited = held.drop();
 
       if (running) {
-        // Destroying the response aborts the request upstream through the
-        // proxy's close handling, so the slot goes to someone who can use it.
         over = true;
         res.destroy();
         release();
@@ -1047,7 +907,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
 
     deadline.unref?.();
 
-    /** Headers, finish, close and the deadline can all fire for one request. */
     const release = (): void => {
       if (!running) return;
       running = false;
@@ -1060,8 +919,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     const start = (): void => {
       running = true;
       share.running += 1;
-      // No event marks the response starting, so the call that starts it does.
-      // The proxy always writes its head before any body.
       const writeHead = res.writeHead.bind(res);
       // SAFETY: Both Node overloads forward their unchanged arguments and return the bound method result.
       res.writeHead = ((...args: Parameters<typeof writeHead>) => {
@@ -1104,14 +961,10 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     share.waiting.set(grant.id, queue);
 
     if (!share.rota.includes(grant.id)) share.rota.push(grant.id);
-    // Synchronous, so a free slot starts the request this tick and the queue
-    // only holds what has to wait.
     pump(share);
 
     if (!queued) return;
 
-    // A viewer who closed the tab must not get a slot later. Revoking answers
-    // waiting requests the same way, so this also releases the budget.
     res.once("close", () => {
       held.drop();
 
@@ -1163,8 +1016,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       });
     }
 
-    // A GET that opens an editor is still a write, so it's refused before the
-    // proxy sees it.
     if (isDevControlRequest(req.url ?? "/")) {
       return sendJson(res, 403, { ok: false, error: "Not available to viewers." });
     }
@@ -1173,30 +1024,17 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       return sendJson(res, 403, { ok: false, error: "Not available to viewers." });
     }
 
-    // A service worker outlives the share: it stays on the tunnel origin,
-    // serves its cache after the link stops and makes its own fetches.
-    // Registration is refused. Script can't set this destination, so the signal
-    // is trustworthy.
     if (req.headers["sec-fetch-dest"] === "serviceworker") {
       return sendJson(res, 403, { ok: false, error: "Not available to viewers." });
     }
 
     const url = req.url ?? "/";
 
-    // The interface skips the list and the ceiling. Exempting takes the
-    // opposite quantifier to refusing: every reading must be safe. Checking
-    // only the settled path would exempt "//leglas/x" while the router reads the
-    // raw path and proxies it to the dev server; requiring every spelling
-    // includes the raw one, so the two can't disagree.
     const interfaceOwn = spellings(path).every(
       (form) => form === OWN_PREFIX || form.startsWith(`${OWN_PREFIX}/`),
     );
 
     if (share.reach === "listed" && !interfaceOwn && !routeAllowed(share.routes, url)) {
-      // Remembered so the sharer can Allow what their app wanted, since a lazy
-      // chunk defeats any list written in advance. The settled path, because
-      // that's what Allow adds and how the list reads; a raw spelling would be
-      // viewer-chosen and let nothing through.
       const asked = canonical(url.split("?", 1)[0] ?? "/");
 
       if (!share.refused.includes(asked)) {
@@ -1209,11 +1047,7 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       return sendJson(res, 403, { ok: false, error: "Not shared." });
     }
 
-    // Counted as running only once it runs, so a waiting request belongs to the
-    // queue alone. Revoking destroys running responses and answers waiting
-    // ones.
     const run = (): void => {
-      // Held so revoking can cut a response that never ends on its own.
       const held = { req, res };
       const inFlight = share.grantRequests.get(grant.id) ?? new Set();
       inFlight.add(held);
@@ -1231,9 +1065,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       options.request(req, res, { publicOrigin: publicOrigin(req), grantId: grant.id });
     };
 
-    // The interface isn't the dev server, so it's never counted or queued. The
-    // same every-spelling check as above, so borrowing the prefix doesn't dodge
-    // the ceiling.
     if (interfaceOwn) return run();
     admit(share, grant, req, res, run);
   };
@@ -1257,8 +1088,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     }
 
     const grant = found.grant;
-    // Only the interface's socket. An app's live-reload socket is a two-way
-    // channel into the dev server; viewers refresh instead.
     const path = (req.url ?? "/").split("?")[0] ?? "/";
 
     if (path !== LIVE_PATH) {
@@ -1267,21 +1096,14 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       return;
     }
 
-    // A socket arriving through the tunnel proves the link works better than
-    // any local probe. One from this machine proves nothing.
     if (throughTunnel(req)) share.runningTunnel?.settle();
 
     if (!options.upgrade(req, socket, head)) return;
-    // Counted per link so the panel can say which is being watched. Kept here
-    // because the live hub knows nothing of grants.
     const held = share.grantSockets.get(grant.id) ?? new Set<Duplex>();
     held.add(socket);
     share.grantSockets.set(grant.id, held);
     grant.viewers += 1;
     options.live.nudge("share");
-    // A dropped connection can end in `error` and `end` with no `close`, which
-    // would leave the panel counting a viewer who is gone. The live hub
-    // releases on the same three.
     let gone = false;
 
     const letGo = (): void => {
@@ -1348,8 +1170,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       try {
         port = await bind(server);
       } catch (error) {
-        // Out of descriptors or no loopback bind: an answer, never an unhandled
-        // rejection that takes the proxy down.
         return {
           ok: false,
           status: 500,
@@ -1360,15 +1180,14 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       }
 
       if (closed) {
-        // The server went while this was binding; nothing must outlive it.
+        // SAFETY: A share cannot outlive the server that started it.
         await new Promise<void>((resolve) => server.close(() => resolve()));
 
         return { ok: false, status: 409, error: "Leglas is shutting down." };
       }
 
       if (stops !== stopsAtStart) {
-        // A stop arrived while this was finding a port, so the share must not
-        // exist.
+        // SAFETY: A stop during startup must close the newly bound listener.
         await new Promise<void>((resolve) => server.close(() => resolve()));
 
         return { ok: false, status: 409, error: "Sharing was stopped while it was starting." };
@@ -1397,7 +1216,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       };
 
       active = share;
-      // A share starts with one link, unnamed until the sharer names it.
       mintGrant(share, "");
       sweepExpiry();
       options.live.nudge("share");
@@ -1410,8 +1228,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
           share.runningTunnel = runTunnel({
             provider,
             port,
-            // Whichever link exists when the tunnel starts; a share always has
-            // one, and the probe only needs a path the listener answers.
             entryPath: `${ENTRY_PREFIX}${Array.from(share.grants.values())[0]?.token ?? ""}`,
             onState: (next) => {
               if (active !== share || JSON.stringify(share.tunnel) === JSON.stringify(next)) return;
@@ -1429,7 +1245,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     }
   };
 
-  /** A second link to the same share, named by whoever asks for it. */
   const createGrant = (input: JsonValue | undefined): ShareResult => {
     const share = active;
 
@@ -1457,10 +1272,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { ok: true, share: snapshot(share) };
   };
 
-  /**
-   * Cuts one link without touching the others. It can't reach a rendered page
-   * or the browser's caches; it stops what hasn't been served yet.
-   */
   const revokeGrant = (input: JsonValue | undefined): ShareResult => {
     const share = active;
 
@@ -1476,11 +1287,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { ok: true, share: snapshot(share) };
   };
 
-  /**
-   * Pushes one link's deadline to a new absolute time, not by an amount, so
-   * repeated clicks can't walk it into next week. Live links only; an ended
-   * link needs a new one.
-   */
   const extendGrant = (input: JsonValue | undefined): ShareResult => {
     const share = active;
 
@@ -1502,10 +1308,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { ok: true, share: snapshot(share) };
   };
 
-  /**
-   * For a leak the sharer can't place: every link ends and the tunnel is
-   * replaced, so the origin changes too.
-   */
   const rotate = async (): Promise<ShareResult> => {
     const share = active;
 
@@ -1543,11 +1345,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { ok: true, share: snapshot(share) };
   };
 
-  /**
-   * Lets through a path `listed` refused: a trailing slash for everything
-   * beneath it, else the one path. The refusal leaves the list, so the panel
-   * empties as the sharer works through it.
-   */
   const allowRoute = (input: JsonValue | undefined): ShareResult => {
     const share = active;
 
@@ -1558,9 +1355,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       return { ok: false, status: 400, error: "A route is a path beginning with a slash." };
     }
 
-    // Path or subtree travels with the request, not on a trailing slash, since
-    // a refused directory index ends in one and Allow would otherwise grant the
-    // subtree.
     const subtree = isJsonRecord(input) && input.subtree === true;
 
     if (subtree && given.replace(/\/+$/, "") === "") {
@@ -1604,7 +1398,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     share.scope = parsed.manifest.scope;
     share.titles = parsed.manifest.titles;
     share.layout = parsed.manifest.layout;
-    // Viewers read the config, not the share, so both are nudged.
     options.live.nudge("share");
     options.live.nudge("config");
 
@@ -1622,9 +1415,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
 
     return {
       ...options.viewerConfig,
-      // The project id is the config's absolute path and the dev server address
-      // names the sharer's network. Viewers keep no layout and never dial the
-      // dev server, so they get the share's id and a blank address.
       project: `share:${share.id}`,
       devServer: "",
       previews: options.previewsForConfig(previews),
@@ -1634,11 +1424,6 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     };
   };
 
-  /**
-   * A file preview serves its whole directory under a slug from its title, so a
-   * guessed slug could reach any mount. Only mounts of shared directions
-   * answer.
-   */
   const fileSlugAllowed = async (slug: string, grantId: string): Promise<boolean> => {
     const share = active;
 

@@ -3,20 +3,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Tip } from "../ui/kit.js";
 import { collapseChain } from "./lineage.js";
 
-/** How long the ask takes to open or close. */
 const ASK_MS = 200;
 
-/**
- * Where the selected direction came from, as a path under the composer. For a
- * direction five passes deep the root says which family and the passes between
- * say how it got here. Each crumb goes to that direction, and shift makes it
- * the comparison.
- *
- * A long chain keeps its ends (the root and the parent are usually what
- * matters) and folds the middle behind one gesture. Resting on a crumb lights
- * that direction's line in the gutter and its row in the rail. The ask stays
- * one line until opened in place.
- */
 export function Crumbs({
   askedFor,
   chain,
@@ -31,29 +19,19 @@ export function Crumbs({
   traced = null,
 }: {
   askedFor: string | null;
-  /** Root first, the selected direction excluded. */
   chain: readonly string[];
   displayName: (title: string) => string;
   onCompare: (title: string) => void;
   onGo: (title: string) => void;
-  /** Whether a crumb can be gone to: a removed ancestor is named, not linked. */
   onRail: (title: string) => boolean;
-  /** The pointer is resting on a crumb, or has left them. */
   onTrace?: ((title: string | null) => void) | undefined;
-  /** Let the ask open in place instead of truncating for good. */
   openAsk?: boolean;
   self: string;
-  /** The light's colour; the crumb for the direction on stage wears a dot of it. */
   tint?: string | undefined;
-  /** The direction whose line is being traced, to name it here as well. */
   traced?: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
-  /**
-   * The clamp waits for the box, or one line with an ellipsis would show above
-   * a box still shrinking.
-   */
   const [askSettled, setAskSettled] = useState(true);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -68,8 +46,6 @@ export function Crumbs({
     setAskSettled(still);
     setAskOpen((current) => !current);
 
-    // A timer, not transitionend: the event never comes when nothing
-    // transitioned.
     if (settleTimer.current) clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => setAskSettled(true), still ? 0 : ASK_MS + 20);
   };
@@ -179,8 +155,6 @@ export function Crumbs({
         </span>
       </nav>
       {ask === null ? null : openAsk ? (
-        // The whole line opens downward in place. The clamp swaps as the box
-        // grows, so the ellipsis never shows on a line with room.
         <button
           aria-expanded={askOpen}
           aria-label={askOpen ? "Show less of the request" : "Show the whole request"}

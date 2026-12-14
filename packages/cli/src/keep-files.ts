@@ -29,8 +29,6 @@ type Undo = (() => Promise<void>)[];
 
 type Plan = Extract<KeepPlan, { ok: true }>;
 
-// Publish complete files exclusively. If a later step fails, never unlink an
-// output someone edited in the meantime.
 async function publish(staged: string, path: string, undo: Undo) {
   const contents = await readFile(staged);
   await link(staged, path);
@@ -61,7 +59,7 @@ async function logDecision(cwd: string, logDir: string, input: LogInput, work: s
   const first = composeEntry(input);
   const captures = [];
 
-  // A slow capture must not expose a decision before the files are ready.
+  // SAFETY: Do not publish the decision until all files are ready.
   for (const picture of first.pictures) {
     const source = join(cwd, picture.from);
 

@@ -15,8 +15,6 @@ import {
 
 const basedOn = (pairs: [string, string][]) => new Map(pairs);
 
-// The exploration that motivated this: one direction iterated five times, with
-// one fork off the third pass, registered in build order.
 const CHAIN = basedOn([
   ["Dusk", "Meridian"],
   ["Sea", "Dusk"],
@@ -88,11 +86,8 @@ describe("lineageRail", () => {
     const { meta } = lineageRail(SAVED, CHAIN, new Set());
     const graph = (title: string) => meta.get(title)?.graph;
 
-    // The root opens the line; nothing arrives from above it.
     expect(graph("Meridian")).toMatchObject({ lane: 0, fromAbove: false, toBelow: true });
-    // Harbour has two children: Quay continues lane 0, Ferry forks to lane 1.
     expect(graph("Harbour")).toMatchObject({ lane: 0, forks: [1], through: [] });
-    // Ferry's lane runs past Quay and Lantern until its own row.
     expect(graph("Quay")).toMatchObject({ lane: 0, through: [1], toBelow: true });
     expect(graph("Lantern")).toMatchObject({ lane: 0, through: [1], toBelow: false });
     expect(graph("Ferry")).toMatchObject({ lane: 1, fromAbove: true, toBelow: false, through: [] });
@@ -110,7 +105,6 @@ describe("lineageRail", () => {
       through: [],
     });
     expect(widestLane(new Map([["Current", meta.get("Current")!]]))).toBe(0);
-    // A rail drawn in family order has no gutter.
     expect(widestLane(new Map())).toBe(-1);
   });
 
@@ -121,8 +115,6 @@ describe("lineageRail", () => {
       new Set(),
     );
 
-    // Lantern now sits among Harbour's children after Ferry, which the saved
-    // order puts first: Ferry carries the line and Lantern forks.
     expect(rows.slice(rows.indexOf("Harbour"))).toEqual(["Harbour", "Ferry", "Lantern"]);
     expect(meta.get("Lantern")).toMatchObject({ depth: 4, graph: { lane: 1, fromAbove: true } });
     expect(meta.get("Harbour")?.graph?.forks).toEqual([1]);
@@ -270,7 +262,6 @@ describe("tracedSegments", () => {
 });
 
 describe("segmentsOf", () => {
-  // The shell reads these as sets, so order isn't part of the answer.
   test("names every part a row draws", () => {
     const segments = segmentsOf({
       title: "Quay",
@@ -319,8 +310,6 @@ describe("reorderAmongSiblings", () => {
   });
 
   test("a hidden sibling keeps its place in the list", () => {
-    // Tide is hidden, so the rail offers only the siblings it draws. Moving
-    // Wave ahead of Ferry leaves Tide second, not at either end.
     const saved = ["Quay", "Tide", "Ferry", "Wave"];
 
     expect(reorderAmongSiblings(saved, saved, "Wave", "Ferry", ["Quay", "Ferry", "Wave"])).toEqual([
@@ -330,8 +319,6 @@ describe("reorderAmongSiblings", () => {
       "Ferry",
     ]);
 
-    // Dropped past the last sibling, it lands after that sibling, not past a
-    // hidden one after it.
     const trailing = ["Quay", "Ferry", "Wave", "Tide"];
 
     expect(
@@ -350,24 +337,16 @@ describe("trailPath", () => {
     ).toBe("M 6 10 L 6 60");
   });
 
-  // trailPath's contract: the light takes the gutter's fork knee rather than
-  // cutting its own corner. The knee lands in the new lane fourteen pixels
-  // below the mark, per forkCurve's comment.
   test("a step into another lane rides the gutter's fork and arrives vertical", () => {
     const path = trailPath([
       { x: 4, y: 10 },
       { x: 14, y: 80 },
     ]);
 
-    // Out of the parent's mark, and down the child's lane to its mark.
     expect(path).toMatch(/^M 4 10 /);
     expect(path).toMatch(/ 14 24 L 14 80$/);
-    // Between the two, the very curve the gutter draws.
     expect(path).toBe(`${forkCurve(4, 10, 14)} L 14 80`);
 
-    // The curve leaves the mark heading straight down and arrives heading
-    // straight down: the first control point stays on x 4, the last before the
-    // knee is on x 14.
     const cubics = path
       .slice(0, path.lastIndexOf(" L "))
       .split(" C ")
@@ -400,7 +379,6 @@ describe("trailPath", () => {
 
     expect(whole.endsWith("14 24 L 14 80")).toBe(true);
     expect(cut.endsWith("14 24 L 14 80")).toBe(true);
-    // Five pixels of arc: the four-pixel drop, then one pixel into the turn.
     const [, sx, sy] = cut.match(/^M ([\d.]+) ([\d.]+)/) ?? [];
     expect(Number(sx)).toBeGreaterThanOrEqual(4);
     expect(Number(sx)).toBeLessThan(4.3);

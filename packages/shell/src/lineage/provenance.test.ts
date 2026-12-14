@@ -7,10 +7,8 @@ test("provenanceOf reports whichever origin a direction records, or nothing", ()
     askedFor: "make the pouch turn slower",
     basedOn: "Poster",
   });
-  // Either alone is worth showing: an ask alone is a change made in place.
   expect(provenanceOf({ basedOn: "Poster" })).toEqual({ askedFor: null, basedOn: "Poster" });
   expect(provenanceOf({ askedFor: "warmer" })).toEqual({ askedFor: "warmer", basedOn: null });
-  // The words as they were typed, less the edges.
   expect(provenanceOf({ askedFor: "  the pouch looks fake  " })?.askedFor).toBe(
     "the pouch looks fake",
   );
@@ -18,8 +16,6 @@ test("provenanceOf reports whichever origin a direction records, or nothing", ()
   expect(provenanceOf({})).toBeNull();
   expect(provenanceOf(undefined)).toBeNull();
   expect(provenanceOf(null)).toBeNull();
-  // A hand-edited config can hold an empty string, and an empty card is worse
-  // than none.
   expect(provenanceOf({ askedFor: "   ", basedOn: "" })).toBeNull();
 });
 

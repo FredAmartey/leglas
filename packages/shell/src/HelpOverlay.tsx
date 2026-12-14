@@ -2,10 +2,6 @@ import { useEffect, useRef } from "react";
 
 import { shortcutList } from "./keymap.js";
 
-/**
- * The keymap, on ? and from the tools popover. Reads SHORTCUTS, so it can't
- * list a key that no longer works.
- */
 export function HelpOverlay({
   continuity,
   mac,

@@ -21,7 +21,6 @@ describe("scanQueue", () => {
   test("a branch preview that has not started has no url yet, and is skipped rather than thrown on", () => {
     const unstarted: Partial<Preview> = { title: "Warm red", tags: [], branch: "warm-red" };
     // SAFETY: an unstarted branch preview arrives without a url, which the type
-    // doesn't admit; that gap is what this tests.
     const idle = unstarted as Preview;
 
     expect(scanQueue([idle, ...PREVIEWS], {}).map((preview) => preview.title)).not.toContain(
@@ -100,21 +99,15 @@ describe("scan records", () => {
 });
 
 test("replacedPanes reads again only a pane whose document was replaced in place", () => {
-  /** Panes by title, each at a load of its own URL. */
   const stage = (...panes: [string, string][]) => new Map(panes);
 
   const wave = stage(["Wave", "Wave /?v=a 0"]);
 
-  // Flipping to a direction loads the document the background read already
-  // measured; rescanning it doubled the cost of every flip.
   expect(replacedPanes(wave, stage(["Dot grid", "Dot grid /?v=d 0"]))).toEqual([]);
-  // Reloaded in place, or a new URL under the same title.
   expect(replacedPanes(wave, stage(["Wave", "Wave /?v=a 1"]))).toEqual(["Wave"]);
   expect(replacedPanes(wave, stage(["Wave", "Wave /?v=b 0"]))).toEqual(["Wave"]);
-  // Leaving the stage and coming back.
   expect(replacedPanes(wave, stage())).toEqual([]);
   expect(replacedPanes(stage(), wave)).toEqual([]);
-  // Only the replaced pane of a split.
   expect(
     replacedPanes(
       stage(["Wave", "Wave /?v=a 0"], ["Dot grid", "Dot grid /?v=d 0"]),

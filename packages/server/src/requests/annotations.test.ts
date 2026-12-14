@@ -32,7 +32,6 @@ const anchor = (over: Partial<AnnotationAnchor> = {}): AnnotationAnchor => ({
   ...over,
 });
 
-/** An anchor as the interface sends it: JSON, parsed again on the way in. */
 const fromWire = <T>(value: T) => anchorFrom(parseJson(JSON.stringify(value)));
 
 const note = (title: string, said: string): Omit<Annotation, "id"> => ({
@@ -46,8 +45,6 @@ describe("anchorFrom", () => {
     expect(fromWire(anchor())).toEqual(anchor());
   });
 
-  // Without something to point at, a note is just a sentence, which the
-  // composer already does better.
   test("refuses an anchor with nothing to point at", () => {
     expect(fromWire({ ...anchor(), selector: "" })).toBeNull();
     expect(fromWire({ ...anchor(), selector: 42 })).toBeNull();
@@ -55,15 +52,12 @@ describe("anchorFrom", () => {
     expect(anchorFrom("main > div")).toBeNull();
   });
 
-  // Broken geometry isn't a reason to lose the note; it's the part the agent
-  // needs least.
   test("keeps a note whose geometry arrived malformed", () => {
     const read = fromWire({ ...anchor(), rect: { width: "wide" }, viewport: null });
 
     expect(read?.rect).toEqual({ height: 0, width: 0, x: 0, y: 0 });
     expect(read?.viewport).toBe(0);
     expect(read?.selector).toBe("main > div:nth-of-type(2)");
-    // Or that arrived as nothing but a selector.
     expect(fromWire({ selector: "main" })).toMatchObject({
       selector: "main",
       rect: { height: 0, width: 0, x: 0, y: 0 },
@@ -79,7 +73,6 @@ describe("anchorFrom", () => {
       text: "t".repeat(1000),
     });
 
-    // Cut down, not thrown away: each value keeps a prefix of what was sent.
     const kept = required(read);
     expect(kept.selector.length).toBeLessThan(1000);
     expect(kept.selector).toMatch(/^s+$/);
@@ -95,8 +88,6 @@ describe("anchorFrom", () => {
     expect(fromWire({ ...anchor(), spot: { x: -3, y: 40 } })?.spot).toEqual({ x: 0, y: 1 });
   });
 
-  // Notes from before the spot existed sat at the element's middle, and still
-  // do.
   test("a note with no spot recorded lands in the middle", () => {
     const { spot: _spot, ...without } = anchor();
     expect(fromWire(without)?.spot).toEqual({ x: 0.5, y: 0.5 });
@@ -137,8 +128,6 @@ describe("the notes file", () => {
     expect((await readAnnotations(root)).map((entry) => entry.note)).toEqual(["b"]);
   });
 
-  // Clearing a note is a real edit; the pin still carries an address, so the
-  // words may go.
   test("rewording a note to nothing empties it rather than dropping it", async () => {
     const root = cwd();
     const first = await addAnnotation(root, note("Poster", "looks fake"));
@@ -162,11 +151,6 @@ describe("the notes file", () => {
     expect(revised?.note).toBe(required(added).note);
   });
 
-  // Why a reworded note gets a new id: a change in flight recorded the ids it
-  // answers and the runner forgets those when it lands, so a revision keeping
-  // its id would be swept away by the request it replaces. The interface and
-  // the runner both write the whole file back around an await; overlapping,
-  // one edit is lost.
   test("a revision and a sweep landing together cannot overwrite each other", async () => {
     const root = cwd();
     const first = await addAnnotation(root, note("Poster", "looks fake"));
@@ -201,8 +185,6 @@ describe("the notes file", () => {
     expect(same).toEqual(first);
   });
 
-  // The anchor is the expensive half of a note, so rewording keeps it exactly
-  // and the note keeps its place, so the pin keeps its number.
   test("a reworded note keeps its address and its turn under the new identity", async () => {
     const root = cwd();
     const first = await addAnnotation(root, note("Poster", "a"));
@@ -217,7 +199,6 @@ describe("the notes file", () => {
     expect(revised?.anchor).toEqual(middle.anchor);
     expect(read.map((entry) => entry.note)).toEqual(["a", "b again", "c"]);
     expect(read[1]?.id).toBe(revised?.id);
-    // The others are left exactly as they were.
     expect([read[0], read[2]]).toEqual([first, last]);
   });
 
@@ -313,8 +294,6 @@ describe("a swept region", () => {
     expect(required(covers[0]).text).toMatch(/^x+$/);
   });
 
-  // Sending an agent to rewrite the container when the point was the row inside
-  // it is what this wording prevents.
   test("is described as an area, not as the element that holds it", () => {
     const written = describeAnchor(region);
 

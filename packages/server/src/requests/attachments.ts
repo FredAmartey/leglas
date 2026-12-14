@@ -23,6 +23,7 @@ import type { HydrationEvidence } from "../capture/hydration.js";
  * Images for one change request, machine-local like the queue. Keyed by request
  * id, so cleanup removes one directory and prompts get stable project-relative
  * paths.
+ * @public
  */
 
 export const CAPTURES_DIR = ".leglas/captures";
@@ -34,6 +35,7 @@ export const REFERENCES_DIR = ".leglas/references";
  * resource never fires load, and waiting the whole deadline would abandon a
  * page that rendered long ago. The rest goes to post-load requests, settling
  * and the screenshots.
+ * @public
  */
 export const LOAD_SHARE = 0.6;
 
@@ -70,12 +72,12 @@ export type AttachInput = {
 
 const requestedWidths = new WeakMap<Captured, number>();
 
-/** The requested viewport retained for prompt prose even when no frame landed. */
+/** The requested viewport retained for prompt prose even when no frame landed. @public */
 export function capturedViewport(captured: Captured): number | null {
   return requestedWidths.get(captured) ?? null;
 }
 
-/** Resolve a direction against the Leglas origin without changing absolute URLs. */
+/** Resolve a direction against the Leglas origin without changing absolute URLs. @public */
 export function previewUrl(origin: string, preview: Preview): string {
   if (/^https?:\/\//i.test(preview.url)) return preview.url;
 
@@ -165,7 +167,7 @@ function webpSize(bytes: Buffer): { width: number; height: number } | null {
   return null;
 }
 
-/** Identify an attached image from its container bytes, never its claimed type or name. */
+/** Identify an attached image from its container bytes, never its claimed type or name. @public */
 export function sniffImage(bytes: Buffer): {
   kind: "png" | "jpg" | "webp" | "gif";
   width: number;
@@ -249,7 +251,7 @@ function focusOf(note: Annotation): import("../capture/capture.js").Focus {
   return focus;
 }
 
-/** Capture everything one request can carry, returning partial work on failure. */
+/** Capture everything one request can carry, returning partial work on failure. @public */
 export async function attachRequest(
   cwd: string,
   requestId: string,
@@ -388,16 +390,12 @@ export async function attachRequest(
   return captured;
 }
 
-/**
- * The directory an id owns, or null for one that could name anything else. Ids
- * come from an editable queue file, and a removal must never follow `..` out of
- * captures; only the shape Leglas mints gets a path.
- */
+// SAFETY: Queue entries are editable. A removal must stay inside the capture directory.
 function captureDirectory(cwd: string, requestId: string): string | null {
   return /^[A-Za-z0-9_-]{1,32}$/.test(requestId) ? join(cwd, CAPTURES_DIR, requestId) : null;
 }
 
-/** Remove the directory belonging to one request, without failing its caller. */
+/** Remove the directory belonging to one request, without failing its caller. @public */
 export async function removeCaptures(cwd: string, requestId: string): Promise<void> {
   const directory = captureDirectory(cwd, requestId);
 
@@ -405,7 +403,7 @@ export async function removeCaptures(cwd: string, requestId: string): Promise<vo
   await rm(directory, { recursive: true, force: true });
 }
 
-/** Move a failed request's already-captured images under its fresh retry id. */
+/** Move a failed request's already-captured images under its fresh retry id. @public */
 export async function rehomeCaptures(
   cwd: string,
   from: string,
@@ -429,16 +427,11 @@ export async function rehomeCaptures(
   }));
 }
 
-/** Point every capture path in a prompt at the directory it was moved to. */
+/** Point every capture path in a prompt at the directory it was moved to. @public */
 export function rehomeText(text: string, from: string, to: string): string {
   return text.split(`${CAPTURES_DIR}/${from}/`).join(`${CAPTURES_DIR}/${to}/`);
 }
 
-/**
- * The captures directory, if it's a real directory of ours. Everything that
- * deletes starts here, so a symlink in its place is refused, not followed into
- * somewhere else.
- */
 async function ownCapturesRoot(cwd: string): Promise<string | null> {
   const root = join(cwd, CAPTURES_DIR);
 
@@ -455,6 +448,7 @@ async function ownCapturesRoot(cwd: string): Promise<string | null> {
  * Whether a path is a plain file under this project's captures, links resolved.
  * The lexical check upstream stops `..`; this stops a link pointing elsewhere,
  * since the bytes are about to be sent to a model.
+ * @public
  */
 export async function isOwnCapture(cwd: string, file: string): Promise<boolean> {
   const root = await realpath(join(cwd, CAPTURES_DIR)).catch(() => null);
@@ -467,7 +461,7 @@ export async function isOwnCapture(cwd: string, file: string): Promise<boolean> 
   return (await stat(real).catch(() => null))?.isFile() === true;
 }
 
-/** Drop abandoned request captures and reference uploads that were never sent. */
+/** Drop abandoned request captures and reference uploads that were never sent. @public */
 export async function pruneCaptures(cwd: string, keep: readonly string[]): Promise<void> {
   const kept = new Set([...keep, "show"]);
   const root = await ownCapturesRoot(cwd);
@@ -478,14 +472,10 @@ export async function pruneCaptures(cwd: string, keep: readonly string[]): Promi
     const entries = await readdir(root, { withFileTypes: true });
     await Promise.all(
       entries
-        // isDirectory() on a Dirent is an lstat, so a link is left alone rather
-        // than followed and emptied.
         .filter((entry) => entry.isDirectory() && !kept.has(entry.name))
         .map((entry) => rm(join(root, entry.name), { recursive: true, force: true })),
     );
-  } catch {
-    // A project that never captured has no directory.
-  }
+  } catch {}
 
   await pruneReferences(cwd);
 }
@@ -494,6 +484,7 @@ export async function pruneCaptures(cwd: string, keep: readonly string[]): Promi
  * Drops uploads no request claimed. An hour is enough to type the words for a
  * picture, and short enough that a server running for days doesn't keep every
  * abandoned paste. Runs at boot and after each upload.
+ * @public
  */
 export async function pruneReferences(cwd: string): Promise<void> {
   const references = join(cwd, REFERENCES_DIR);
@@ -511,7 +502,5 @@ export async function pruneReferences(cwd: string): Promise<void> {
           if ((await stat(file)).mtimeMs < old) await unlink(file).catch(() => {});
         }),
     );
-  } catch {
-    // No uploaded references need pruning.
-  }
+  } catch {}
 }

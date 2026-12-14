@@ -8,16 +8,9 @@ import type { UpdateHandle } from "./useUpdate.js";
 const QUIET_BUTTON =
   "flex h-7 shrink-0 items-center justify-center rounded-md px-2.5 text-xs text-[#9CA3AF] transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#D1D5DB] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 
-/** Skip on its own, when there is nothing to update with: it takes the row rather than floating in it. */
 const LONE_BUTTON =
   "flex h-7 flex-1 items-center justify-center rounded-md border border-[#2E2E33] px-3 text-xs text-[#D1D5DB] transition-colors duration-150 hover:bg-white/[0.04] hover:text-white motion-reduce:transition-none";
 
-/**
- * The version chip's panel: which Leglas this is, whether a newer one exists,
- * and the button to install it. `updateView` works out the words. Shaped like
- * the share panel: hung under the rail header, dismissed by Escape, an outside
- * click or window blur, with focus back on the chip.
- */
 export function UpdatePanel({
   onClose,
   open,
@@ -26,17 +19,12 @@ export function UpdatePanel({
 }: {
   onClose: () => void;
   open: boolean;
-  /** The chip that opened this, for focus to return to. */
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   updates: UpdateHandle;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   useDismissal(open, panelRef, triggerRef, onClose);
 
-  /**
-   * A clock the panel reads, so "checked 2 minutes ago" moves while it's open.
-   * A minute is enough.
-   */
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return;

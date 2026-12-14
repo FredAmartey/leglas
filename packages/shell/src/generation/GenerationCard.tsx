@@ -84,7 +84,6 @@ export function GenerationCard({
           >
             {card.text}
           </p>
-          {/* Variations may be asked for with nothing typed; their title says enough. */}
           {job.brief !== "" && (
             <p
               className="mt-0.5 truncate text-[10px] leading-tight text-[#A0A0AA]"

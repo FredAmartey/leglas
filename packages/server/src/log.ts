@@ -3,7 +3,7 @@ import type { Preview } from "./config/config.js";
 import type { PendingRequest } from "./requests/requests.js";
 import type { Annotation } from "./requests/annotations.js";
 
-/** Where entries go unless a project says otherwise. */
+/** Where entries go unless a project says otherwise. @public */
 export const DEFAULT_LOG_DIR = "design-log";
 
 export type LogEntry = {
@@ -25,7 +25,6 @@ export type LogInput = {
   date: string;
 };
 
-/** A filename that survives every filesystem and still reads as what it is. */
 function slugify(value: string): string {
   return (
     value
@@ -35,11 +34,6 @@ function slugify(value: string): string {
   );
 }
 
-/**
- * The best picture of a direction: the last one sent to the agent for it, the
- * only render anyone captured. The latest wins, so a twice-changed direction
- * shows its later self.
- */
 function frameFor(title: string, requests: readonly PendingRequest[]): Attachment | null {
   let found: Attachment | null = null;
 
@@ -54,11 +48,6 @@ function frameFor(title: string, requests: readonly PendingRequest[]): Attachmen
   return found;
 }
 
-/**
- * The words typed about a direction that actually landed. A failed change is
- * listed once at the foot with why; listing it here too reads as though it
- * happened.
- */
 function askedOf(title: string, requests: readonly PendingRequest[]): string[] {
   return requests.flatMap((request) =>
     request.title === title && request.status !== "failed" && request.intent.trim() !== ""
@@ -72,6 +61,7 @@ function askedOf(title: string, requests: readonly PendingRequest[]): string[] {
  * keep`. Nothing is invented: a direction with no note gets no note, since an
  * embellished record can't be trusted. Markdown and PNGs so it reads in three
  * months without this tool, on GitHub or in a diff.
+ * @public
  */
 export function composeEntry(input: LogInput, sequence = 1): LogEntry {
   const slug = `${input.date}-${slugify(input.surface)}` + (sequence === 1 ? "" : `-${sequence}`);

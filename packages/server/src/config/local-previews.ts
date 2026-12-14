@@ -10,21 +10,15 @@ import { isJsonRecord, isString, parseJson, type JsonValue, type JsonRecord } fr
 /**
  * Local previews live with the other machine-local state, so exploration can't
  * reach a teammate; the committed config stays the only shared description.
+ * @public
  */
 export const LOCAL_PREVIEWS_PATH = ".leglas/previews.json";
 
 export type LocalPreview = Preview & { local: true };
 
-/**
- * Written beside the registry and renamed over it, because the server reads it
- * for every interface read and a torn read drops each direction added since
- * boot.
- */
 async function writeRegistry(path: string, stored: readonly object[]): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
-  // Indented so the file reads well when someone wonders where a preview came
-  // from.
   await writeFile(temporary, `${JSON.stringify({ previews: stored }, null, 2)}\n`, "utf8");
   await rename(temporary, path).catch(async (cause: unknown) => {
     await rm(temporary, { force: true }).catch(() => {});
@@ -78,7 +72,6 @@ export async function readLocalPreviews(
       error instanceof Error && "code" in error && isString(error.code) ? error.code : null;
 
     if (code === "ENOENT") {
-      // Never added anything here; nothing to report.
       return { previews: [], errors: [] };
     }
 
@@ -105,9 +98,6 @@ export async function readLocalPreviews(
     };
   }
 
-  // Validated like the config, so a hand-edited file gets no weaker check. Only
-  // the branch-devCommand pairing is relaxed, since devCommand lives in the
-  // shared config and is checked where the two merge.
   const result = normalizeConfig(parsed, { requireDevCommand: false });
 
   if (result.config === null) {
@@ -177,10 +167,6 @@ export async function addLocalPreview(
   });
 }
 
-/**
- * Reading fills an empty url placeholder for a file preview; writing it back
- * would claim a url and a file at once and fail the next read, so it's dropped.
- */
 function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & { url?: string } {
   const { local: _local, url, ...rest } = preview;
 
@@ -190,6 +176,7 @@ function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & 
 /**
  * Forgets local previews by title, when an exploration ends and its directions
  * leave the rail with their code.
+ * @public
  */
 export async function dropLocalPreviews(
   cwd: string,
@@ -207,7 +194,7 @@ export function draftRevision(previews: readonly LocalPreview[]): string {
   return createHash("sha256").update(JSON.stringify(previews)).digest("base64url");
 }
 
-/** Check the confirmed drafts and remove them in one locked registry update. */
+/** Check the confirmed drafts and remove them in one locked registry update. @public */
 export async function removeLocalPreviews(
   cwd: string,
   titles: readonly string[],
@@ -221,8 +208,6 @@ export async function removeLocalPreviews(
       return { deleted: 0, error: existing.errors.join(" "), status: 409 };
     }
 
-    // Keep moves the exploration folder. A new sibling in it also invalidates
-    // the plan, whereas Clear only confirms the selected drafts.
     if (expected && draftRevision(existing.previews) !== draftRevision(expected)) {
       return {
         deleted: 0,
@@ -259,7 +244,7 @@ export async function removeLocalPreviews(
   });
 }
 
-/** Restoring reopens the archived exploration without touching the kept component. */
+/** Restoring reopens the archived exploration without touching the kept component. @public */
 export async function restoreExploration(cwd: string, folder: string, shared: readonly Preview[]) {
   if (!/^\.leglas\/recovery\/[\w-]+$/.test(folder))
     throw new Error("Choose a recovery folder printed by Keep.");

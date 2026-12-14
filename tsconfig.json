@@ -13,5 +13,12 @@
     // imports a sibling names the .ts file. Only legal with noEmit, which this is.
     "allowImportingTsExtensions": true
   },
-  "include": ["site/*.ts", "scripts/*.ts", "test/*.ts", "bench/*.ts", "bench/fixture/*.ts"]
+  "include": [
+    "site/*.ts",
+    "scripts/*.ts",
+    "test/*.ts",
+    "bench/*.ts",
+    "bench/fixture/*.ts",
+    "tools/oxlint/comments.ts"
+  ]
 }

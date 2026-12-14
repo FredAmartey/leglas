@@ -3,6 +3,7 @@ import { CHANNEL_INSTRUCTIONS } from "./channel.js";
 /**
  * The workflow, for hosts that load no skill. Claude Code keeps the first 2048
  * characters, so the steps that matter most come first.
+ * @public
  */
 export const SERVER_INSTRUCTIONS = [
   "Leglas compares design directions inside the user's running app. Each direction is a URL " +

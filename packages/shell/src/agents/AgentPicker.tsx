@@ -18,10 +18,8 @@ type AgentPickerProps = {
   onConnect: () => void;
   onPick: (agent: string) => void;
   onPickEffort: (effort: AgentEffort | null) => void;
-  /** Ask the CLIs about their logins again. */
   onRefresh: () => void;
   open: boolean;
-  /** The agent whose choice is being saved, if one is. */
   pickingAgent: string | null;
   savingEffort: boolean;
   selectedAgent: AgentOption | undefined;
@@ -30,7 +28,6 @@ type AgentPickerProps = {
   triggerRef: React.RefObject<HTMLButtonElement | null>;
 };
 
-/** The menu that hangs off the chip: the agents on this machine, the effort, and the way to MCP. */
 function AgentMenu({
   agents,
   chip,
@@ -83,10 +80,6 @@ function AgentMenu({
                   className="size-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent motion-reduce:animate-none"
                 />
               ) : agent.auth === "signed-out" ? (
-                /*
-                 * Caught before the run: the CLI says its login is gone, and
-                 * hiding the row would hide the fix.
-                 */
                 <span className="text-[10px] text-amber-400/80">signed out</span>
               ) : (
                 active && <span aria-label="current choice">✓</span>
@@ -148,11 +141,6 @@ function AgentMenu({
   );
 }
 
-/**
- * Who runs the changes, beside the send it configures. With no agent on the
- * machine, the way to connect one over MCP; otherwise an inline select whose
- * menu hangs off the chip, like a composer's model picker.
- */
 export function AgentPicker({
   agents,
   chip,
@@ -182,10 +170,6 @@ export function AgentPicker({
       <span className="truncate">Connect agent via MCP…</span>
     </button>
   ) : (
-    /*
-     * An inline select beside the send, its menu hanging off the chip like a
-     * composer's model picker.
-     */
     <div className="relative flex min-w-0 items-center">
       <AgentMenu
         agents={agents}
@@ -207,8 +191,6 @@ export function AgentPicker({
         aria-haspopup="dialog"
         className="flex min-w-0 items-center gap-1.5 rounded px-1.5 py-1 text-[11px] leading-none text-[#84848C] transition-colors hover:bg-white/[0.04] hover:text-[#D1D5DB]"
         onClick={() => {
-          // Opening re-asks the CLIs about their logins, so a sign-in after
-          // boot shows.
           if (!open) onRefresh();
           setOpen((open) => !open);
         }}

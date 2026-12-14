@@ -57,9 +57,6 @@ describe("request direction activity", () => {
     expect(changingRequestTitles(requests)).toEqual(["Queued", "Picked", "Running"]);
     expect([...workingRequestTitles(requests)]).toEqual(["Picked", "Running"]);
 
-    // A variant is built beside its parent, which the agent is told to leave
-    // alone. Counting the parent as changing dropped its duplicate verdict and
-    // re-read it after every fork, the default request.
     const forked = [
       { ...request("fork", "picked-up", "Parent"), mode: "variant" as const },
       { ...request("edit", "picked-up", "Edited"), mode: "replace" as const },
@@ -74,7 +71,6 @@ describe("request direction activity", () => {
 test("composerAgent offers the chooser, wears the chosen agent's name, or disappears", () => {
   const chosen = (id: string, name: string) => ({ kind: "chosen", id, name });
 
-  // Agents detected and none chosen; then none detected, or none available.
   expect(composerAgent(null, [option("codex", false), option("claude")])).toEqual({
     kind: "choose",
   });
@@ -84,7 +80,6 @@ test("composerAgent offers the chooser, wears the chosen agent's name, or disapp
   expect(composerAgent("claude", [option("codex"), option("claude")])).toEqual(
     chosen("claude", "Claude"),
   );
-  // A custom choice is named after its own command, or else just Custom.
   expect(composerAgent("custom", [option("claude")])).toEqual(chosen("custom", "Custom"));
   expect(composerAgent("custom", [], "aider --yes {prompt}")).toEqual(chosen("custom", "aider"));
   expect(composerAgent("custom", [], "/usr/local/bin/goose run {prompt}")).toEqual(
@@ -92,7 +87,6 @@ test("composerAgent offers the chooser, wears the chosen agent's name, or disapp
   );
   expect(composerAgent("custom", [], "   ")).toEqual(chosen("custom", "Custom"));
 
-  // A chosen binary no longer detected loses its name.
   expect(composerAgent("claude", [option("claude", false)])).toEqual({ kind: "none" });
   expect(composerAgent("claude", [option("claude", false), option("codex")])).toEqual({
     kind: "choose",
@@ -156,7 +150,6 @@ describe("requestCard", () => {
       count: 2,
       attended: true,
     });
-    // Nothing will drain it.
     expect(requestCard([request("queued", "queued")], idleAgent, false)).toEqual({
       kind: "queued",
       count: 1,
@@ -182,8 +175,6 @@ describe("requestCard", () => {
       title: "Poster",
       reason: null,
     });
-    // A run cancelled and the same words typed again: a stop is its own card,
-    // so nothing offers to redo what was stopped.
     expect(
       requestCard(
         [
@@ -213,8 +204,6 @@ describe("requestCard", () => {
       waiting: { attempt: 4, max: 10 },
       quietSince: 2_000,
     });
-    // Between the click and the agent going, the card must not describe a live
-    // run or blame the provider.
     expect(requestCard(running, { ...agent, stopping: true }, true)).toMatchObject({
       kind: "running",
       stopping: true,
@@ -235,7 +224,6 @@ describe("waitingLabel", () => {
     expect(waitingLabel({ attempt: 1, max: 10, status: 429, reason: null })).toBe(
       "provider is rate limiting · retry 1 of 10",
     );
-    // A CLI that names no ceiling still gets a truthful line.
     expect(waitingLabel({ attempt: 2, max: null, status: null, reason: null })).toBe(
       "provider returned an error · retry 2",
     );
@@ -256,8 +244,6 @@ describe("formatElapsed", () => {
   });
 });
 
-// A failed or stopped change never answered its notes, so they're waiting to be
-// sent again, which is what an unmarked pin means.
 test("notesAwaitingChange collects the notes every unsettled change answers, and no others", () => {
   const request = (over: Partial<RequestStatus>): RequestStatus => ({
     id: "r1",
@@ -272,7 +258,6 @@ test("notesAwaitingChange collects the notes every unsettled change answers, and
     request({ id: "r3", notes: ["d"], status: "picked-up" }),
     request({ id: "r4", notes: ["e"], status: "failed" }),
     request({ id: "r5", notes: ["f"], status: "cancelled" }),
-    // Typed with no pins.
     request({ id: "r6" }),
   ]);
 
@@ -292,24 +277,19 @@ describe("what the status card says", () => {
     quietSince: null,
   };
 
-  /** The card's two lines. */
   const said = (card: RequestCard) => [cardHeadline(card), cardDetail(card)];
 
   test("a headline for what happened, then the one useful thing about it", () => {
     expect(said(running)).toEqual(["Claude is on it", "Editing hero.tsx"]);
-    // No activity yet: the direction it is changing is the next best thing.
     expect(said({ ...running, activity: null })).toEqual(["Claude is on it", "Aurora"]);
-    // A provider backing off outranks the activity, so the wait is explained.
     expect(
       said({ ...running, waiting: { attempt: 2, max: 5, status: 429, reason: null } }),
     ).toEqual(["Claude is on it", "provider is rate limiting · retry 2 of 5"]);
-    // A stop in progress says so until the agent actually goes.
     expect(said({ ...running, stopping: true })).toEqual([
       "Stopping Claude",
       "waiting for it to exit",
     ]);
 
-    // The queue counts itself and says who takes it next.
     expect(said({ kind: "queued", count: 1, attended: true })).toEqual([
       "Change queued",
       "your agent picks it up next",
@@ -319,7 +299,6 @@ describe("what the status card says", () => {
       "pick who runs your changes",
     );
 
-    // A failure shows the server's verdict, and the direction when there is none.
     const failed = { kind: "failed", id: "r1", title: "Aurora", reason: "Claude is not signed in" };
     expect(said({ ...failed, kind: "failed" })).toEqual([
       "That change failed",
@@ -327,7 +306,6 @@ describe("what the status card says", () => {
     ]);
     expect(cardDetail({ ...failed, kind: "failed", reason: null })).toBe("Aurora");
 
-    // A stop is the person's own; a pickup needs no detail.
     expect(said({ kind: "stopped", id: "r1", title: "Aurora" })).toEqual([
       "You stopped that change",
       "Aurora",
@@ -339,12 +317,10 @@ describe("what the status card says", () => {
     const quiet = { ...running, quietSince: 1_000_000 };
 
     expect(cardDetail(quiet, 1_000_000 + 4 * 60_000 + 12_000)).toBe("no output for 4m 12s");
-    // A provider backing off explains the same silence better.
     expect(
       cardDetail({ ...quiet, waiting: { attempt: 2, max: 5, status: 529, reason: null } }, 0),
     ).toBe("provider is overloaded · retry 2 of 5");
     expect(cardDetail({ ...quiet, stopping: true }, 0)).toBe("waiting for it to exit");
-    // Without a clock, the card falls back to what it had.
     expect(cardDetail(quiet)).toBe("Editing hero.tsx");
   });
 });

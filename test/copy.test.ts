@@ -3,16 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-/**
- * `npx leglas` needs no install and every instruction Leglas writes uses it, so
- * an example telling someone to run bare `leglas explore hero` names something
- * not on their PATH. With both forms present nobody can tell which is meant.
- *
- * One construction, not a rule about the word: naming the command just run
- * ("leglas keep takes one direction title") and --help's usage block read fine
- * without the prefix. Widening this to "run" matches prose.
- */
-
 const root = join(import.meta.dirname, "..");
 
 function sources(directory: string): string[] {
@@ -28,13 +18,8 @@ function sources(directory: string): string[] {
   return found;
 }
 
-/**
- * Joins string literals split across lines, so a message is checked as the one
- * sentence it prints.
- */
 const oneLine = (source: string): string => source.replace(/["'`]\s*\+\s*\n\s*["'`]/g, "");
 
-/** `for example: leglas keep …`, but not `for example: npx leglas keep …`. */
 const UNPREFIXED = /for example:?[^\n]*?(?<!npx )\bleglas [a-z]/g;
 
 describe("what the CLI tells people to type", () => {

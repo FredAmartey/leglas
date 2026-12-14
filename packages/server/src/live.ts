@@ -14,6 +14,7 @@ const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
  * on one socket within the six-connections-per-origin budget. Updates get a
  * kind because the server sees every transition; without it the interface would
  * poll once a second through a five-minute install.
+ * @public
  */
 export type LiveChange = "config" | "requests" | "health" | "share" | "update" | "generation";
 
@@ -32,7 +33,7 @@ type Listener = {
   buffered: Buffer;
 };
 
-/** Encode one unmasked server frame, including all three payload length forms. */
+/** Encode one unmasked server frame, including all three payload length forms. @public */
 export function encodeFrame(opcode: number, payload: Buffer | string): Buffer {
   const body = isString(payload) ? Buffer.from(payload) : payload;
   let header: Buffer;
@@ -61,6 +62,7 @@ export function encodeFrame(opcode: number, payload: Buffer | string): Buffer {
  * annotations together. The timers are injectable because the thing to prove
  * (two changes in the window make one nudge, two outside make two) can't be
  * tested against a live watcher without measuring the OS.
+ * @public
  */
 export type Coalescer = {
   schedule(change: LiveChange): void;
@@ -91,8 +93,6 @@ export function createCoalescer(
   const clearLater: NonNullable<typeof options.clearTimeout> =
     options.clearTimeout ?? ((handle) => clearTimeout(handle));
 
-  // One pending nudge per kind, so a burst of config changes can't delay a
-  // requests nudge.
   const pending = new Map<LiveChange, () => void>();
   let closed = false;
 
@@ -208,8 +208,6 @@ export function createLiveHub(): LiveHub {
       }
 
       if (opcode === 0x9) write(listener, 0xa, payload);
-      // Text, binary, continuation and pong frames carry nothing for this
-      // one-way channel and are ignored.
     }
   };
 

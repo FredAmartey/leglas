@@ -14,7 +14,6 @@ function currentScan(preview: Preview, scans: PreviewScans): PreviewScan | null 
   return scan?.url === preview.url ? scan : null;
 }
 
-/** Remove stale verdicts before a document is replaced or edited. */
 export function forgetScans(
   scans: PreviewScans,
   titles: Iterable<string>,
@@ -30,11 +29,6 @@ export function forgetScans(
   return next ?? scans;
 }
 
-/**
- * Mounted panes whose document was replaced in place: reloaded, retried, or
- * given a new URL under the same title. A title that merely came on stage was
- * already measured by the background read.
- */
 export function replacedPanes(
   previous: ReadonlyMap<string, string>,
   current: ReadonlyMap<string, string>,
@@ -50,7 +44,6 @@ export function replacedPanes(
   return replaced;
 }
 
-/** Record one scan only against the URL whose document produced it. */
 export function recordScan(scans: PreviewScans, preview: Preview, outcome: PreviewScanOutcome) {
   const record: PreviewScan =
     outcome.status === "complete"
@@ -72,7 +65,6 @@ export function recordScan(scans: PreviewScans, preview: Preview, outcome: Previ
   return { ...scans, [preview.title]: record };
 }
 
-/** Complete duplicate signatures for the current title and URL pairs only. */
 export function scanSignatures(previews: readonly Preview[], scans: PreviewScans) {
   const signatures: Record<string, string | null> = {};
 
@@ -85,15 +77,8 @@ export function scanSignatures(previews: readonly Preview[], scans: PreviewScans
   return signatures;
 }
 
-/**
- * Which previews still need a background read for the duplicate check. Only
- * readable previews; a result belongs to one exact URL, so an in-place
- * replacement queues its new document. Failed reads stop retrying for this page
- * load.
- */
 export function scanQueue(previews: readonly Preview[], scans: PreviewScans): Preview[] {
   return previews.filter((preview) => {
-    // A branch preview that has not started has no url to read yet.
     if (!preview.url?.startsWith("/")) return false;
 
     return currentScan(preview, scans) === null;

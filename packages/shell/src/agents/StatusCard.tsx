@@ -6,10 +6,8 @@ import { cardDetail, cardHeadline, formatElapsed, type RequestCard } from "./req
 const SPINNER =
   "size-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent motion-reduce:animate-none";
 
-/** What kind of event the card is about, before a word of it is read. */
 export function Glyph({ kind }: { kind: RequestCard["kind"] }) {
   if (kind === "stopped") {
-    // The same square as the stop button: a stop isn't a warning.
     return (
       <span
         aria-hidden="true"
@@ -57,7 +55,6 @@ export function Glyph({ kind }: { kind: RequestCard["kind"] }) {
   );
 }
 
-/** One of the card's small buttons: its icon, or a spinner while the server answers. */
 export function CardButton({
   busy,
   children,
@@ -72,7 +69,6 @@ export function CardButton({
   disabled: boolean;
   label: string;
   onClick: () => void;
-  /** Set for a button that sits in the card's own row rather than in a group. */
   standalone?: boolean;
   tip: string;
 }) {
@@ -109,11 +105,6 @@ export function Icon({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * One card, one event: the run in flight, the waiting queue, or a failure
- * asking what to do. It sits above the composer like a reply above what's being
- * typed, and never takes over the chooser or the field.
- */
 export function StatusCard({
   action,
   card,
@@ -121,16 +112,12 @@ export function StatusCard({
   onDismiss,
   onRetry,
 }: {
-  /** Which of the card's buttons is waiting on the server, if any. */
   action: "cancel" | "retry" | "dismiss" | null;
   card: RequestCard;
   onCancel: (id: string | null) => void;
   onDismiss: (id: string) => void;
   onRetry: (id: string) => void;
 }) {
-  // The elapsed counter ticks locally; its anchor comes from the server so a
-  // reload mid-run doesn't restart it. The tick lives here so each second
-  // redraws only this card. The quiet line reads the same clock.
   const runStartedAt = card.kind === "running" ? card.startedAt : null;
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -154,10 +141,6 @@ export function StatusCard({
             {cardHeadline(card)}
           </p>
           {detail !== null && (
-            /*
-             * Not truncated: a failure's reason is the point, and "Claude is
-             * not signed in" cut at the rail's width says nothing.
-             */
             <p className="mt-0.5 text-[10px] leading-tight text-[#84848C]">{detail}</p>
           )}
         </div>

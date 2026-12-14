@@ -1,47 +1,21 @@
-/**
- * The rail with lineage applied: each variant after its parent, and the tree's
- * shape worked out per row for the gutter. Family order (families.ts) flattens
- * a family under its root, right for diverge then converge; but an iterating
- * exploration makes a chain, and flattened, six passes read as six siblings.
- * Lineage order is depth-first with siblings in saved order, so a chain reads
- * top to bottom and a fork follows the line it left.
- *
- * Like `git log --graph`: the first sibling continues its parent's lane and
- * later siblings fork into their own until their row. Lanes are spent only
- * where branches coexist, which keeps the titles aligned at any depth.
- */
-
 export type LineageRow = {
   title: string;
-  /** Levels below its family root, in the visible tree. */
   depth: number;
-  /** Which lane its mark sits in. */
   lane: number;
-  /** A line arrives from above into the mark: the row has a parent on the rail. */
   fromAbove: boolean;
-  /** The line continues below the mark: the next row is this one's first child. */
   toBelow: boolean;
-  /** Lanes opened at this mark for later siblings' subtrees, drawn as curves. */
   forks: number[];
-  /** Lanes passing this row untouched, held for rows further down. */
   through: number[];
 };
 
 export type RowMeta = {
   depth: number;
-  /** Rows in the family, for the fold control on its root; zero elsewhere. */
   variants: number;
-  /** Rows beneath this one at any depth, whether or not they are showing. */
   descendants: number;
   folded: boolean;
-  /** The row's place in the gutter, or null on a rail drawn in family order. */
   graph: LineageRow | null;
 };
 
-/**
- * The nearest ancestor on the rail. A hidden direction never strands its
- * variants: they attach to whatever above is showing, or stand as roots.
- */
 function nearestPresent(
   title: string,
   basedOn: ReadonlyMap<string, string>,
@@ -59,7 +33,6 @@ function nearestPresent(
   return null;
 }
 
-/** The visible tree: roots in saved order, each node's children in saved order. */
 function lineageTree(titles: readonly string[], basedOn: ReadonlyMap<string, string>) {
   const present = new Set(titles);
   const parentOf = new Map<string, string>();
@@ -81,8 +54,6 @@ function lineageTree(titles: readonly string[], basedOn: ReadonlyMap<string, str
     else children.set(parent, [title]);
   }
 
-  // Two directions based on each other have no root and would never be walked,
-  // so the first of each ring is promoted.
   const reached = new Set<string>();
 
   const mark = (title: string) => {
@@ -116,19 +87,11 @@ function lineageTree(titles: readonly string[], basedOn: ReadonlyMap<string, str
 export type Rail = {
   rows: string[];
   meta: Map<string, RowMeta>;
-  /** Each row's parent on the rail; roots are absent. */
   parents: Map<string, string>;
-  /** Each row's children on the rail, in saved order. */
   children: Map<string, string[]>;
   roots: string[];
 };
 
-/**
- * The rail's rows in lineage order, folds applied, gutter worked out. A folded
- * row keeps its place and drops everything beneath it; the saved preference
- * folds family roots, a drag folds the rows around the one moving. The count
- * still names the whole subtree.
- */
 export function lineageRail(
   titles: readonly string[],
   basedOn: ReadonlyMap<string, string>,
@@ -140,8 +103,6 @@ export function lineageRail(
     (tree.children.get(title) ?? []).reduce((total, kid) => total + size(kid), 1);
 
   const rows: LineageRow[] = [];
-  // Which lanes are held and by whom: from the mark that opens a lane to the
-  // last row of its subtree.
   const lanes: (string | null)[] = [];
 
   const firstFree = () => {
@@ -218,12 +179,6 @@ export function lineageRail(
   };
 }
 
-/**
- * Moves a direction among its siblings in the saved order. Only sibling order
- * shows on a lineage rail, so placing it just before the sibling it should
- * precede is enough; with none, it goes after the last. A hidden sibling keeps
- * its place.
- */
 export function reorderAmongSiblings(
   order: readonly string[],
   titles: readonly string[],
@@ -246,10 +201,6 @@ export function reorderAmongSiblings(
   return list;
 }
 
-/**
- * The parts of a row's slice, named, so a hover can light some of them and a
- * change can draw in only the ones it added.
- */
 export type Segment = "mark" | "above" | "below" | `fork:${number}` | `through:${number}`;
 
 export function segmentsOf(row: LineageRow): Segment[] {
@@ -266,10 +217,6 @@ export function segmentsOf(row: LineageRow): Segment[] {
   return segments;
 }
 
-/**
- * A direction's line back to its family root, as the rows it runs through,
- * root first. Only rows on the rail: a removed ancestor is not on the line.
- */
 function tracedChain(parents: ReadonlyMap<string, string>, target: string): string[] {
   const path = [target];
 
@@ -284,15 +231,6 @@ function tracedChain(parents: ReadonlyMap<string, string>, target: string): stri
   return path;
 }
 
-/**
- * What lights when a direction is looked at: the line from its root down to it,
- * nothing past it. The root is the exception and lights everything from it,
- * since a root lighting only itself looks broken.
- *
- * Nodes are root first, parents before children; edges are the parent-to-child
- * steps. A direction with no ancestors or descendants is one node, no edges,
- * and nothing is drawn.
- */
 export type TracedTree = { nodes: string[]; edges: [string, string][] };
 
 export function tracedTree(
@@ -328,12 +266,6 @@ export function tracedTree(
   return { nodes, edges };
 }
 
-/**
- * A lineage as the segments that draw it, per row. Between parent and child the
- * line runs in the child's lane: straight down if the child continues the lane,
- * else along the parent's fork, then through the rows between into the child's
- * mark. The tree arrives worked out, so the light and the line can't disagree.
- */
 export function tracedSegments(
   rows: readonly string[],
   meta: ReadonlyMap<string, RowMeta>,
@@ -365,7 +297,6 @@ export function tracedSegments(
   return lit;
 }
 
-/** The widest lane any row touches, or -1 when no row has a place in the gutter. */
 export function widestLane(meta: ReadonlyMap<string, RowMeta>): number {
   let widest = -1;
 
@@ -377,11 +308,6 @@ export function widestLane(meta: ReadonlyMap<string, RowMeta>): number {
   return widest;
 }
 
-/**
- * Where a direction came from, root first, itself excluded. Follows recorded
- * parents even off the rail, since a removed ancestor is still the design's
- * origin.
- */
 export function ancestry(title: string, basedOn: ReadonlyMap<string, string>): string[] {
   const chain: string[] = [];
   const seen = new Set([title]);
@@ -398,15 +324,10 @@ export function ancestry(title: string, basedOn: ReadonlyMap<string, string>): s
 
 export type Crumbs = { head: string[]; hidden: string[]; tail: string[] };
 
-/**
- * A chain too long for the line keeps its ends: the root names the family and
- * the parent is the comparison that matters.
- */
 export function collapseChain(chain: readonly string[], max = 3): Crumbs {
   if (chain.length <= max) return { head: [...chain], hidden: [], tail: [] };
 
   // SAFETY: the chain is longer than `max`, which is never below zero, so it
-  // has a first and a last entry.
   return {
     head: [chain[0] as string],
     hidden: chain.slice(1, -1),
@@ -414,31 +335,18 @@ export function collapseChain(chain: readonly string[], max = 3): Crumbs {
   };
 }
 
-/**
- * Where a row's mark sits in rail coordinates, and how much room a line leaves
- * around it: a dot wants the line to stop at its edge, a hair tick wants none.
- */
 export type Mark = { x: number; y: number; clear?: number };
 
-/**
- * How a fork leaves a mark for the next lane: a short drop, then two quarter
- * circles of half the lane change, like a transit map. Vertical in the new lane
- * fourteen pixels below the mark. Drawn from the mark's centre and shared with
- * the light, which cuts its first stretch to clear the dot.
- */
 type Point = readonly [number, number];
 
 type Cubic = readonly [Point, Point, Point, Point];
 
 const at = (value: number) => Math.round(value * 100) / 100;
 
-/** The cubic that best approximates a quarter circle. */
 const KAPPA = 0.5523;
 
-/** The straight drop out of the mark before the turn begins. */
 const FORK_DROP = 4;
 
-/** A quarter circle from heading down to heading sideways, as a cubic. */
 const turnOut = ([x, y]: Point, r: number, side: number): Cubic => [
   [x, y],
   [x, y + KAPPA * r],
@@ -446,7 +354,6 @@ const turnOut = ([x, y]: Point, r: number, side: number): Cubic => [
   [x + side * r, y + r],
 ];
 
-/** A quarter circle from heading sideways to heading down, as a cubic. */
 const turnDown = ([x, y]: Point, r: number, side: number): Cubic => [
   [x, y],
   [x + side * KAPPA * r, y],
@@ -454,7 +361,6 @@ const turnDown = ([x, y]: Point, r: number, side: number): Cubic => [
   [x + side * r, y + r],
 ];
 
-/** A straight stretch as a cubic, so the whole fork is a list of cubics. */
 const line = (a: Point, b: Point): Cubic => [
   a,
   [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3],
@@ -462,7 +368,6 @@ const line = (a: Point, b: Point): Cubic => [
   b,
 ];
 
-/** The fork's curve as cubic segments, and where the lane's straight run begins. */
 type Fork = { segments: Cubic[]; knee: number };
 
 function forkSegments(fromX: number, fromY: number, toX: number): Fork {
@@ -479,7 +384,6 @@ function forkSegments(fromX: number, fromY: number, toX: number): Fork {
   };
 }
 
-/** Where a fork has finished changing lane. */
 export function forkKnee(fromX: number, fromY: number, toX: number): number {
   return forkSegments(fromX, fromY, toX).knee;
 }
@@ -493,7 +397,6 @@ const cubicAt = ([p0, p1, p2, p3]: Cubic, t: number): Point => {
   ];
 };
 
-/** The part of a cubic from t to its end, by de Casteljau. */
 function cubicFrom([p0, p1, p2, p3]: Cubic, t: number): Cubic {
   const lerp = (a: Point, b: Point): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const p01 = lerp(p0, p1);
@@ -505,13 +408,6 @@ function cubicFrom([p0, p1, p2, p3]: Cubic, t: number): Cubic {
   return [lerp(p012, p123), p123, p23, p3];
 }
 
-/**
- * A fork's curve from a mark to the next lane as path commands, less its first
- * `skip` pixels of arc. The gutter draws it from the mark's centre; the light
- * draws the same curve but stops clear of the dot. Cutting by arc length keeps
- * the two on top of each other; moving the start down would draw a second,
- * lower curve. An empty string means the skip ate the whole curve.
- */
 export function forkCurve(fromX: number, fromY: number, toX: number, skip = 0): string {
   const { segments } = forkSegments(fromX, fromY, toX);
   let remaining = skip;
@@ -558,18 +454,11 @@ export function forkCurve(fromX: number, fromY: number, toX: number, skip = 0): 
   return `M ${point(first[0])} ${kept.map((c) => `C ${point(c[1])}, ${point(c[2])}, ${point(c[3])}`).join(" ")}`;
 }
 
-/**
- * One path through a traced line's marks, for the light. A single path so the
- * light travels at one speed by arc length; handed row to row it would speed up
- * and slow down with row heights. A lane change takes the gutter's fork knee,
- * and the light stops short of each mark by the room it asks for.
- */
 export function trailPath(marks: readonly Mark[]): string {
   let path = "";
 
   for (let index = 1; index < marks.length; index += 1) {
     // SAFETY: `index` runs from 1 to the last position, so both neighbours
-    // exist.
     const [from, to] = [marks[index - 1], marks[index]] as [Mark, Mark];
     const skip = from.clear ?? 0;
     const start = from.y + skip;
@@ -582,12 +471,9 @@ export function trailPath(marks: readonly Mark[]): string {
       continue;
     }
 
-    // The gutter's curve from the mark, less the stretch the mark keeps clear,
-    // then straight down to the child.
     const knee = forkKnee(from.x, from.y, to.x);
 
     if (knee > end) {
-      // No room for the turn before the next mark: straight there.
       path += `${path ? " " : ""}M ${from.x} ${start} L ${to.x} ${end}`;
       continue;
     }

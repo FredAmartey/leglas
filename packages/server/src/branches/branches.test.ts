@@ -166,12 +166,10 @@ describe("branch preview registry", () => {
 
     await registry.start("Wave");
 
-    // Nine quiet minutes are not enough to lose it.
     await vi.advanceTimersByTimeAsync(9 * 60_000);
     expect(registry.state("Wave")?.status).toBe("ready");
     expect(worktreeStops).toBe(0);
 
-    // Past ten, the next sweep lets it go.
     await vi.advanceTimersByTimeAsync(60_000 + 30_000);
     expect(proxyStops).toBe(1);
     expect(worktreeStops).toBe(1);

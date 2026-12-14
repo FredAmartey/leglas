@@ -4,7 +4,6 @@ import { previewFrameForSource, previewMessageSignal } from "./preview-message.j
 
 function frameFor(source: WindowProxy) {
   // SAFETY: the lookup reads nothing of a frame but `contentWindow`, defined
-  // below.
   const frame = {} as HTMLIFrameElement;
   Object.defineProperty(frame, "contentWindow", { value: source });
 

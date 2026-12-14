@@ -18,10 +18,6 @@ const add = (cwd: string, title: string, url: string, ...flags: string[]) =>
 
 type Tunnel = { [key: string]: JsonValue };
 
-/**
- * A running Leglas as the share command sees it: health, and share endpoints
- * over one piece of state.
- */
 function fakeLeglas(
   cwd: string,
   tunnels: Tunnel[] = [
@@ -92,10 +88,8 @@ function fakeLeglas(
 
       share = statusFor(isJsonObject(body) ? body : {});
 
-      // The share exists, and then the connection goes before the answer does.
       if (dropCreateReply) throw new TypeError("socket hang up");
 
-      // A server whose share this version cannot read, as a newer one might be.
       return Response.json({ ok: true, share: garbled ? { kind: "new" } : share });
     }
 
@@ -152,7 +146,6 @@ function fakeLeglas(
     running: (body: { [key: string]: JsonValue }) => {
       share = statusFor(body);
     },
-    /** A second link on the running share, as the panel makes one for a named person. */
     link: (name: string) => {
       links = [...links, { id: `grant-${links.length + 1}`, name, token: `token-${name}` }];
     },
@@ -161,7 +154,6 @@ function fakeLeglas(
 
 const instantly = async () => {};
 
-/** `leglas share --port 4321 --json` against that Leglas, unless the extra options say otherwise. */
 async function share(
   cwd: string,
   fetch: typeof globalThis.fetch,
@@ -189,7 +181,6 @@ async function share(
 
   return {
     exitCode,
-    /** The envelope, under --json. */
     get last(): { [key: string]: JsonValue } {
       return JSON.parse(lines.at(-1) ?? "{}");
     },
@@ -213,7 +204,6 @@ describe("runShare", () => {
     const { exitCode, last } = await share(cwd, leglas.fetch);
 
     expect(exitCode).toBe(0);
-    // A project with no config file has the implicit App on its rail too.
     expect(leglas.posted[0]).toEqual({
       path: "/leglas/api/share",
       body: {
@@ -249,7 +239,6 @@ describe("runShare", () => {
     await writeRenames(cwd, { Cool: "Sunrise" });
 
     const alone = fakeLeglas(cwd);
-    // The name the rail shows is the one people say.
     await share(cwd, alone.fetch, { titles: ["Sunrise"] });
     expect(alone.posted[0]?.body).toMatchObject({
       scope: "direction",
@@ -301,7 +290,6 @@ describe("runShare", () => {
       share: { titles: ["Aurora"] },
     });
 
-    // The same name as a different kind of share is something else too.
     const rail = fakeLeglas(cwd);
     rail.running({ scope: "rail", titles: ["Aurora"] });
     const narrower = await share(cwd, rail.fetch, { titles: ["Aurora"] });
@@ -309,7 +297,6 @@ describe("runShare", () => {
     expect(narrower.exitCode).toBe(1);
     expect(String(narrower.last.error)).toContain("already sharing the rail");
 
-    // Asking for something else while it runs says how to get there.
     const other = await share(cwd, leglas.fetch, { titles: ["Aurora", "Dusk"] });
 
     expect(other.exitCode).toBe(1);
@@ -489,7 +476,6 @@ describe("runShare", () => {
 
     expect(text).toContain("sharing  Aurora");
     expect(text).toContain("link     https://abc.trycloudflare.com/leglas/join/token");
-    // A link lasts a day, so its end names the day as well as the time.
     expect(text).toMatch(/until {4}[A-Z][a-z]{2} \d{1,2}:\d{2}/);
     expect(text).toContain("stop     npx leglas share --stop");
   });

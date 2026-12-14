@@ -16,6 +16,7 @@ export type LoadResult = {
 /**
  * Resolves, reads and validates the project's config. A broken config is
  * reported, never thrown, so the server stays up and names the file to fix.
+ * @public
  */
 export async function loadConfig(cwd: string): Promise<LoadResult> {
   const path = findConfigFile(cwd);
@@ -32,7 +33,6 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     if (path.endsWith(".json")) {
       exported = JSON.parse(await readFile(path, "utf8"));
     } else {
-      // Node imports TypeScript natively, so a .ts config needs no transform.
       const module: { default?: unknown } = await import(pathToFileURL(path).href);
 
       if (!("default" in module)) {
@@ -47,7 +47,6 @@ export async function loadConfig(cwd: string): Promise<LoadResult> {
     return { config: null, errors: [`${label} could not be loaded: ${message}`], path };
   }
 
-  // A .ts config can export anything; only an object, or nothing, is a config.
   const result =
     isJsonRecord(exported) || exported === undefined || exported === null
       ? normalizeConfig(exported ?? undefined)
