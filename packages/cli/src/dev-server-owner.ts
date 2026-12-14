@@ -14,7 +14,7 @@ export type DevServerOwner = {
   cwd: string;
 };
 
-/** Only localhost origins can be tied safely to a process on this machine. */
+/** Only localhost origins can be tied safely to a process on this machine. @public */
 export function localDevServerPort(origin: string): number | null {
   try {
     const url = new URL(origin);
@@ -64,6 +64,7 @@ export function parseOwnerCwds(output: string): DevServerOwner[] {
  * The working directory of the process on a local dev-server port. Best effort:
  * no lsof, no permission or a process exiting mid-read all mean no evidence,
  * never a failed start.
+ * @public
  */
 export async function inspectLocalDevServer(origin: string): Promise<DevServerOwner[]> {
   const port = localDevServerPort(origin);
@@ -105,7 +106,7 @@ function isInside(parent: string, child: string): boolean {
   return path === "" || (!path.startsWith("..") && !isAbsolute(path));
 }
 
-/** A short, actionable warning only when every discovered owner is unrelated. */
+/** A short, actionable warning only when every discovered owner is unrelated. @public */
 export function devServerOwnerWarning(
   origin: string,
   projectRoot: string,

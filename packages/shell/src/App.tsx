@@ -11,14 +11,8 @@ type Load =
   | { status: "loading" }
   | { status: "ready"; config: ConfigPayload }
   | { status: "failed"; message: string }
-  /**
-   * A shared interface whose server stopped answering: the sharer stopped or
-   * their Leglas went. The last rail stays behind this so a return brings it
-   * straight back.
-   */
   | { status: "ended"; config: ConfigPayload; final: boolean };
 
-/** A quiet full-screen message, used for both startup and config problems. */
 function Notice({ children, title }: { children: React.ReactNode; title: string }) {
   return (
     <div
@@ -32,7 +26,6 @@ function Notice({ children, title }: { children: React.ReactNode; title: string 
   );
 }
 
-/** The server answered, and said no. */
 class Refused extends Error {
   constructor(readonly status: number) {
     super(`the server answered ${status}`);
@@ -42,13 +35,7 @@ class Refused extends Error {
 export function App() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [sessionEnded, setSessionEnded] = useState(false);
-  /** A viewer asking again, after the share went quiet. */
   const [retries, retry] = useReducer((count: number) => count + 1, 0);
-  /**
-   * Failed reads in a row. A tunnel edge serves one bad page while reconnecting
-   * and a viewer's network blinks, so the rail stays until a second read
-   * agrees.
-   */
   const misses = useRef(0);
 
   useEffect(() => {
@@ -65,12 +52,7 @@ export function App() {
         return readJson<ConfigPayload>(response);
       });
 
-    // New previews must appear as an agent registers them. The server watches
-    // the config and previews file and nudges; this reads on the nudge, with a
-    // slow fallback interval for a quietly dead socket.
     //
-    // A deletion restarts this poll. Accept its first read even if a draft
-    // came back with the same title and URL before the read.
     const stop = startPoll(
       (signal) =>
         read(signal)
@@ -88,9 +70,6 @@ export function App() {
             if (cancelled) return;
 
             if (!wasAborted(cause)) misses.current += 1;
-            // The share listener refusing the cookie means the sharer stopped:
-            // final, only a new link helps. Anything else is the tunnel or the
-            // network, and takes two misses in a row.
             const refused = cause instanceof Refused && cause.status === 403;
             setLoad((current) =>
               (current.status === "ready" || current.status === "ended") &&
@@ -102,8 +81,6 @@ export function App() {
                   ? current
                   : {
                       status: "failed",
-                      // An abandoned read is the poll's own deadline, and its
-                      // wording is internal.
                       message: wasAborted(cause)
                         ? "it did not answer in time"
                         : cause instanceof Error
@@ -162,8 +139,6 @@ export function App() {
     );
   }
 
-  // A config that failed validation is shown here; the server stays up so this
-  // screen can say what to fix.
   if (load.config.errors.length > 0) {
     return (
       <Notice title="Your config needs fixing">

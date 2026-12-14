@@ -1,49 +1,16 @@
-/**
- * The server telling the interface that something changed, so loops needn't ask
- * on a timer: three of them made an idle tab send 100 requests a minute (108KB,
- * nearly all answered "no") and left a newly registered direction up to three
- * seconds from showing.
- *
- * The server says when and the shell keeps its reads: each frame names a kind
- * and nothing else. Pushing state instead would put a second copy on the wire
- * to keep in agreement. Each loop keeps a slow fallback interval, because a
- * dead socket would otherwise leave a rail that looks right and silently stops
- * updating. Websockets don't count against the browser's six HTTP/1.1
- * connections per origin, which the API and every preview iframe share.
- */
-
-/**
- * What a frame can name. Annotations aren't a kind: they're read with the queue
- * on one beat, and their own kind would split that pair into two channels
- * against the connection budget. `update` earned a kind because the server
- * knows each step of an update, and without it the interface polled once a
- * second through a package install.
- */
 import { isJsonRecord, isString, parseJson } from "../json.js";
 import type { TimerHandle } from "./timers.js";
 
 export type LiveChange = (typeof CHANGES)[number];
 
-/**
- * How long a loop waits with no nudge. The fallback, not the pace: while the
- * socket is up every change arrives as a frame. Fifteen seconds takes an idle
- * tab from 100 reads a minute to four.
- */
 export const FALLBACK_MS = 15_000;
 
-/**
- * `share` is its own read on its own beat (tunnel up, viewer arriving), only
- * while a share exists; folding it into `config` would re-read the rail per
- * viewer count. `generation` nudges on every step of a job, only while the
- * feature is on. `LiveChange` is read off this list.
- */
 const CHANGES = ["config", "requests", "health", "share", "update", "generation"] as const;
 
 export function isLiveChange(value: unknown): value is LiveChange {
   return CHANGES.some((change) => change === value);
 }
 
-/** The kind a frame names, or null for anything this does not recognise. */
 export function changeFrom(frame: string): LiveChange | null {
   try {
     const parsed = parseJson(frame);
@@ -53,17 +20,10 @@ export function changeFrom(frame: string): LiveChange | null {
 
     return isLiveChange(changed) ? changed : null;
   } catch {
-    // An unreadable frame is ignored; the fallback covers it.
     return null;
   }
 }
 
-/**
- * How long to wait before redialling after this many failures. The first retry
- * is quick, since a dev server restart or a quick Leglas restart is the usual
- * cause; it doubles to a ceiling, so a Leglas gone for the afternoon is dialled
- * twice a minute. No jitter: one tab and a local server have no herd to spread.
- */
 export const FIRST_RETRY_MS = 250;
 
 export const MAX_RETRY_MS = 30_000;
@@ -75,14 +35,11 @@ export function retryDelay(attempt: number): number {
 }
 
 export type LiveOptions = {
-  /** Where to dial. Defaults to this page's origin, as ws or wss. */
   url?: string;
 };
 
 export type Live = {
-  /** Ask to hear about one kind. Returns the unsubscribe. */
   on(change: LiveChange, listener: () => void): () => void;
-  /** Whether a socket is open right now. For the report, and for tests. */
   readonly connected: boolean;
   stop(): void;
 };
@@ -93,11 +50,6 @@ function defaultUrl(): string {
   return `${protocol === "https:" ? "wss" : "ws"}://${host}/leglas/api/live`;
 }
 
-/**
- * The page's one connection, shared by every loop and never stopped, like the
- * document. Held here, not in a component, so React's development double-mount
- * can't open a second socket. Tests call `startLive` for one of their own.
- */
 let shared: Live | null = null;
 
 export function liveConnection(): Live {
@@ -106,11 +58,6 @@ export function liveConnection(): Live {
   return shared;
 }
 
-/**
- * Holds one socket open, redialling when it drops, and hands each frame to
- * whoever asked for its kind. One socket for the whole interface: frames are
- * tiny and kinds few.
- */
 export function startLive(options: LiveOptions = {}): Live {
   const listeners = new Map<LiveChange, Set<() => void>>();
   let socket: WebSocket | null = null;
@@ -126,8 +73,6 @@ export function startLive(options: LiveOptions = {}): Live {
     try {
       opened = new WebSocket(options.url ?? defaultUrl());
     } catch {
-      // A URL the browser won't take won't start working, but the loops keep
-      // reading, so this stays quiet and retries on the backoff.
       return schedule();
     }
 
@@ -136,13 +81,10 @@ export function startLive(options: LiveOptions = {}): Live {
     opened.addEventListener("open", () => {
       if (stopped) return;
       connected = true;
-      // Only a socket that opened resets the backoff; counting a failed
-      // handshake would turn a refusing server into a tight redial loop.
       attempt = 0;
     });
 
     opened.addEventListener("message", (event) => {
-      // A frame is text; a binary one carries nothing.
       if (!isString(event.data)) return;
       const change = changeFrom(event.data);
 
@@ -201,9 +143,7 @@ export function startLive(options: LiveOptions = {}): Live {
 
       try {
         open?.close();
-      } catch {
-        // Already gone.
-      }
+      } catch {}
     },
   };
 }

@@ -1,27 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * What the site's pages share: assets, design tokens in both themes, the bar,
- * the footer and the document around them.
- */
-
 export const REPO = "https://github.com/FredAmartey/leglas";
 
 export const NPM = "https://www.npmjs.com/package/leglas";
 
-/**
- * A spring (stiffness 600, damping 25, unit mass) sampled as an easing: it
- * reaches the target a third of the way in, overshoots to about 115% and
- * settles, so half a second reads as a quick flick. Browsers without linear()
- * keep the bezier declared before it.
- */
 const SPRING =
   "linear(0, .108, .349, .622, .859, 1.028, 1.123, 1.155, 1.143, 1.107, 1.065, 1.027, .999, .983, .976, .977, .982, .989, .995, 1, 1.002, 1.004, 1.004, 1.003, 1)";
 
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 
-/** Lucide's outlines, drawn at 16px in the text's colour. */
 const outline = (cls: string | null, paths: string): string =>
   `<svg${cls ? ` class="${cls}"` : ""} aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 
@@ -35,7 +23,6 @@ const STAR = outline(
   '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
 );
 
-/** The two sparks that come up with the star, one bigger and paler than the other. */
 const SPARK = (cls: string): string =>
   `<svg class="spark ${cls}" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l2.4 7.6H22l-6.2 4.5 2.4 7.6-6.2-4.5-6.2 4.5 2.4-7.6L2 9.6h7.6z"/></svg>`;
 
@@ -45,11 +32,6 @@ const SPARKLES = (cls: string | null): string =>
     '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
   );
 
-/**
- * A button that copies a prompt for the reader's agent. It borrows the star
- * button's styles and motion, and the copy script finds it by `data-copy`.
- * `label` is already HTML.
- */
 export function promptButton(label: string, prompt: string): string {
   return `<button type="button" class="star prompt" data-copy="${escape(prompt)}" title="Copy a prompt for your agent"><span class="icon">${SPARKLES("from")}<span class="to">${SPARKLES(null)}${SPARK("spark-a")}${SPARK("spark-b")}</span></span><span class="label"><span class="cmd">${label}</span><span class="done">Copied</span></span></button>`;
 }
@@ -62,16 +44,12 @@ export const escape = (text: string): string =>
     .replaceAll('"', "&quot;");
 
 export type Assets = {
-  /** Satoshi, base64 woff2, the interface's own face. */
   fonts: { regular: string; medium: string };
-  /** The mark and the wordmark as inline SVG, styled by the page. */
   mark: string;
   wordmark: string;
-  /** The favicon as a data URL. */
   favicon: string;
 };
 
-/** Everything a page needs, read from where the repository already keeps it. */
 export function loadAssets(root: string): Assets {
   const read = (path: string): string => readFileSync(join(root, path), "utf8");
   const base64 = (path: string): string => readFileSync(join(root, path)).toString("base64");
@@ -99,11 +77,6 @@ export function loadAssets(root: string): Assets {
   };
 }
 
-/**
- * The palette in three states: bare root is light, the dark media query applies
- * unless the reader chose light, and an explicit dark choice wins. Pages only
- * use these, so they never need to know the theme.
- */
 const DARK = `
   color-scheme:dark;
   --ground:#141519;--ink:#E8ECF7;
@@ -230,7 +203,6 @@ code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);padding:.
 `;
 }
 
-/** Where a page lives relative to the other, so links hold at any base. */
 export type Place = {
   home: string;
   docs: string;
@@ -265,25 +237,10 @@ export function foot(lead: string): string {
 </div></footer>`;
 }
 
-/**
- * Applies the reader's choice before paint so the page never flashes the other
- * theme. Nothing stored leaves it to the system.
- */
 const STAMP_SCRIPT = `(function(){try{var t=localStorage.getItem("leglas-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}})();`;
 
-/**
- * Flips light and dark from what's showing now (read from `color-scheme`) and
- * remembers it. The new theme opens as a circle from the button's centre out to
- * the furthest viewport corner, measured at the click. No view transitions or
- * reduced motion gets the flip alone. A hidden document rejects the transition,
- * so the promise is caught to keep the rejection off the console.
- *
- * The markup can't know which way the switch goes for a system-dark reader with
- * nothing stored, so this sets its label.
- */
 const THEME_SCRIPT = `(function(){var b=document.querySelector("[data-theme-switch]");if(!b)return;var r=document.documentElement;function current(){return getComputedStyle(r).colorScheme==="dark"?"dark":"light"}function label(){b.setAttribute("aria-label",current()==="dark"?"Switch to light mode":"Switch to dark mode")}function flip(next){r.dataset.theme=next;try{localStorage.setItem("leglas-theme",next)}catch(e){}label()}b.addEventListener("click",function(){var next=current()==="dark"?"light":"dark";var box=b.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;r.style.setProperty("--vt-x",x+"px");r.style.setProperty("--vt-y",y+"px");r.style.setProperty("--vt-r",Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))+"px");if(!document.startViewTransition||matchMedia("(prefers-reduced-motion: reduce)").matches){flip(next);return}document.startViewTransition(function(){flip(next)}).ready.catch(function(){})});label();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",label)})();`;
 
-/** Every copy control on a page copies the command in it. */
 const COPY_SCRIPT = `(function(){if(!navigator.clipboard)return;document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){navigator.clipboard.writeText(b.dataset.copy).then(function(){b.dataset.done="1";setTimeout(function(){delete b.dataset.done},1200)},function(){})})})})();`;
 
 export function document(options: {

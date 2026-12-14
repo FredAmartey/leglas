@@ -69,7 +69,6 @@ function pool(browser: Browser | null, reason = NO_BROWSER): BrowserPool {
   };
 }
 
-/** A capture whose shots are recognisable by their bytes. */
 function shot(name: string, width = 800, height = 600) {
   return { png: Buffer.from(name), width, height };
 }
@@ -87,7 +86,6 @@ function capture(overrides: Partial<CaptureOutput> = {}): CaptureOutput {
   };
 }
 
-/** A 2x3 PNG, real enough for the size sniffer to read its header. */
 const PNG = (() => {
   const bytes = Buffer.alloc(24);
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(bytes);
@@ -232,15 +230,12 @@ describe("attachRequest", () => {
       },
     ]);
 
-    // Every path in the record is a file that is actually there.
     for (const attachment of result.attachments) {
       expect(existsSync(join(cwd, attachment.file))).toBe(true);
     }
 
     expect(readFileSync(join(cwd, CAPTURES_DIR, "req1", "note-1.png"), "utf8")).toBe("note-one");
-    // The upload moved rather than copied, so nothing is left to prune.
     expect(existsSync(join(cwd, REFERENCES_DIR, "paste1.png"))).toBe(false);
-    // One load for the direction and its notes, one for the compared pane.
     expect(captured).toHaveBeenCalledTimes(2);
     expect(required(captured.mock.calls[0]?.[1]).url).toBe("http://127.0.0.1:4100/");
     expect(required(captured.mock.calls[1]?.[1]).url).toBe("http://127.0.0.1:4100/ledger");
@@ -269,7 +264,6 @@ describe("attachRequest", () => {
 
     const notes = result.attachments.filter((attachment) => attachment.kind === "note");
     expect(notes).toHaveLength(1);
-    // The number follows the note, so the prompt's "note 2" and the file agree.
     expect(notes[0]).toMatchObject({ file: `${CAPTURES_DIR}/req2/note-2.png`, note: "n2" });
   });
 
@@ -303,8 +297,6 @@ describe("attachRequest", () => {
     expect(result.skipped).toBe("The design could not be captured in time.");
     expect(result.attachments).toEqual([]);
     expect(required(required(capture.mock.calls[0]?.[1]).signal).aborted).toBe(true);
-    // The load gets a share of the deadline, so a page that rendered but never
-    // fired load is still captured.
     expect(required(capture.mock.calls[0]?.[1]).timeoutMs).toBeLessThan(20);
   });
 
@@ -360,7 +352,6 @@ describe("capture cleanup", () => {
     mkdirSync(join(cwd, CAPTURES_DIR, "orphan"), { recursive: true });
     await pruneCaptures(cwd, ["keep"]);
 
-    // `show` isn't a request and outlives the queue.
     expect(readdirSync(join(cwd, CAPTURES_DIR)).sort()).toEqual(["keep", "show"]);
   });
 
@@ -391,7 +382,6 @@ describe("what a removal may touch", () => {
 describe("links standing where Leglas's own directories should be", () => {
   test("a symlinked captures directory is left alone instead of emptied", async () => {
     const cwd = root();
-    // Somewhere with real work in it, and .leglas/captures pointing at it.
     mkdirSync(join(cwd, "elsewhere", "src"), { recursive: true });
     writeFileSync(join(cwd, "elsewhere", "src", "keep.ts"), "export {};");
     mkdirSync(join(cwd, ".leglas"), { recursive: true });

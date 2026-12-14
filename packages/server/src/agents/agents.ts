@@ -20,6 +20,7 @@ import {
  * CLI's own answer; "unknown" is anything else (no status command, output we
  * don't understand, a timeout). Unknown never blocks anything, since a wrong
  * "signed out" would box a user out of an agent that works.
+ * @public
  */
 export type AgentAuth = "ok" | "signed-out" | "unknown";
 
@@ -35,19 +36,8 @@ const effortFlag = (effort: AgentEffort | null): string[] =>
 const codexEffortConfig = (effort: AgentEffort | null): string[] =>
   effort === null ? [] : ["-c", `model_reasoning_effort=${effort}`];
 
-/**
- * Network access lets Codex reach the dev server already running instead of
- * failing to boot a second one; workspace-write stays the filesystem boundary.
- * The model stays the user's, and effort is set only when they pick one in
- * Leglas.
- */
 const CODEX_WORKSPACE_CONFIG = ["-c", "sandbox_workspace_write.network_access=true"] as const;
 
-// `args` feeds the runner's JSONL parser and `terminalArgs` a terminal someone
-// watches; keep the pair in step when a CLI changes. `authArgs` and
-// `authVerdict` are per vendor because no two CLIs report a login the same way.
-// `resumeArgs` and `sessionFrom` exist where a vendor can resume a session: a
-// resumed turn skips the repo survey, measured at 25-40% of a run's wall-clock.
 export const KNOWN_AGENTS = {
   claude: {
     name: "Claude",
@@ -89,21 +79,14 @@ export const KNOWN_AGENTS = {
       "acceptEdits",
       ...effortFlag(effort),
     ],
-    // acceptEdits covers files only, and non-interactive Claude has nobody to
-    // approve a Bash call, so a command the prompt requires is refused every
-    // time. This allows that command and nothing wider. Codex needs none:
-    // workspace-write already lets it run commands.
     allowArgs: (commands: readonly string[]): string[] => [
       "--allowedTools",
       ...commands.map((command) => `Bash(${command} *)`),
     ],
     activityVerified: true,
-    // Every stream-json event names its session.
     sessionFrom: (event: JsonRecord): string | null =>
       isString(event.session_id) && event.session_id !== "" ? event.session_id : null,
     authArgs: ["auth", "status"],
-    // `claude auth status` prints JSON with a loggedIn boolean. Only that
-    // field decides; any other shape stays unknown.
     authVerdict: (result: ProbeResult): AgentAuth => {
       try {
         const parsed = record(JSON.parse(result.stdout));
@@ -111,9 +94,7 @@ export const KNOWN_AGENTS = {
         if (parsed?.loggedIn === true) return "ok";
 
         if (parsed?.loggedIn === false) return "signed-out";
-      } catch {
-        // Older CLIs may not know the subcommand or may print prose.
-      }
+      } catch {}
 
       return "unknown";
     },
@@ -122,11 +103,6 @@ export const KNOWN_AGENTS = {
     name: "Codex",
     binary: "codex",
     efforts: AGENT_EFFORTS,
-    // Without `--skip-git-repo-check`, codex-cli refuses to run in a project
-    // that isn't a git repository, before it reaches a model: "Not inside a
-    // trusted directory and --skip-git-repo-check was not specified". The
-    // sandbox, `-s workspace-write`, still confines writes to the project, and
-    // in a git repository the flag does nothing.
     args: (
       prompt: string,
       effort: AgentEffort | null = null,
@@ -156,9 +132,6 @@ export const KNOWN_AGENTS = {
       ...images.flatMap((image) => ["-i", image]),
       prompt,
     ],
-    // No sandbox flag here: `codex exec resume` refuses it and inherits the
-    // session's own sandbox, which the first turn set to workspace-write. The
-    // repository check is per invocation, so resume needs the flag of its own.
     resumeArgs: (
       sessionId: string,
       prompt: string,
@@ -179,19 +152,12 @@ export const KNOWN_AGENTS = {
       event.type === "thread.started" && isString(event.thread_id) ? event.thread_id : null,
     activityVerified: true,
     authArgs: ["login", "status"],
-    // `codex login status` exits 0 when logged in and nonzero when not.
     authVerdict: (result: ProbeResult): AgentAuth => (result.code === 0 ? "ok" : "signed-out"),
   },
   cursor: {
     name: "Cursor",
     binary: "cursor-agent",
     efforts: [],
-    // Without `--trust`, print mode stops at a "Workspace Trust Required"
-    // prompt nothing can answer and exits 1 with no events, in any directory
-    // not trusted by hand (cursor-agent 2026.09.02). The project is the one the
-    // user pointed Leglas at, which is all the flag trusts, and the flag is the
-    // only permission a run needs: with it, an edit and a shell command in the
-    // same run both ran.
     args: (
       prompt: string,
       _effort: AgentEffort | null = null,
@@ -202,14 +168,7 @@ export const KNOWN_AGENTS = {
       _effort: AgentEffort | null = null,
       _images: readonly string[] = [],
     ): string[] => ["-p", prompt, "--trust"],
-    // `--resume [chatId]` is documented beside `--continue`, and every
-    // stream-json event carries the `session_id` it takes. Cursor's process
-    // still starts per request, but a resumed turn skips the repo survey, as it
-    // does for Claude and Codex.
     //
-    // Images are accepted and ignored, as in its other argument builders:
-    // `cursor-agent` documents no flag for them, and the capture paths reach it
-    // as text in the prompt.
     resumeArgs: (
       sessionId: string,
       prompt: string,
@@ -226,14 +185,8 @@ export const KNOWN_AGENTS = {
     ],
     sessionFrom: (event: JsonRecord): string | null =>
       isString(event.session_id) && event.session_id !== "" ? event.session_id : null,
-    // Read against cursor-agent 2026.09.02: every event carries the id, a
-    // resume in this argument order answers under the same id and remembers
-    // the earlier turn.
     activityVerified: true,
     authArgs: ["status"],
-    // Both answers read from cursor-agent 2026.09.02, and both exit 0: "✓ Logged
-    // in as <email>" and "Not logged in". The second contains the first's
-    // words, so a "not logged in" or "not signed in" is read first.
     authVerdict: (result: ProbeResult): AgentAuth => {
       if (/not (logged|signed) in/i.test(result.stdout)) return "signed-out";
 
@@ -256,6 +209,7 @@ export type AgentChoice = KnownAgentId | "custom";
  * It gates the runner's one cold rerun after a dead session: rerunning a run
  * that edited can stack half-applied changes, so a vendor whose edits Leglas
  * can't see is never rerun on its own.
+ * @public
  */
 export function activityVerified(agent: AgentChoice): boolean {
   if (agent === "custom") return false;
@@ -298,6 +252,7 @@ const PROBE_TIMEOUT_MS = 3000;
  * that, the endpoint's one in-flight probe would never settle, every later
  * request would wait on it, and the composer's chooser would stop loading for
  * the life of the server.
+ * @public
  */
 export function execProbe(
   binary: string,
@@ -346,6 +301,7 @@ export function execProbe(
  * terminal is missing from the picker and fails to spawn. The inherited PATH
  * stays first, followed only by conventional per-user and system bin
  * directories; detection and execution both use this environment.
+ * @public
  */
 export function agentSearchPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -421,9 +377,7 @@ export async function pathLookup(
         await access(join(entry, `${binary}${extension}`), constants.X_OK);
 
         return true;
-      } catch {
-        // Another PATH entry may still contain the binary.
-      }
+      } catch {}
     }
   }
 
@@ -435,6 +389,7 @@ export async function pathLookup(
  * live. Probes run in parallel, so a call costs the slowest status command,
  * about a second, and callers cache the answer instead of paying it per
  * request.
+ * @public
  */
 export async function detectAgents(
   lookup: BinaryLookup = pathLookup,
@@ -485,11 +440,6 @@ function shownPath(value: JsonValue | undefined, cwd: string): string | null {
   return relative(cwd, value) || ".";
 }
 
-/**
- * The command itself for a status line: the shell wrapper agents put around
- * everything is dropped, and the first 48 characters of its first line say
- * enough ("npm test", "grep -r Hero src").
- */
 function shownCommand(value: JsonValue | undefined): string | null {
   let command = Array.isArray(value)
     ? value.filter((part) => isString(part)).join(" ")
@@ -576,16 +526,6 @@ function codexActivity(event: JsonRecord, cwd: string): string | null {
   return path === null ? null : `editing ${path}`;
 }
 
-/**
- * Cursor reports tool use in `tool_call` events of its own, not inside the
- * assistant message as Claude does. Read against cursor-agent 2026.09.02 rather
- * than its docs: the tool is whichever key ends in `ToolCall` (it sits beside
- * `toolCallId`, `startedAtMs` and `hookAdditionalContexts`), a file change is
- * `editToolCall` with `args.path` (the documented `writeToolCall` is kept in
- * case a version sends it), and `readToolCall` and `shellToolCall` carry
- * `args.path` and `args.command`. Anything else is named without guessing what
- * it did.
- */
 function cursorActivity(event: JsonRecord, cwd: string): string | null {
   if (event.type !== "tool_call") return null;
   const wrapper = record(event.tool_call);
@@ -600,9 +540,6 @@ function cursorActivity(event: JsonRecord, cwd: string): string | null {
   const tool = key.replace(/ToolCall$/, "");
 
   if (tool === "edit" || tool === "write") {
-    // Still "editing" when the path didn't resolve: the runner reads that word
-    // to know a run touched a file, and anything else would let a run that
-    // edited be rerun on top of its own change.
     const path = shownPath(args?.path, cwd);
 
     return path === null ? "editing a file" : `editing ${path}`;
@@ -622,7 +559,7 @@ function cursorActivity(event: JsonRecord, cwd: string): string | null {
   return path === null ? `using ${tool}` : `using ${tool} on ${path}`;
 }
 
-/** Every file a stream line says was edited, relative to `cwd`. Codex shell-command writes don't show up. */
+/** Every file a stream line says was edited, relative to `cwd`. Codex shell-command writes don't show up. @public */
 export function editedFiles(agent: AgentChoice, line: string, cwd: string): string[] {
   let event: JsonRecord | null;
 
@@ -664,21 +601,17 @@ export function editedFiles(agent: AgentChoice, line: string, cwd: string): stri
 
   if (paths.length === 0) return [];
 
-  // The agent may report either side of a symlinked root.
   let root = cwd;
 
   try {
     root = realpathSync(cwd);
-  } catch {
-    // Compared as given.
-  }
+  } catch {}
 
   return paths.flatMap((path) => {
     if (!isString(path) || path === "") return [];
 
     if (!isAbsolute(path)) return [normalize(path)];
 
-    // Outside both roots: keep the absolute path.
     const shown = [relative(cwd, path), relative(root, path)].find(
       (form) => !form.startsWith(".."),
     );
@@ -687,7 +620,7 @@ export function editedFiles(agent: AgentChoice, line: string, cwd: string): stri
   });
 }
 
-/** Reduce one agent JSONL event to a short, user-facing activity label. */
+/** Reduce one agent JSONL event to a short, user-facing activity label. @public */
 export function activityFrom(agent: AgentChoice, line: string, cwd = process.cwd()): string | null {
   let event: JsonRecord | null;
 
@@ -712,6 +645,7 @@ export function activityFrom(agent: AgentChoice, line: string, cwd = process.cwd
  * The session id a JSONL line names, so a later request can resume the
  * conversation instead of surveying again. Only vendors with a resume surface
  * report one; the rest stay null.
+ * @public
  */
 export function sessionFrom(agent: AgentChoice, line: string): string | null {
   if (agent === "custom") return null;
@@ -737,6 +671,7 @@ export function sessionFrom(agent: AgentChoice, line: string): string | null {
  * endpoint answering 529 that was ten attempts over about 200 s, then a
  * nonzero exit. Cursor's lines are read the same way. Codex retries its own
  * requests silently, so a Codex stall stays opaque.
+ * @public
  */
 export function retryFrom(agent: AgentChoice, line: string): RetryNotice | null {
   if (agent !== "claude" && agent !== "cursor") return null;
@@ -793,7 +728,7 @@ export async function readAgentChoice(cwd: string): Promise<SavedAgentChoice> {
   };
 }
 
-/** Save only the fields this choice owns, leaving the watch template and future fields intact. */
+/** Save only the fields this choice owns, leaving the watch template and future fields intact. @public */
 export async function saveAgentChoice(cwd: string, choice: AgentChoiceInput): Promise<void> {
   const config = await readWatchConfig(cwd);
   config.agent = choice.agent;

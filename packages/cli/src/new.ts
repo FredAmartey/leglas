@@ -17,6 +17,7 @@ export type NewPlan = {
  * Params either arrive on the server as a prop or are read from the URL in the
  * browser. The browser form is the fallback, since it works anywhere React
  * does.
+ * @public
  */
 export function detectFramework(packageJson: string | null): Framework {
   if (!packageJson) return "react";
@@ -35,7 +36,7 @@ export function detectFramework(packageJson: string | null): Framework {
   }
 }
 
-/** The surface name becomes a query param, so it has to survive a URL intact. */
+/** The surface name becomes a query param, so it has to survive a URL intact. @public */
 export function surfaceSlug(surface: string): string {
   return surface
     .trim()
@@ -141,8 +142,6 @@ export function ${name}Switch() {
 `;
 }
 
-// The note is a string expression: written straight into JSX, `import { Hero }`
-// and `<Hero />` parsed as code and threw on render.
 function placeholder(label: string, note: string): string {
   return `export function ${label}() {
   return (
@@ -190,12 +189,8 @@ export function planNew(options: {
     },
   ];
 
-  // Shared with every command that writes into .leglas/ so they can't ignore it
-  // differently.
   const gitignore = ignoreEntry(options.gitignore);
 
-  // Not a relative specifier: the depth depends on where the user's component
-  // lives, and a guessed one looks right and doesn't resolve.
   const usage =
     framework === "next"
       ? `<${name}Switch searchParams={await searchParams} />`

@@ -35,9 +35,7 @@ import type { UpdateService, UpdateStatus } from "./update.js";
 import type { RunningWorktree } from "./branches/worktree.js";
 
 import { type JsonRecord } from "./json.js";
-// The interface's side of the live socket, for the one test that needs both.
 import { startLive } from "../../shell/src/net/live.js";
-// The interface's cap on a reference, which the upload route has to share.
 import { REFERENCE_BYTES_CAP } from "../../shell/src/references/references.js";
 
 const running: RunningServer[] = [];
@@ -63,7 +61,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-/** Stand-in dev server. Answers anything with a marker so proxying is visible. */
 function startOrigin(host = "127.0.0.1"): Promise<number> {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
@@ -77,7 +74,6 @@ function startOrigin(host = "127.0.0.1"): Promise<number> {
   });
 }
 
-/** A direction as a test names it; what a project file would default is filled in. */
 type PreviewFields = Pick<Preview, "title" | "url"> & Partial<Preview>;
 
 function configFor(port: number, previews: readonly PreviewFields[] = []): LeglasConfig {
@@ -114,15 +110,8 @@ function fakeLiveHub(initialListening = 0): FakeLiveHub {
   };
 }
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
-/**
- * Bounds a hang, not latency. Watch events and reachability probes arrive when
- * the OS gets to them, and a suite that fails a slow machine teaches people to
- * rerun until it passes. The config's own ceiling sits above this so this
- * message wins.
- */
 const eventually = async (condition: () => Promise<boolean> | boolean): Promise<void> => {
   const deadline = Date.now() + EVENTUALLY_MS;
 
@@ -132,12 +121,6 @@ const eventually = async (condition: () => Promise<boolean> | boolean): Promise<
   }
 };
 
-/**
- * Writes until the watcher reports it. On macOS a directory watch misses a
- * write made as it starts, about two in forty times, and nothing rewrites the
- * file. Rewrites are spaced past the coalescing window, which each event
- * restarts.
- */
 async function writeUntilHeard(path: string, text: string, heard: () => boolean): Promise<void> {
   const deadline = Date.now() + EVENTUALLY_MS;
 
@@ -158,7 +141,6 @@ async function expectConditionalRead(
   const initialBody = await initial.text();
   const initialEtag = initial.headers.get("etag");
 
-  // The validator is opaque (RFC 9110), but it is still a quoted entity-tag.
   expect(initial.status).toBe(200);
   expect(initialEtag).toMatch(/^(W\/)?"[^"]*"$/);
 
@@ -196,7 +178,6 @@ function deferred<T>() {
 }
 
 async function start(options: Parameters<typeof startServer>[0]): Promise<RunningServer> {
-  // Server tests exercise HTTP behavior, not the installed agent CLIs.
   const server = await startServer({
     codexAppServer: null,
     claudeAgentSession: null,
@@ -441,7 +422,6 @@ class ShareTunnelChild extends ChildProcess {
   };
 }
 
-/** Finishes an agent refresh the test holds open. */
 type Refresh = { finish: (() => void) | null };
 
 describe("startServer", () => {
@@ -522,11 +502,9 @@ describe("startServer", () => {
       framable: false,
       refusal: { header: "x-frame-options", value: "DENY" },
     });
-    // A direction served through Leglas is never framed from its own address.
     expect(await (await framing("Aurora")).json()).toEqual({ framable: true });
     expect((await framing("Nobody")).status).toBe(404);
 
-    // A page elsewhere in the same browser cannot make Leglas go and fetch.
     const elsewhere = await fetch(`${server.url}/leglas/api/previews/framing?title=Docs`, {
       headers: { "sec-fetch-site": "cross-site" },
     });
@@ -555,8 +533,6 @@ describe("startServer", () => {
       requests: { id: string; status: string; intent: string; mode: string }[];
     } = await readJson(await fetch(`${server.url}/leglas/api/requests`));
 
-    // The mode travels with the status: a fork leaves its parent's document
-    // alone, so the interface leaves the parent's duplicate verdict alone too.
     expect(first.requests).toMatchObject([
       { id: expect.any(String), status: "queued", intent: "warmer", mode: "variant" },
     ]);
@@ -650,14 +626,10 @@ describe("startServer", () => {
     expect(referenceFiles(cwd)).toEqual([]);
   });
 
-  // The interface refuses a reference above its own cap before uploading it,
-  // so the two limits have to be one number.
   test("takes a reference of exactly the interface's cap, and refuses one byte more", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-reference-cap-"));
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
-    // A real image padded out, sent with its length as a browser sends a file,
-    // so size is the only variable.
     const upload = (bytes: number) =>
       postRawReference(server, { "content-length": String(bytes) }, [
         Buffer.concat([TWO_BY_THREE_PNG, Buffer.alloc(bytes - TWO_BY_THREE_PNG.length)]),
@@ -717,8 +689,6 @@ describe("startServer", () => {
       TWO_BY_THREE_PNG,
     );
     expect(existsSync(join(cwd, uploadedBody.reference.file))).toBe(false);
-    // There is no browser here: the picture still travels, and the request
-    // says why there is no render of the direction or the one beside it.
     expect(body.prompt).toContain("Reference images the user attached");
     expect(body.prompt).toContain(NO_BROWSER);
     expect(queued?.captureNote).toBe(NO_BROWSER);
@@ -741,7 +711,6 @@ describe("startServer", () => {
     expect(body.reference.name).toBe(`..caf${"x".repeat(75)}`);
     expect(body.reference.name).toHaveLength(80);
 
-    // Nothing safe left at all, so it falls back to a plain word.
     const bare = await fetch(`${server.url}/leglas/api/references`, {
       method: "POST",
       headers: { "x-leglas-filename": "\u00e9/\\" },
@@ -863,8 +832,6 @@ describe("startServer", () => {
     expect(response.status).toBe(200);
     expect(body.file).toBe(`.leglas/captures/show/poster-390-${note.annotation.id}.png`);
 
-    // The size reported is the crop's, not the frame's; crop sizing is tested
-    // in capture.test.ts.
     const frame: { width: number; height: number } = await readJson(
       await fetch(`${server.url}/leglas/api/capture`, {
         method: "POST",
@@ -884,8 +851,6 @@ describe("startServer", () => {
   test("capture gives a bounded timeout when the page never loads", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-capture-timeout-"));
 
-    // The deadline fires first; the load's share stays real, so this is only
-    // the abandonment path.
     const server = await start({
       config: configFor(await startOrigin(), [{ title: "Poster", url: "/" }]),
       pool: capturePool(false),
@@ -910,8 +875,6 @@ describe("startServer", () => {
   test("a page that rendered but never fired load is still captured", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-capture-stalled-"));
     const nativeSetTimeout = globalThis.setTimeout;
-    // The load's share lapses at once while the deadline stays real, so the
-    // following capture has all the time it needs.
     // SAFETY: The disconnect test preserves the native callback timer contract while shortening the capture deadline.
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((
       callback: (...args: any[]) => void,
@@ -957,7 +920,6 @@ describe("startServer", () => {
     });
 
     expect(response.status).toBe(200);
-    // The prune runs off the response, so wait for it rather than a fixed beat.
     await eventually(() => !existsSync(stale));
     expect(readdirSync(join(cwd, REFERENCES_DIR))).toHaveLength(1);
   });
@@ -1075,7 +1037,6 @@ describe("startServer", () => {
     } = await readJson(revised);
 
     expect(reworded.note).toBe("looks printed");
-    // Reissued, so a change already holding the old id cannot sweep this.
     expect(reworded.id).not.toBe(annotation.id);
 
     const listed: {
@@ -1092,7 +1053,6 @@ describe("startServer", () => {
 
     expect(gone.status).toBe(404);
 
-    // A body that forgot to say anything must not be read as "say nothing".
     const wordless = await fetch(`${server.url}/leglas/api/annotations/update`, {
       body: JSON.stringify({ id: reworded.id }),
       headers: { "content-type": "application/json" },
@@ -1126,9 +1086,6 @@ describe("startServer", () => {
     expect(posted.status).toBe(400);
   });
 
-  // Pins carry their own words and address, so an empty composer is fine. They
-  // stay after a fork, so send can be pressed twice on the same brief, costing
-  // two provider turns for one piece of work.
   test("a change with notes and no words is still a request, and only once", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-note-request-"));
 
@@ -1172,8 +1129,6 @@ describe("startServer", () => {
     expect(prompt).toContain("path h1");
     expect(prompt).toContain("reading “Tropical”");
 
-    // Pins must be distinguishable from unread ones, and the queue is the only
-    // record of which is which.
     const queue: {
       requests: { notes: string[] }[];
     } = await readJson(await fetch(`${server.url}/leglas/api/requests`));
@@ -1247,8 +1202,6 @@ describe("startServer", () => {
 
     expect((await send("Poster", "make it warmer")).status).toBe(200);
 
-    // The same words at the same direction, as retyping after a stop produces.
-    // Two runs cost two turns and race over one file.
     const repeat = await send("Poster", "  make it warmer  ");
     expect(repeat.status).toBe(409);
     expect(await repeat.json()).toEqual({
@@ -1257,8 +1210,6 @@ describe("startServer", () => {
       error: "That exact change to Poster is already waiting.",
     });
 
-    // Anything but an exact repeat still queues: another change to the same
-    // direction, or the same change to another.
     expect((await send("Poster", "make it colder")).status).toBe(200);
     expect((await send("Hero", "make it warmer")).status).toBe(200);
 
@@ -1290,7 +1241,6 @@ describe("startServer", () => {
 
     expect(refused.status).toBe(400);
 
-    // Nothing was queued on the way to being refused.
     const body: {
       requests: unknown[];
     } = await readJson(await fetch(`${server.url}/leglas/api/requests`));
@@ -1314,32 +1264,23 @@ describe("startServer", () => {
         body: JSON.stringify({ title: "Poster", intent: "warmer", mode }),
       });
 
-    // No mode named, so the safe one: the other overwrites the direction being
-    // compared.
     const implied = await send();
     expect(implied.status).toBe(200);
     const forked: { prompt: string; mode: string } = await readJson(implied);
     expect(forked.mode).toBe("variant");
     expect(forked.prompt).toContain("add a new design direction based on");
-    // The interface always names its mode, and naming the default is the same
-    // request again: refused as a copy, not as a mode it does not know.
     expect((await send("variant")).status).toBe(409);
 
-    // Forking and rewriting are different work, so this is a second request,
-    // not a copy.
     const asked = await send("replace");
     expect(asked.status).toBe(200);
     const replaced: { prompt: string; mode: string } = await readJson(asked);
     expect(replaced.mode).toBe("replace");
     expect(replaced.prompt).toContain('change only the "Poster" design direction');
 
-    // A genuine repeat is still refused.
     expect((await send("replace")).status).toBe(409);
   });
 
   test("a verdict inherited from an earlier process is still actionable", async () => {
-    // Nothing ran here: the queue arrived with a request an earlier process
-    // failed, which must not read as picked-up.
     const cwd = mkdtempSync(join(tmpdir(), "leglas-inherited-"));
     mkdirSync(join(cwd, ".leglas"), { recursive: true });
     writeFileSync(
@@ -1413,7 +1354,6 @@ describe("startServer", () => {
 
   test("reports available agents and round-trips the saved choice", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-agent-api-"));
-    // Injected so the test never spawns real vendor CLIs to ask about logins.
     let probes = 0;
 
     const server = await start({
@@ -1492,7 +1432,6 @@ describe("startServer", () => {
     });
     const known: typeof initial = await readJson(await fetch(`${server.url}/leglas/api/agents`));
     expect(known).toMatchObject({ choice: "codex", customRun, effort: "high" });
-    // Three reads, one probe: the login answer is served from the cache.
     expect(probes).toBe(1);
 
     await fetch(`${server.url}/leglas/api/agents?refresh=1`);
@@ -1530,8 +1469,6 @@ describe("startServer", () => {
   });
 
   test("the composer can ask for the saved agent to be warmed", async () => {
-    // Intent, not selection, pays for a vendor process: the shell asks here
-    // when the composer takes focus, and nothing warms at boot.
     const cwd = mkdtempSync(join(tmpdir(), "leglas-agent-warm-intent-"));
     await saveAgentChoice(cwd, { agent: "claude" });
     const warm = vi.fn(async () => {});
@@ -1560,7 +1497,6 @@ describe("startServer", () => {
     expect(await response.json()).toEqual({ ok: true });
     expect(warm).toHaveBeenCalledOnce();
 
-    // With nothing chosen any more, asking is a harmless no-op.
     writeFileSync(join(cwd, ".leglas/watch.json"), "{}\n");
     const unchosen = await fetch(`${server.url}/leglas/api/agents/warm`, { method: "POST" });
     expect(unchosen.status).toBe(200);
@@ -1630,8 +1566,6 @@ describe("startServer", () => {
       agents: typeof initial;
     } = await readJson(await fetch(`${server.url}/leglas/api/agents`));
 
-    // The second detector never resolves, so getting this answer proves the
-    // routine request didn't wait behind it.
     expect(stale.agents).toEqual(initial);
     expect(probes).toBe(2);
 
@@ -1742,7 +1676,6 @@ describe("startServer", () => {
       quietSince: null,
     });
 
-    // Naming a request that is not the running one is a refusal, not a stop.
     const mismatched = await fetch(`${server.url}/leglas/api/requests/cancel`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1766,8 +1699,6 @@ describe("startServer", () => {
       if (body.agent.running) await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
-    // A stop is its own state and names who did it, so the interface can't
-    // dress it up as a provider failure.
     expect(body.requests[0]?.status).toBe("cancelled");
     expect(body.requests[0]?.failure).toEqual({
       code: "cancelled",
@@ -1833,12 +1764,9 @@ describe("startServer", () => {
     expect(retried?.attachments?.[0]?.file).toBe(`.leglas/captures/${retried?.id}/frame.png`);
     expect(readFileSync(join(cwd, retried?.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
     expect(existsSync(join(cwd, CAPTURES_DIR, "old-id"))).toBe(false);
-    // Watch, a custom command and `requests --json` read the prompt as text, so
-    // its paths must follow the files.
     expect(retried?.prompt).toContain(`.leglas/captures/${retried?.id}/frame.png`);
     expect(retried?.prompt).not.toContain("old-id");
 
-    // One that never got a capture goes back as it was.
     expect((await retry("bare-id")).status).toBe(200);
     const bare = (await readRequests(cwd)).find((entry) => entry.title === "Ledger");
     expect(bare?.id).not.toBe("bare-id");
@@ -1900,8 +1828,6 @@ describe("startServer", () => {
   });
 
   test("an agent counts as attached while its heartbeat is fresh, and not once it stops", async () => {
-    // Only Date is faked: the sockets are real, and faking their timers would
-    // stall the request.
     const origin = await startOrigin();
     vi.useFakeTimers({ toFake: ["Date"] });
 
@@ -1927,14 +1853,12 @@ describe("startServer", () => {
       expect((await beat(true)).status).toBe(200);
       expect(await attached()).toBe(true);
 
-      // One missed beat is still attached: watch beats every two seconds.
       vi.setSystemTime(new Date("2026-01-01T00:00:05Z"));
       expect(await attached()).toBe(true);
 
       vi.setSystemTime(new Date("2026-01-01T00:00:07Z"));
       expect(await attached()).toBe(false);
 
-      // A watcher shutting down detaches at once rather than aging out.
       await beat(true);
       expect(await attached()).toBe(true);
       await beat(false);
@@ -2016,16 +1940,11 @@ describe("startServer", () => {
     } = await readJson(res);
 
     expect(res.status).toBe(200);
-    // What the config said, as the rail needs it: where it lives, its name and
-    // the author's note.
     expect(body.previews).toMatchObject([
       { title: "Wave", url: "/?v-hero=wave", note: "Client artwork", tags: ["Hero"] },
     ]);
-    // The project, so saved layout survives a port change.
     expect(body.project).toBe("/work/app");
-    // Expensive apps turn off scanning unopened previews.
     expect(body.scanPreviews).toBe(false);
-    // A startup warning does not make the config invalid.
     expect(body.warnings).toEqual(["Port 3000 may belong to another project."]);
     expect(body.errors).toEqual([]);
   });
@@ -2043,9 +1962,6 @@ describe("startServer", () => {
     });
   });
 
-  // `sendConditionalJson` hashes the bytes it sends, and the config read above
-  // proves a changed body changes the etag. Each read the shell polls goes
-  // through it; a route that builds its own etag needs that check of its own.
   test.each(["requests", "annotations", "health"])(
     "answers /api/%s conditionally",
     async (route) => {
@@ -2144,8 +2060,6 @@ describe("startServer", () => {
     const branchUrl = new URL(String(ready.previews[0]?.url));
     expect(branchUrl.pathname).toBe("/direction");
     expect(branchUrl.port).not.toBe("4312");
-    // The rail hears that it became ready, only ever as config; the steps along
-    // the way are the branch's business.
     expect(live.changes.length).toBeGreaterThan(nudgedBeforeReady);
     expect(new Set(live.changes)).toEqual(new Set(["config"]));
   });
@@ -2223,8 +2137,6 @@ describe("startServer", () => {
   });
 
   test("a late file draft can be cleared before it can be shown on the rail", async () => {
-    // An agent runs `leglas add` with the interface open; the rail polls this,
-    // so the direction appears without a restart.
     const cwd = mkdtempSync(join(tmpdir(), "leglas-live-"));
     mkdirSync(join(cwd, ".leglas"));
     const config = configFor(await startOrigin(), [{ title: "Current", url: "/" }]);
@@ -2241,8 +2153,6 @@ describe("startServer", () => {
       JSON.stringify({
         previews: [
           { title: "Aurora", url: "/?v-hero=aurora" },
-          // A file preview needs the mount boot builds, so it must not join
-          // live and render broken.
           { title: "Paper", file: ".leglas/pages/paper.html" },
         ],
       }),
@@ -2363,8 +2273,6 @@ describe("startServer", () => {
       JSON.stringify({ directions: [{ key: "hero-aurora", attempts: [{ title: "Aurora" }] }] }),
     );
 
-    // Local previews are part of the boot config in a real process; the
-    // endpoint must still drop one from the live payload at once.
     const config = configFor(await startOrigin(), [
       { title: "Current", url: "/" },
       { title: "Aurora", url: "/?v-hero=aurora", local: true },
@@ -2453,7 +2361,6 @@ describe("startServer", () => {
       return body.errors;
     };
 
-    // Untouched, so nothing is stale.
     expect(await read()).toEqual(["existing config error"]);
 
     writeFileSync(configPath, JSON.stringify({ changed: true }));
@@ -2495,8 +2402,6 @@ describe("startServer", () => {
     );
   });
 
-  // Vite on macOS listens on ::1 alone, and a started app's address is the one
-  // that answered.
   test.each([
     ["127.0.0.1", "127.0.0.1"],
     ["::1", "[::1]"],
@@ -2525,9 +2430,6 @@ describe("startServer", () => {
     expect(body.reachable).toBe(false);
   });
 
-  // Only that a write reaches the wire, as "requests": annotations ride the
-  // same channel, never a fourth kind. How many nudges a burst makes depends
-  // on OS delivery; coalescing is proven with a driven clock in live.test.ts.
   test.each([
     ["requests.json", '{"requests":[]}\n'],
     ["annotations.json", '{"annotations":[]}\n'],
@@ -2565,8 +2467,6 @@ describe("startServer", () => {
 
   test("passes runner state changes to the requests channel", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-live-runner-"));
-    // An agent that takes a second to exit, so a stop changes the runner's
-    // state before the queue records the ending.
     await saveAgentChoice(cwd, {
       agent: "custom",
       run: `node -e "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 1000)); setInterval(() => {}, 1000)" {prompt}`,
@@ -2589,9 +2489,6 @@ describe("startServer", () => {
       return body.agent.running;
     });
 
-    // Let the queue file's own nudges land first, since they'd say "requests"
-    // regardless. Quiet for twice the coalescing window means none are still
-    // coming.
     let settled = -1;
 
     while (settled !== live.changes.length) {
@@ -2619,10 +2516,6 @@ describe("startServer", () => {
     const live = fakeLiveHub(1);
     await start({ config: configFor(targetPort), port: 0, live, healthProbeMs: 10 });
 
-    // The first probe sets the baseline and emits nothing; probes never
-    // overlap, so a second one means the first's verdict is recorded. A fixed
-    // wait would lose the flip when a loaded machine holds the first probe
-    // until the target has closed.
     await eventually(() => probes >= 2);
     expect(live.changes).toEqual([]);
 
@@ -2655,7 +2548,6 @@ describe("startServer", () => {
     expect(connections).toBe(0);
     expect(live.changes).toEqual([]);
 
-    // The same probe, ticking all along: one viewer and it reaches the target.
     live.setListening(1);
     await eventually(() => connections > 0);
 
@@ -2669,7 +2561,6 @@ describe("startServer", () => {
     const res = await fetch(`${server.url}/pricing`);
 
     expect(await res.text()).toBe("<h1>app:/pricing</h1>");
-    // The root too, since previews are usually relative to it.
     expect(await (await fetch(`${server.url}/`)).text()).toBe("<h1>app:/</h1>");
   });
 
@@ -2718,7 +2609,6 @@ describe("startServer", () => {
     const page = await res.text();
 
     expect(res.status).toBe(200);
-    // Leglas's own page, saying why there is no interface, not the app behind it.
     expect(page).toMatch(/not been\s+built/);
     expect(page).not.toContain("<h1>app:");
   });
@@ -2811,15 +2701,12 @@ describe("startServer", () => {
     expect(required(created.share.grants[0]).localUrl).toMatch(
       new RegExp(`^http://127\\.0\\.0\\.1:${created.share.sharePort}/leglas/s/[A-Za-z0-9_-]{32}$`),
     );
-    // Asked for nothing, so viewers reach the whole app, and the interface and
-    // `leglas share` are told so.
     expect(created.share.reach).toBe("open");
     expect(created.share.tunnel).toEqual({ status: "none" });
 
     const cookie = await enterShare(required(created.share.grants[0]).localUrl);
     const remote = `http://127.0.0.1:${created.share.sharePort}`;
 
-    // The entry answers HEAD too, so a link checker sees a live link.
     expect(await readJson(await fetch(server.url + "/leglas/api/decisions"))).toEqual({
       entries: [{ name: "winter", markdown: "Winner" }],
     });
@@ -2843,9 +2730,6 @@ describe("startServer", () => {
       viewer: { scope: string; layout: ReturnType<typeof shareLayout> };
     } = await readJson(await fetch(`${remote}/leglas/api/config`, { headers: { cookie } }));
 
-    // Nothing naming the sharer's machine reaches a viewer: the project id is
-    // normally the config's absolute path, and health names the working
-    // directory and dev server address.
     expect(viewerConfig.project).toMatch(/^share:[0-9a-f-]{36}$/);
     expect(viewerConfig.devServer).toBe("");
     expect(JSON.stringify(viewerConfig)).not.toContain(cwd);
@@ -2889,8 +2773,6 @@ describe("startServer", () => {
         await fetch(`${remote}/leglas/files/paper/index.html`, { headers: { cookie } })
       ).text(),
     ).toContain("paper direction");
-    // A mount is a whole directory under a guessable slug: only shared
-    // directions' mounts answer, and never a dotfile.
     expect(
       (await fetch(`${remote}/leglas/files/draft/index.html`, { headers: { cookie } })).status,
     ).toBe(403);
@@ -2898,9 +2780,6 @@ describe("startServer", () => {
       403,
     );
 
-    // Dev servers mount routes that act on the machine (Vite's editor launcher
-    // opens a file on the sharer's computer). Refused before the proxy, and so
-    // is a service worker, which would outlive the share.
     for (const control of [
       "/__open-in-editor?file=src/main.tsx:1:1",
       "/__nextjs_launch-editor?file=src/main.tsx",
@@ -2921,11 +2800,8 @@ describe("startServer", () => {
         })
       ).status,
     ).toBe(403);
-    // The sharer's own listener is untouched by any of it.
     expect((await fetch(`${server.url}/__open-in-editor`)).status).toBe(200);
 
-    // An app's live-reload socket is a two-way channel into the dev server, so
-    // only the interface's socket upgrades on the share listener.
     await expect(
       new Promise<string>((resolve, reject) => {
         const socket = net.connect(created.share.sharePort, "127.0.0.1", () => {
@@ -2965,7 +2841,6 @@ describe("startServer", () => {
     expect(required(updated.share.grants[0]).localUrl).toBe(
       required(created.share.grants[0]).localUrl,
     );
-    // Viewers read the config, so an update nudges that too.
     expect(live.changes.at(-1)).toBe("config");
 
     const stopped = await postShare(server, {}, "/stop");
@@ -3084,9 +2959,6 @@ describe("startServer", () => {
     await eventually(async () => (await status()).tunnel.url !== undefined);
     expect((await status()).tunnel.status).toBe("starting");
 
-    // The sharer's resolver may never see the name; a viewer arriving through
-    // the tunnel proves the link works. The sharer opening their own local link
-    // proves nothing.
     const cookie = await enterShare(required(created.share.grants[0]).localUrl);
     const local = await openViewerSocket(created.share.sharePort, cookie);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -3146,19 +3018,14 @@ describe("startServer", () => {
         resolve();
       });
 
-      // The server destroys this socket on shutdown; without a handler the
-      // reset is an unhandled exception.
       socket.on("error", () => {});
     });
 
-    // The assertion is that this resolves: an upgraded socket detaches from its
-    // server, so close() hangs unless sockets are tracked.
     await expect(server.close()).resolves.toBeUndefined();
     running.length = 0;
   });
 });
 
-/** An update service that answers without touching npm. */
 function updateService() {
   const status: UpdateStatus = {
     version: "1.0.0",
@@ -3209,8 +3076,6 @@ describe("update routes", () => {
     return start(options);
   }
 
-  // Each package's tests fake the other half of the live protocol, which is
-  // how the shell dropped update frames with both suites green. This runs both.
   test("an announced update reaches the interface's update listener", async () => {
     const updates = updateService();
     const server = await bootUpdates(updates);
@@ -3219,7 +3084,6 @@ describe("update routes", () => {
     live.on("update", () => (heard += 1));
 
     try {
-      // Deadlines bound a hang on a loaded machine; they are not about speed.
       await vi.waitFor(() => expect(live.connected).toBe(true), { timeout: 15_000 });
       updates.onChange.mock.calls[0]![0]();
       await vi.waitFor(() => expect(heard).toBe(1), { timeout: 15_000 });
@@ -3400,8 +3264,6 @@ describe("update routes", () => {
 });
 
 describe("mutation trust", () => {
-  // Every route that changes something is a POST today; one added later with
-  // another method is behind the guard too. Leglas never sends itself OPTIONS.
   test.each(["PUT", "PATCH", "DELETE", "OPTIONS"])(
     "a cross-origin %s to the API is refused before any route sees it",
     async (method) => {
@@ -3415,8 +3277,6 @@ describe("mutation trust", () => {
         ok: false,
         error: "Cross-origin API mutations are refused.",
       });
-      // From Leglas's own page, or a local client with no origin, the request
-      // reaches the routes; a read is a read from anywhere.
       expect((await fetch(api, { method, headers: { origin: server.url } })).status).toBe(404);
       expect((await fetch(api, { method })).status).toBe(404);
       expect((await fetch(api, { headers: { origin: "https://other.example" } })).status).toBe(200);
@@ -3433,22 +3293,16 @@ describe("mutation trust", () => {
   };
 
   test("an origin-less request is trusted only from the machine itself", () => {
-    // Every shape Node reports for the machine itself.
     for (const peer of ["127.0.0.1", "127.0.0.53", "::1", "::ffff:127.0.0.1"]) {
       expect(isTrustedMutation(request({ host: "localhost:4100" }, peer)), peer).toBe(true);
     }
 
     expect(isTrustedMutation(request({ host: "localhost:4100" }, undefined))).toBe(false);
-    // A curl from across the LAN sends no Origin, and the API now decides what
-    // runs on this machine.
     expect(isTrustedMutation(request({ host: "192.168.1.20:4100" }, "192.168.1.44"))).toBe(false);
     expect(isTrustedMutation(request({ host: "desk.local:4100" }, "192.168.1.44"))).toBe(false);
   });
 
   test("a forged Origin does not make a network peer a browser", () => {
-    // Origin is browser-enforced, so a raw client sends anything. Matching
-    // headers from a non-loopback socket prove nothing; the socket decides and
-    // headers only narrow.
     expect(
       isTrustedMutation(
         request({ host: "192.168.1.20:4100", origin: "http://192.168.1.20:4100" }, "192.168.1.44"),
@@ -3473,9 +3327,6 @@ describe("what a capture may resolve", () => {
       pool: capturePool(),
     });
 
-    // Registered while running, as an agent does. A file needs the mount boot
-    // builds, so the rail holds it until restart and a capture would show the
-    // wrong page.
     mkdirSync(join(cwd, ".leglas"), { recursive: true });
     writeFileSync(join(cwd, "fresh.html"), "<h1>fresh</h1>");
     writeFileSync(
@@ -3496,7 +3347,6 @@ describe("what a capture may resolve", () => {
 
     expect(fresh.status).toBe(404);
 
-    // A plain URL added the same way joins at once, as it does in the rail.
     const live = await fetch(`${server.url}/leglas/api/capture`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -3509,8 +3359,6 @@ describe("what a capture may resolve", () => {
   test("the same words against a different comparison or picture are not a duplicate", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-request-duplicate-context-"));
 
-    // No browser on purpose: a repeat is a repeat of the ask, caught whether or
-    // not its capture worked.
     const server = await start({
       config: configFor(await startOrigin(), [
         { title: "Poster", url: "/" },
@@ -3531,17 +3379,13 @@ describe("what a capture may resolve", () => {
     expect(
       (await send({ title: "Poster", intent: "like the other one", compare: "Ledger" })).status,
     ).toBe(200);
-    // Exactly the same request, the retype-after-stop shape.
     expect(
       (await send({ title: "Poster", intent: "like the other one", compare: "Ledger" })).status,
     ).toBe(409);
-    // The same words meaning a different other one.
     expect(
       (await send({ title: "Poster", intent: "like the other one", compare: "Hero" })).status,
     ).toBe(200);
-    // The same words with nothing alongside.
     expect((await send({ title: "Poster", intent: "like the other one" })).status).toBe(200);
-    // A picture is part of the ask too, by identity, not count.
     mkdirSync(join(cwd, REFERENCES_DIR), { recursive: true });
 
     const paste = (id: string) =>
@@ -3559,7 +3403,6 @@ describe("what a capture may resolve", () => {
     expect((await send({ title: "Poster", intent: "like this", references: ["r2"] })).status).toBe(
       200,
     );
-    // A pruned picture refuses the send rather than silently dropping out.
     const gone = await send({ title: "Poster", intent: "like that", references: ["r9"] });
     expect(gone.status).toBe(410);
     const body: { error: string } = await readJson(gone);
@@ -3575,19 +3418,7 @@ describe("what a capture may resolve", () => {
   });
 });
 
-/**
- * Every route with a body reads fields straight off the parse, and `null` is
- * valid JSON. Four characters threw in a listener nothing awaited, which takes
- * down the process (interface, queue writer and any run) from any loopback
- * client.
- */
 describe("a body that is not an object", () => {
-  /**
-   * The routes are read out of the server, not listed. A hand-kept list missed
-   * a route written after it within one release. A new POST route is covered as
-   * soon as it's written; one that takes something else must say so below, with
-   * a reason.
-   */
   const NOT_A_JSON_OBJECT = {
     "/api/references": "takes raw image bytes",
     "/api/agents/warm": "takes nothing at all",
@@ -3598,8 +3429,6 @@ describe("a body that is not an object", () => {
   };
 
   const routes = (): string[] => {
-    // Whitespace collapsed, since the formatter wraps a long condition across
-    // lines and a route split that way would go unseen.
     let source = readFileSync(join(import.meta.dirname, "server.ts"), "utf8").replace(/\s+/g, " ");
     const single = /path === `\$\{LEGLAS_PREFIX\}(?<route>\/[^`]*)` && req\.method === "POST"/g;
 
@@ -3614,9 +3443,6 @@ describe("a body that is not an object", () => {
       }
     }
 
-    // A route could also test its method another way. Every body read goes
-    // through `req.on("data"`, readShareBody or readGenerationBody, so those
-    // are counted too; two listeners belong to the helpers.
     const readers =
       (source.match(/req\.on\("data"/g) ?? []).length -
       2 +
@@ -3638,7 +3464,6 @@ describe("a body that is not an object", () => {
       "a body reader the scan cannot see",
     ).toHaveLength(readers);
 
-    // Any POST left is a route this scan cannot read, and so never tests.
     source = source.replace(single, "").replace(grouped, "");
     expect(source.match(/req\.method === "POST"/g), "a POST route the scan cannot read").toBeNull();
 
@@ -3656,7 +3481,6 @@ describe("a body that is not an object", () => {
     });
 
     for (const route of routes()) {
-      // Not JSON at all goes the same way as JSON that is not an object.
       for (const nonsense of ["{", "null", '"a string"', "[]", "7", "true"]) {
         const answer = await fetch(`${server.url}/leglas${route}`, {
           body: nonsense,
@@ -3672,7 +3496,6 @@ describe("a body that is not an object", () => {
       }
     }
 
-    // Still up, which is the whole point.
     expect((await fetch(`${server.url}/leglas/api/requests`)).status).toBe(200);
   });
 });

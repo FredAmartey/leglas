@@ -80,11 +80,6 @@ function string(value: JsonValue | undefined): string | null {
   return isString(value) && value !== "" ? value : null;
 }
 
-/**
- * One turn through the small child-process surface the runner uses. The real
- * child is the long-lived app-server; this stream ends with the turn, and
- * kill() maps to turn/interrupt.
- */
 class CodexTurnChild implements RunnerChild {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -175,12 +170,6 @@ class PersistentCodexAppServer implements CodexTurnRunner {
     private readonly requestTimeoutMs: number,
   ) {}
 
-  /**
-   * Counts every ask for a warm process. warm() and release() aren't awaited
-   * and race both ways: a release must outlast a warm queued behind its reset,
-   * and stand down for a warm asked for after it began. A queued warm restarts
-   * through start(), so waiting doesn't count as a new ask.
-   */
   private generation = 0;
 
   warm(_sessionId: string | null = null): Promise<void> {
@@ -304,9 +293,6 @@ class PersistentCodexAppServer implements CodexTurnRunner {
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error));
 
-      // Once turn/start is written, a missing response is ambiguous: the
-      // app-server may already be editing. Don't hand the failure to the CLI
-      // fallback until that process is gone.
       if (signal?.aborted || turnSubmitted) {
         const current = process ?? this.process;
 
@@ -321,15 +307,7 @@ class PersistentCodexAppServer implements CodexTurnRunner {
     }
   }
 
-  /**
-   * Ends the app-server process but keeps the transport. Called after an idle
-   * spell; the next warm() spawns again and resumes a held thread through
-   * `thread/resume`.
-   */
   async release(): Promise<void> {
-    // A warm() queued behind an earlier reset can install a process after it
-    // settles. Keep going until nothing runs or resets, unless a newer warm was
-    // asked for, which wins.
     const asOf = this.generation;
 
     for (;;) {
@@ -402,10 +380,7 @@ class PersistentCodexAppServer implements CodexTurnRunner {
     void this.requestRaw("turn/interrupt", {
       threadId: active.threadId,
       turnId: active.turnId,
-    }).catch(() => {
-      // The runner's grace timer escalates to SIGKILL if the turn doesn't
-      // finish, so a failed interrupt needs no second path.
-    });
+    }).catch(() => {});
   }
 
   private receive(process: AppServerProcess, line: string): void {

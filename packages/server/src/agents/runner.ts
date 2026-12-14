@@ -42,18 +42,10 @@ const OUTPUT_LINES = 20;
  * vendor process plus every MCP server the user configured, close to 600MB with
  * a handful of them. Five minutes covers reading two directions and coming back
  * to the composer.
+ * @public
  */
 export const IDLE_RELEASE_MS = 5 * 60_000;
 
-/**
- * How long a stopped run has to end before Leglas stops waiting. An agent that
- * honours SIGTERM is gone in under a second, and a spawned agent's whole
- * process group gets the signal. This bounds the run that doesn't end: a CLI
- * that traps the signal, a transport turn that ignores its interrupt, or a
- * stray process holding the output pipe so "close" never comes. Without it such
- * a run wedges the runner for good. Escalation only follows a stop, the user's
- * or the silence ceiling's.
- */
 const CANCEL_GRACE_MS = 5000;
 
 export type RunnerState = {
@@ -147,7 +139,6 @@ type ResolvedCommand = {
   prompt: string;
   effort: AgentEffort | null;
   sessionId: string | null;
-  /** True when the argv continues a saved session instead of starting cold. */
   resumed: boolean;
   images: readonly string[];
 };
@@ -156,11 +147,6 @@ type ObservedTurn = { sessionId: string | null; edited: boolean; retry: RetryNot
 
 type ChildOutcome = { ok: true; code: number } | { ok: false; error: string };
 
-/**
- * How many requests share one vendor session before a fresh one. Each resumed
- * turn sends the whole conversation back, so an unbounded session makes each
- * request dearer; eight keeps the discount and caps the cost.
- */
 const SESSION_TURNS_CAP = 8;
 
 function resolveCommand(
@@ -172,8 +158,6 @@ function resolveCommand(
 ): ResolvedCommand | null {
   if (choice.agent === null) return null;
 
-  // A custom template is the user's own command and permissions; nothing is
-  // appended to it.
   if (choice.agent === "custom") {
     if (choice.run === null) return null;
     const parsed = parseTemplate(choice.run);
@@ -257,6 +241,7 @@ function defaultSpawn(
  * Runs queued requests through the chosen local agent, one at a time. An
  * attached watcher goes first, since it already shows the agent's output in a
  * terminal and a second agent would edit the same tree.
+ * @public
  */
 export function startRunner(options: RunnerOptions): RunningAgent {
   const spawn = options.spawn ?? defaultSpawn;
@@ -290,7 +275,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
   const setLater =
     options.setTimeout ??
     ((callback: () => void, milliseconds: number) => {
-      // Unrefed, so a grace period counting down never keeps the process alive.
       setTimeout(callback, milliseconds).unref?.();
     });
 
@@ -316,9 +300,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
 
   let stopped = false;
   let ticking: Promise<void> | null = null;
-  // Requests can land while the previous tick removes its finished entry.
-  // Nudges are counted, not coalesced: each queued addition gets one immediate
-  // successor tick, never overlapping the active agent.
   let pendingNudges = 0;
   let stopPromise: Promise<void> | null = null;
 
@@ -327,25 +308,18 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     requestId: string;
     cancelled: boolean;
     controller: AbortController;
-    /** Settle the run as stopped without waiting for the child's streams. */
     abandon: () => void;
-    /** When the agent last produced a line of output, or started. */
     heardAt: number;
-    /** True once Leglas has ended the run for saying nothing. */
     silenced: boolean;
-    /** True when the child is a spawned process leading its own group, not a transport's turn. */
     spawned: boolean;
   } | null = null;
 
-  /** Which vendor the run in flight is on, so a switch never tears it down. */
   let activeAgent: AgentChoice | null = null;
-  /** The vendor last asked for, which is the one worth keeping warm. */
   let desiredAgent: AgentChoice | null = null;
 
   const transportFor = (agent: AgentChoice) =>
     agent === "codex" ? codexAppServer : agent === "claude" ? claudeAgentSession : null;
 
-  /** Let go of every transport but one, never the one with a run in flight. */
   const releaseAllBut = (keep: AgentChoice | null) => {
     for (const other of ["codex", "claude"] as const) {
       if (other === keep) continue;
@@ -357,11 +331,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     }
   };
 
-  /**
-   * Releases every transport after an idle spell. A generation counter, not a
-   * cleared timer: the injected setTimeout returns nothing, and an unref'd real
-   * one can fire and be ignored.
-   */
   let idleGeneration = 0;
 
   const armIdleRelease = () => {
@@ -370,7 +339,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     setLater(() => {
       if (generation !== idleGeneration || stopped) return;
 
-      // A run in flight is what the process is for; check again later.
       if (active !== null) {
         armIdleRelease();
 
@@ -383,33 +351,18 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     }, IDLE_RELEASE_MS);
   };
 
-  /**
-   * Warms one vendor and releases the other. Paid on intent (an agent chosen,
-   * the composer focused), never at boot, since a saved choice isn't a request.
-   * One transport at a time; a quick switch back costs a re-warm hidden behind
-   * typing.
-   */
   const prepare = (agent: AgentChoice): void => {
     if (stopped) return;
     desiredAgent = agent;
     releaseAllBut(agent);
-    // Warmed for the conversation the next request continues, so a released
-    // session is loaded again before Enter.
     void transportFor(agent)
       ?.warm(resumable(agent))
       .catch(() => {});
     armIdleRelease();
   };
 
-  /**
-   * The vendor session each agent may continue, in memory on purpose: one
-   * outliving the process would be stale, and the vendor may have cleaned it
-   * up. Dropped on any failure or cancel so a wedged conversation can't taint
-   * later requests.
-   */
   const sessions = new Map<AgentChoice, { id: string; turns: number }>();
 
-  /** The session the next request on this vendor continues, if any. */
   const resumable = (agent: AgentChoice): string | null => {
     const session = sessions.get(agent);
 
@@ -435,22 +388,12 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     if (lines.length > OUTPUT_LINES) lines.splice(0, lines.length - OUTPUT_LINES);
   };
 
-  /**
-   * Writes the verdict where the interface and the next process can read it,
-   * and puts the agent's last words in Leglas's terminal. The output stays
-   * here: vendor logs can carry a prompt, a path or a token.
-   */
   const reportFailure = async (
     request: PendingRequest,
     failure: Failure,
     lines: readonly string[],
   ): Promise<void> => {
-    await markFailed(options.cwd, request.id, failure).catch(() => {
-      // The queue is unwritable; the in-memory record still stops a rerun for
-      // this process's life.
-    });
-    // The in-memory verdict must not show before the durable one: consumers
-    // read failedIds as "the queue is ready".
+    await markFailed(options.cwd, request.id, failure).catch(() => {});
     failed.add(request.id);
 
     if (failure.code === "cancelled") {
@@ -490,17 +433,12 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       spawned: false,
     };
 
-    // Cancellation must exist before an embedded transport starts. Warming,
-    // thread creation and turn start all await vendor work before there's a
-    // child to signal, so without this Stop would be a no-op.
     active = current;
     activeAgent = resolved.agent;
 
     const cancelled = (): ChildOutcome => ({ ok: false, error: "cancelled" });
     const silent = (): ChildOutcome => ({ ok: false, error: "silent" });
 
-    // Any line on either stream means the agent is still there. State only
-    // changes while a notice shows, so a chatty run costs nothing extra.
     const heard = () => {
       current.heardAt = now();
 
@@ -523,11 +461,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       );
 
       return new Promise<RunnerChild>((resolve, reject) => {
-        // A compliant transport rejects only after its startup cleanup ends.
-        // The grace path tears down the process of one that ignores its abort,
-        // so the queue never advances while a late process can still appear.
-        // Released, not closed: closing it would leave every later run on the
-        // cold CLI path.
         current.abandon = () => {
           void persistent
             .release()
@@ -540,9 +473,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
             if (controller.signal.aborted) {
               try {
                 child.kill("SIGKILL");
-              } catch {
-                // The transport already finished its own cancellation.
-              }
+              } catch {}
 
               reject(new Error("cancelled"));
 
@@ -556,7 +487,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       });
     };
 
-    // Its own process group, so a stop reaches whatever the agent started too.
     const spawnAgent = (): RunnerChild => {
       const child = spawn(resolved.command, resolved.args, {
         cwd: options.cwd,
@@ -576,14 +506,10 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       try {
         child = persistent !== null ? await startPersistent() : spawnAgent();
       } catch (error) {
-        // A transport ended for silence must not fall back to the CLI behind
-        // it, which would ask the same unanswered question.
         if (current.silenced) return silent();
 
         if (current.cancelled || stopped || controller.signal.aborted) return cancelled();
 
-        // A missing SDK, older Codex or failed handshake keeps the plain vendor
-        // CLI path.
         if (persistent !== null) {
           try {
             child = spawnAgent();
@@ -606,9 +532,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       if (current.cancelled || stopped || controller.signal.aborted) {
         try {
           signalChild(current, "SIGTERM");
-        } catch {
-          // The run is already classified as cancelled below.
-        }
+        } catch {}
 
         return current.silenced ? silent() : cancelled();
       }
@@ -632,7 +556,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
         if (activity !== null) {
           if (activity.startsWith("editing")) observed.edited = true;
 
-          // Any new activity ends the wait.
           if (active === current) {
             setState((value) => ({ ...value, activity, waiting: null }));
           }
@@ -657,9 +580,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
 
         current.abandon = () => settle(current.silenced ? silent() : cancelled());
 
-        // An error on the way out, such as a signal Node couldn't deliver,
-        // belongs to the ending Leglas chose. Only an unasked-for error is the
-        // agent's own failure.
         child.once("error", (error) => {
           if (current.cancelled) return settle(cancelled());
 
@@ -680,7 +600,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     }
   };
 
-  /** The previews file as it stands, or null before it exists. */
   const registered = (): Promise<string | null> =>
     readFile(join(options.cwd, LOCAL_PREVIEWS_PATH), "utf8").catch(() => null);
 
@@ -693,9 +612,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
             ...(request.mode === "variant" ? [registrationCommand(options.leglasCommand)] : []),
           ];
 
-    // The queue read already keeps attachments inside the request's directory
-    // by name; this is the same fence with links resolved, where the path
-    // leaves for a transport.
     const images = (
       await Promise.all(
         (request.attachments ?? []).map(async (attachment) =>
@@ -719,13 +635,8 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     const lines: string[] = [];
 
     try {
-      // An external collector that won the race owns this request. The false
-      // return is the queue file's lock.
       if (!(await markPickedUp(options.cwd, request.id))) return;
 
-      // Stop may have landed during the queue write, before any child existed
-      // to cancel. Record it as ended by the shutdown rather than start work or
-      // leave it picked-up.
       if (stopped) {
         await reportFailure(
           request,
@@ -736,8 +647,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
         return;
       }
 
-      // Wall clock, not injected time: it only feeds the shell's elapsed
-      // counter, which reads its own Date.now.
       setState({
         running: true,
         requestId: request.id,
@@ -755,10 +664,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
         retry: null,
       };
 
-      // A fork's one observable outcome is its previews entry, so exit 0 is
-      // judged against the file as it was before the run.
       const before = request.mode === "variant" ? await registered() : null;
-      // Read once: a cold rerun resolves the same vendor.
       const agent = resolved.name;
       let outcome = await runChild(request, resolved, lines, observed);
 
@@ -777,26 +683,13 @@ export function startRunner(options: RunnerOptions): RunningAgent {
 
       let failure = verdict();
 
-      // A resume that died without touching a file is a session problem (the
-      // vendor may have cleaned it up), so one cold retry hides it. A resume
-      // that edited and failed isn't retried, since rerunning could stack
-      // half-applied changes. The edited flag relies on activityFrom labelling
-      // every edit; an event without path data slips past, which is accepted.
       //
-      // The verdict gates it too: an overloaded provider, a spent limit, a
-      // signed-out CLI or a refused directory answers the second run the same
-      // way. Claude alone retries an overload ten times over about 200 seconds.
       if (
         !(outcome.ok && outcome.code === 0) &&
         resolved.resumed &&
         !observed.edited &&
-        // The edited flag is evidence only where Leglas has read the vendor's
-        // real output; elsewhere "didn't edit" means "wasn't seen to edit".
-        // Those vendors keep the failure card and its Retry.
         activityVerified(resolved.agent) &&
         conversationFailure(failure.code) &&
-        // Not redundant: a stop between the first child settling and the retry
-        // starting finds no child to cancel.
         !stopped
       ) {
         sessions.delete(resolved.agent);
@@ -806,7 +699,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
           resolved = cold;
           observed.sessionId = null;
           observed.retry = null;
-          // The failed attempt's activity must not caption the fresh one.
           setState((value) => ({ ...value, activity: null, waiting: null }));
           outcome = await runChild(request, resolved, lines, observed);
           failure = verdict();
@@ -814,10 +706,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       }
 
       if (outcome.ok && outcome.code === 0) {
-        // An exit 0 that registered nothing didn't finish its last step.
-        // Counted as success, the request would be removed and the card gone
-        // with the rail unchanged. The conversation ignored its final
-        // instruction, so it isn't resumed either.
         if (request.mode === "variant" && (await registered()) === before) {
           sessions.delete(resolved.agent);
           await reportFailure(request, classifyFailure({ agent, error: "not-registered" }), lines);
@@ -833,9 +721,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
           });
         }
 
-        // A change in place answered its notes by rewriting the design they
-        // pin, so the notes go. A fork leaves them; their direction is
-        // unchanged.
         if (request.mode === "replace" && request.notes !== undefined) {
           await removeAnnotations(options.cwd, request.notes).catch(() => 0);
         }
@@ -850,10 +735,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     } finally {
       idle();
       activeAgent = null;
-      // A switch during the run kept this vendor alive for it. Now only the
-      // vendor last asked for stays warm, or the one that just ran.
       releaseAllBut(desiredAgent ?? choice.agent);
-      // The run is the last thing that used the transport; its clock starts now.
       armIdleRelease();
     }
   };
@@ -896,10 +778,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       });
   };
 
-  /**
-   * A spawned process is signalled with everything it started; a transport's
-   * turn has no process, so its kill is an interrupt.
-   */
   const signalChild = (current: NonNullable<typeof active>, value: NodeJS.Signals): void => {
     const { child } = current;
 
@@ -909,35 +787,24 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     else child.kill(value);
   };
 
-  /** Asks the run in flight to stop, and makes sure it's gone once the grace period is up. */
   const end = (current: NonNullable<typeof active>): void => {
     current.controller.abort();
 
     try {
       signalChild(current, "SIGTERM");
-    } catch {
-      // The close or error event still settles the run if the process raced us.
-    }
+    } catch {}
 
     setLater(() => {
-      // Already settled: the child went and this slot belongs to another run.
       if (active !== current) return;
 
       try {
         signalChild(current, "SIGKILL");
-      } catch {
-        // Nothing left to signal; the run is settled below either way.
-      }
+      } catch {}
 
       current.abandon();
     }, CANCEL_GRACE_MS);
   };
 
-  /**
-   * Checks the run in flight once a poll. Past the notice the card learns when
-   * the agent last spoke; past the ceiling the run ends like a stop, under its
-   * own verdict. Any output resets both.
-   */
   const listen = (): void => {
     const current = active;
 
@@ -965,16 +832,12 @@ export function startRunner(options: RunnerOptions): RunningAgent {
   schedule();
 
   const cancel = (id?: string): boolean => {
-    // A run already ending for silence keeps that verdict.
     if (active === null || active.cancelled || active.silenced) return false;
 
-    // A stop for a specific request must not hit its successor: between runs,
-    // the card clicked may describe a run that no longer exists.
     if (id !== undefined && active.requestId !== id) return false;
     const current = active;
     current.cancelled = true;
     failed.add(current.requestId);
-    // The card stops claiming the run is live as soon as the stop is asked for.
     setState((value) => ({ ...value, stopping: true, waiting: null, quietSince: null }));
     end(current);
 
@@ -999,8 +862,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     snapshot: () => ({ ...state, failedIds: [...failed] }),
     cancel,
     prepare,
-    // A nudge during a tick is latched until the tick settles; between ticks it
-    // starts one at once. Neither overlaps the active agent.
     nudge: () => schedule(true),
   };
 }

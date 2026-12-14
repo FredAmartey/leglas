@@ -12,7 +12,6 @@ import {
 function fakeFrame(initial: { href: string; readyState: DocumentReadyState } | null) {
   let documentState = initial;
   // SAFETY: the watcher listens on the frame and reads its `contentDocument`,
-  // defined below, and nothing else.
   const frame = new EventTarget() as HTMLIFrameElement;
   // SAFETY: of a document, the watcher reads `location.href` and `readyState`.
   Object.defineProperty(frame, "contentDocument", {
@@ -38,7 +37,6 @@ describe("preview iframe readiness", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  /** Watches `frame` with a 15 s limit, recording what it reports. */
   function watch(frame: HTMLIFrameElement, sameOrigin = true) {
     const onReady = vi.fn();
     const onFailure = vi.fn();
@@ -122,7 +120,6 @@ describe("preview loading identity", () => {
     expect(previewIsLoaded(loaded, "Aurora", first)).toBe(true);
     expect(previewIsLoaded(loaded, "Aurora", changed)).toBe(false);
     expect(previewIsLoaded(loaded, "Aurora", reloaded)).toBe(false);
-    // Before the same identity is shown again.
     expect(resetPreviewLoaded(loaded, "Aurora")).toEqual({});
     expect(resetPreviewLoaded({}, "Aurora")).toEqual({});
   });

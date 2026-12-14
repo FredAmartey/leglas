@@ -16,7 +16,6 @@ import {
 const run = promisify(execFile);
 
 describe("worktreeSlug", () => {
-  // One directory per branch, with nothing in its name a path would trip on.
   test.each([
     ["main", "main"],
     ["feature/new-hero", "feature-new-hero"],
@@ -39,7 +38,6 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((stop) => stop().catch(() => {})));
 });
 
-/** A real repository with a branch, so the lifecycle is tested against real git. */
 async function repoWithBranch(): Promise<{ cwd: string; branch: string }> {
   const cwd = mkdtempSync(join(tmpdir(), "leglas-wt-"));
   await run("git", ["init", "-q", "-b", "main"], { cwd });
@@ -51,7 +49,6 @@ async function repoWithBranch(): Promise<{ cwd: string; branch: string }> {
 
   await run("git", ["checkout", "-qb", "feature/other"], { cwd });
   writeFileSync(join(cwd, "marker.txt"), "feature\n");
-  // A trivial dev server, so booting is real without needing a framework.
   writeFileSync(
     join(cwd, "serve.mjs"),
     `import http from "node:http";
@@ -83,16 +80,12 @@ describe("startWorktree", () => {
 
     cleanups.push(worktree.stop);
 
-    // Projects ignore `.leglas/`, so a checkout anywhere else shows in the
-    // user's git status.
     expect(realpathSync(worktree.path).startsWith(join(realpathSync(cwd), ".leglas") + sep)).toBe(
       true,
     );
     expect(worktree.port).toBeGreaterThan(0);
-    // The fixture listens on IPv4 only, and the url is built from what answered.
     expect(worktree.url).toContain("127.0.0.1");
     const response = await fetch(worktree.url);
-    // Content from the branch, not from the checked-out main.
     expect((await response.text()).trim()).toBe("feature");
 
     await worktree.stop();
@@ -174,7 +167,6 @@ describe("startAppProcess", () => {
     await Promise.all([app.stop(), app.stop()]);
     await expect(fetch(app.url)).rejects.toThrow();
 
-    // A Linux container without a reaping init can retain the dead PID.
     if (process.platform !== "linux") expect(() => process.kill(pid, 0)).toThrow();
   });
 
@@ -220,20 +212,12 @@ describe("startAppProcess", () => {
         if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0) {
           try {
             process.kill(pid, "SIGKILL");
-          } catch {
-            // The expected cleanup already stopped it.
-          }
+          } catch {}
         }
       }
     },
   );
 
-  /**
-   * The fixture above serves `127.0.0.1` to match the probe, so neither matches
-   * a real dev server. Vite binds `localhost`, which resolves to `::1` first on
-   * current macOS and Node; a probe of `127.0.0.1` alone would wait out ninety
-   * seconds against a live server.
-   */
   test("finds a dev server listening on IPv6 only, and reports a URL that reaches it", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-v6-"));
     writeFileSync(

@@ -8,7 +8,6 @@ import { runList } from "./run-previews.js";
 import { runRemove } from "./run-remove.js";
 import { addLocal } from "./test-helpers.js";
 
-/** A project whose config shares Table and whose machine registered Aurora and Ember. */
 async function project(): Promise<string> {
   const cwd = mkdtempSync(join(tmpdir(), "leglas-remove-"));
   writeFileSync(

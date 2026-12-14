@@ -70,7 +70,6 @@ describe("composeEntry", () => {
       date: "2026-08-27",
     });
 
-    // The heading, the summary line, and nothing else about it.
     const lines = entry.markdown.split("\n").filter((line) => line.trim() !== "");
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^# hero/);
@@ -146,7 +145,6 @@ describe("composeEntry", () => {
 
     expect(entry.markdown).toContain("## Changes that did not land");
     expect(entry.markdown).toContain("try it in olive (the provider refused the login)");
-    // Once, at the foot; listing it as asked for reads as though it happened.
     expect(entry.markdown).not.toContain("Asked for");
   });
 

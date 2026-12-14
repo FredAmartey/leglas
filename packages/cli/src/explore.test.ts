@@ -11,15 +11,12 @@ describe("planExplore", () => {
     expect(text).toContain("npx leglas add");
     expect(text).toContain("/?v-hero=");
     expect(text).toContain("npx leglas new hero");
-    // The goal and the collapse trap.
     expect(text.toLowerCase()).toContain("genuinely disagree");
     expect(text.toLowerCase()).toContain("before building");
-    // Registered as each direction lands, not batched.
     expect(text).toContain("the moment it renders");
     expect(text).toContain("not the set at the end");
     expect(text).toContain('npx leglas show "<name>" --screenshot');
     expect(text).toContain("look before building the next one");
-    // Spread directions are roots and carry no parent.
     expect(text).not.toContain("--based-on");
   });
 
@@ -31,8 +28,6 @@ describe("planExplore", () => {
   });
 
   test("supplies no taste of its own", () => {
-    // The prewritten style deck is retired; a named style here means the tool
-    // is directing designs again.
     const text = planExplore("hero", 6).instructions.toLowerCase();
 
     for (const style of ["quiet", "editorial", "kinetic", "playful", "minimal", "brutalis"]) {
@@ -47,7 +42,6 @@ describe("planExplore", () => {
     expect(plan.instructions).toContain('variations of the "Aurora" direction');
     expect(plan.instructions.toLowerCase()).toContain("drift");
     expect(plan.instructions).toContain('--based-on "Aurora"');
-    // The disagreement demand belongs to the other mode.
     expect(plan.instructions.toLowerCase()).not.toContain("genuinely disagree");
   });
 

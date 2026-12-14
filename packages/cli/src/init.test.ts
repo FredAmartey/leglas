@@ -14,12 +14,9 @@ describe("planInit", () => {
     const contents = write(plan(), "AGENTS.md")?.contents ?? "";
 
     expect(contents).toContain(AGENTS_MARKER_START);
-    // Additive authoring, which is what keeps switching instant.
     expect(contents.toLowerCase()).toContain("beside");
     expect(contents.toLowerCase()).toContain("never replace");
     expect(contents).toContain("defaults to what it renders today");
-    // The live loop: viewer first, register as each lands. The viewer step
-    // comes before build-and-register, or nothing is open while the rail fills.
     expect(contents).toContain("Before building, make sure the interface is up");
     expect(contents).toContain("Register each direction as it lands");
     expect(contents.indexOf("make sure the interface is up")).toBeLessThan(
@@ -30,14 +27,11 @@ describe("planInit", () => {
     expect(contents.indexOf("Register each direction as it lands")).toBeLessThan(
       contents.indexOf("Then look at it"),
     );
-    // A request created by the running interface does not repeat setup.
     expect(contents).toMatch(/already\s+completed exploration, request collection/);
     expect(contents).toMatch(/Do not\s+repeat `explore`, `requests`, `list`/);
     expect(contents).toContain("or server startup");
-    // The hands-free path, so agents can offer it.
     expect(contents).toContain("npx leglas watch --run");
     expect(contents).toContain("{prompt}");
-    // The images a request can carry.
     expect(contents).toContain(".leglas/captures/");
     expect(contents).toContain("Look at them before changing anything.");
 
@@ -55,8 +49,6 @@ describe("planInit", () => {
     expect(contents.indexOf("Run the tests")).toBeLessThan(contents.indexOf(AGENTS_MARKER_START));
   });
 
-  // Projects commit these markers, so the tests use the text on disk, not the
-  // module's constants: a renamed marker has to break them.
   const onDisk = "# Project\n\n<!-- leglas:start -->\nold text\n<!-- leglas:end -->\n";
 
   test("does not add a second copy when the section is already there", () => {
@@ -85,11 +77,9 @@ describe("planInit", () => {
     expect(write(result, "leglas.config.ts")).toBeUndefined();
   });
 
-  // The ignore entry every command that writes into .leglas/ shares with this one.
   test.each([
     [null, [".leglas/"]],
     ["node_modules\ndist\n", ["node_modules", "dist", ".leglas/"]],
-    // A longer path is not the entry.
     [".leglas/variants\n", [".leglas/\n"]],
   ])("ignores .leglas/ in a .gitignore of %j, keeping what is there", (gitignore, kept) => {
     const result = plan({ gitignore }).gitignore;
@@ -104,7 +94,6 @@ describe("planInit", () => {
     expect(result?.endsWith("\n\n")).toBe(false);
   });
 
-  // With or without the trailing slash, and with whitespace around it.
   test.each([".leglas/\n", "node_modules\n.leglas/\n", ".leglas\n", "  .leglas/  \n"])(
     "leaves a .gitignore of %j alone, since it already ignores the directory",
     (gitignore) => {

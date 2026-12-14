@@ -43,7 +43,6 @@ function fakeChild() {
     emitter.emit("close", code, null);
   };
 
-  /** One line of the agent's stream-json. */
   const say = (event: JsonRecord) => emitter.stdout.write(`${JSON.stringify(event)}\n`);
 
   return { child: emitter, close, say };
@@ -82,11 +81,6 @@ function manualClock() {
   };
 }
 
-/**
- * A project with `choice` saved, if any, and a request queued per title (or the
- * request itself), and a runner on it driven by the manual clock and the fake
- * spawn. `options` add to those or replace them.
- */
 async function boot(
   choice: AgentChoiceInput | null,
   queue: readonly (string | Parameters<typeof appendRequest>[1])[],
@@ -115,14 +109,8 @@ async function boot(
   return { cwd, clock, spawned, runner };
 }
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
-/**
- * Bounds a hang, not latency. Watch events and reachability probes arrive when
- * the OS gets to them, and a suite that fails a slow machine teaches people to
- * rerun until it passes.
- */
 const until = async (condition: () => Promise<boolean> | boolean): Promise<void> => {
   const deadline = Date.now() + EVENTUALLY_MS;
 
@@ -132,12 +120,6 @@ const until = async (condition: () => Promise<boolean> | boolean): Promise<void>
   }
 };
 
-/**
- * Beats the manual clock until something happens. One tick isn't enough: the
- * runner won't overlap a tick in flight, and a run's tail keeps working after
- * what the test waits on is visible. The server's real interval fires again
- * anyway; a test-driven clock has to keep beating.
- */
 const tickUntil = async (
   clock: { tick(): void },
   condition: () => Promise<boolean> | boolean,
@@ -150,31 +132,24 @@ const tickUntil = async (
 
 afterEach(() => vi.restoreAllMocks());
 
-/** Whether a process exists, without signalling it. */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
 
     return true;
   } catch (error) {
-    // EPERM means it exists and belongs to someone else.
     return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 }
 
-/** What a cancelled persistent run left: its abort signal and the cleanup it waits on. */
 type Cancelling = { signal: AbortSignal | null; finishCleanup: (() => void) | null };
 
-/** The grace timer a test fires by hand. */
 type Grace = { grace: (() => void) | null };
 
-/** The abort signal a handshake was given. */
 type Handshake = { signal: AbortSignal | null };
 
 describe("startRunner", () => {
   test("reports state changes through the optional onChange hook", async () => {
-    // What each call saw, so the hook is held to "tells you when state
-    // changed", not to how many updates happen.
     const seen: boolean[] = [];
     const cwd = mkdtempSync(join(tmpdir(), "leglas-runner-change-"));
     await saveAgentChoice(cwd, { agent: "claude" });
@@ -182,7 +157,6 @@ describe("startRunner", () => {
     const clock = manualClock();
     const spawned = spawner();
 
-    // Started here rather than by boot: the hook reads the runner it is given to.
     const runner = startRunner({
       cwd,
       externallyAttached: () => false,
@@ -216,7 +190,6 @@ describe("startRunner", () => {
       cwd,
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
-      // Its own process group, so a stop reaches what the agent started.
       detached: process.platform !== "win32",
     });
     clock.tick();
@@ -242,8 +215,6 @@ describe("startRunner", () => {
     await until(() => !runner.snapshot().running);
     const [broken] = await readRequests(cwd);
     expect(broken?.status).toBe("failed");
-    // No story in the output, so the verdict is that the agent exited nonzero;
-    // its last words are in the terminal.
     expect(broken?.failure).toEqual({
       code: "agent-error",
       message: "Codex exited with code 1. Its last output is in the Leglas terminal.",
@@ -261,7 +232,6 @@ describe("startRunner", () => {
   ] as const)(
     "falls back to the %s CLI when its persistent transport is unavailable",
     async (agent, transport, argv) => {
-      // As a missing SDK, an older Codex or a failed handshake does.
       const unavailable = {
         warm: async () => {
           throw new Error("unsupported");
@@ -341,8 +311,6 @@ describe("startRunner", () => {
   test("runs Claude through the persistent Agent SDK transport", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-runner-claude-sdk-"));
     await saveAgentChoice(cwd, { agent: "claude", effort: "max" });
-    // An attachment reaches a transport only as a real file under its own
-    // request's directory, so the test writes one.
     mkdirSync(join(cwd, ".leglas/captures/request"), { recursive: true });
     writeFileSync(join(cwd, ".leglas/captures/request/frame.png"), "frame");
     await appendRequest(
@@ -428,9 +396,6 @@ describe("startRunner", () => {
       await tickUntil(clock, () => spawned.children.length === turn);
       const argv = spawned.calls[turn - 1]?.[1] ?? [];
       const thread = turn <= 8 ? "th_1" : "th_2";
-      // Turn 1 opens the session, 2 through 8 ride it, 9 hits the cap and opens
-      // a fresh one, 10 rides that. Unbounded, every request costs more than
-      // the last. A resumed run names the thread the last run reported.
       const shouldResume = turn !== 1 && turn !== 9;
       expect([turn, ...argv.slice(1, 3)]).toEqual([
         turn,
@@ -453,12 +418,10 @@ describe("startRunner", () => {
     spawned.children[0]?.close(0);
     await until(async () => (await readRequests(cwd)).length === 1);
 
-    // The resume dies instantly, the way a vendor-expired session does.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1][1]).toBe("resume");
     spawned.children[1]?.close(1);
 
-    // Same request, fresh process, no session; the user never sees a failure.
     await until(() => spawned.children.length === 3);
     expect(spawned.calls[2]?.[1]).toEqual([
       "exec",
@@ -491,8 +454,6 @@ describe("startRunner", () => {
     spawned.children[0]?.close(0);
     await until(async () => (await readRequests(cwd)).length === 2);
 
-    // The resumed run edits a file, then dies. Rerunning could stack a second
-    // half-edit, so this must surface as a failure.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1][1]).toBe("resume");
     spawned.children[1]?.say({
@@ -503,7 +464,6 @@ describe("startRunner", () => {
     await until(() => runner.snapshot().failedIds.length === 1);
     expect(spawned.children).toHaveLength(2);
 
-    // The conversation is over: the next request starts cold.
     await tickUntil(clock, () => spawned.children.length === 3);
     expect(spawned.calls[2]?.[1][0]).toBe("exec");
     expect(spawned.calls[2]?.[1][1]).toBe("--json");
@@ -514,8 +474,6 @@ describe("startRunner", () => {
   test("a nudge starts immediately and survives a tick already in flight", async () => {
     const { cwd, spawned, runner } = await boot({ agent: "claude" }, []);
 
-    // The boot tick finds an empty queue and goes idle, and the timer never
-    // fires here, so only the nudge can start the run.
     await new Promise((resolve) => setTimeout(resolve, 20));
     await appendRequest(cwd, input("Now"));
     expect(spawned.calls).toHaveLength(0);
@@ -523,8 +481,6 @@ describe("startRunner", () => {
     await until(() => spawned.calls.length === 1);
     expect(spawned.calls[0]?.[1][1]).toBe("prompt for Now");
 
-    // A nudge during a live run is remembered but doesn't overlap the active
-    // child.
     await appendRequest(cwd, input("Later"));
     runner.nudge();
     await appendRequest(cwd, input("Last"));
@@ -533,8 +489,6 @@ describe("startRunner", () => {
     expect(spawned.calls).toHaveLength(1);
 
     spawned.children[0]?.close(0);
-    // No clock tick: the remembered nudge starts the next run as soon as the
-    // first tick settles.
     await until(() => spawned.calls.length === 2);
     expect(spawned.calls[1]?.[1][1]).toBe("prompt for Later");
     spawned.children[1]?.close(0);
@@ -544,8 +498,6 @@ describe("startRunner", () => {
     await until(async () => (await readRequests(cwd)).length === 0);
     await runner.stop();
 
-    // A late nudge must not restart anything after a stop, even with work
-    // queued.
     runner.nudge();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(spawned.calls).toHaveLength(3);
@@ -557,8 +509,6 @@ describe("startRunner", () => {
 
     await until(() => runner.snapshot().running && spawned.children.length === 1);
     expect(runner.snapshot().startedAt).toEqual(expect.any(Number));
-    // A stop naming another request is a no-op, so a click aimed at a finished
-    // run can't hit its successor.
     expect(runner.cancel("some-other-request")).toBe(false);
     expect(runner.snapshot().running).toBe(true);
     expect(runner.cancel(runner.snapshot().requestId ?? undefined)).toBe(true);
@@ -567,8 +517,6 @@ describe("startRunner", () => {
     await until(() => !runner.snapshot().running);
     expect(runner.snapshot().startedAt).toBeNull();
     expect(runner.cancel()).toBe(false);
-    // Saved as stopped, not picked-up, so a restart doesn't read it as a run in
-    // flight.
     expect((await readRequests(cwd))[0]?.status).toBe("cancelled");
 
     clock.tick();
@@ -586,9 +534,6 @@ describe("startRunner", () => {
     spawned.children[0]?.close(0);
     await until(async () => (await readRequests(cwd)).length === 1);
 
-    // The resume exhausts the vendor's retry ladder against an overloaded
-    // provider (ten attempts, about 200 seconds). The session is fine, so a
-    // cold rerun would pay the whole ladder again.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1]).toContain("--resume");
     spawned.children[1]?.say({
@@ -612,7 +557,6 @@ describe("startRunner", () => {
   });
 
   test("a child that will not go is stopped anyway, and the queue moves on", async () => {
-    // An error the runner catches and logs must fail this test, not vanish.
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const timers: Array<() => void> = [];
 
@@ -621,26 +565,18 @@ describe("startRunner", () => {
     });
 
     await until(() => spawned.children.length === 1);
-    // This child ignores the signal and its streams never end, like a CLI that
-    // traps SIGTERM or a wrapper whose child holds the pipe. "close" never
-    // comes.
     const stubborn = spawned.children[0];
 
     if (stubborn !== undefined) stubborn.child.kill = vi.fn(() => true);
 
     const armed = timers.length;
     expect(runner.cancel()).toBe(true);
-    // The card stops claiming a live run immediately, before the child goes.
     expect(runner.snapshot().stopping).toBe(true);
     expect(runner.snapshot().running).toBe(true);
 
-    // Nothing has settled, so without escalation the runner would stay here for
-    // good.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(runner.snapshot().running).toBe(true);
 
-    // The stop armed its own escalation, and its grace running out is all that
-    // frees the runner now. Anything else armed since fires too.
     const sinceStop = timers.slice(armed);
     expect(sinceStop).not.toEqual([]);
 
@@ -649,7 +585,6 @@ describe("startRunner", () => {
     expect(stubborn?.child.kill).toHaveBeenCalledWith("SIGKILL");
     expect((await readRequests(cwd))[0]?.status).toBe("cancelled");
 
-    // And the request queued behind it gets its turn.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1]).toContain("prompt for Next");
     spawned.children[1]?.close(0);
@@ -666,8 +601,6 @@ describe("startRunner", () => {
       const cwd = mkdtempSync(join(tmpdir(), "leglas-runner-tree-"));
       const pidFile = join(cwd, "started.pid");
       const agent = join(cwd, "agent.mjs");
-      // An agent that starts a long-lived process of its own, like a dev
-      // server, and then waits.
       writeFileSync(
         agent,
         [
@@ -720,17 +653,14 @@ describe("startRunner", () => {
     await until(() => spawned.children.length === 1);
     const started = now;
 
-    // A quiet stretch shorter than the notice is ordinary and goes unmentioned.
     now = started + QUIET_NOTICE_MS - 1;
     clock.tick();
     expect(runner.snapshot().quietSince).toBeNull();
 
-    // Past it, the card is told when the agent last said anything.
     now = started + QUIET_NOTICE_MS;
     clock.tick();
     expect(runner.snapshot().quietSince).toBe(started);
 
-    // One line of output ends the quiet, and the count starts again from it.
     spawned.children[0]?.child.stdout.write('{"type":"system","subtype":"status"}\n');
     await until(() => runner.snapshot().quietSince === null);
     const spoke = now;
@@ -746,7 +676,6 @@ describe("startRunner", () => {
     await until(async () => (await readRequests(cwd))[0]?.status === "failed");
     expect((await readRequests(cwd))[0]?.failure?.code).toBe("agent-silent");
 
-    // No second run of the same request, and the one behind it goes next.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1]).toContain("prompt for Next");
     spawned.children[1]?.close(0);
@@ -766,7 +695,6 @@ describe("startRunner", () => {
     });
 
     await until(() => spawned.children.length === 1);
-    // A child that ignores SIGTERM holds the run open through the grace period.
     const stubborn = spawned.children[0];
 
     if (stubborn !== undefined) stubborn.child.kill = vi.fn(() => true);
@@ -775,7 +703,6 @@ describe("startRunner", () => {
     clock.tick();
     expect(stubborn?.child.kill).toHaveBeenCalledWith("SIGTERM");
 
-    // Leglas has already decided why this run ends; a stop now changes nothing.
     expect(runner.cancel()).toBe(false);
 
     got.grace?.();
@@ -798,8 +725,6 @@ describe("startRunner", () => {
       await until(() => spawned.children.length === 1);
       const child = spawned.children[0];
 
-      // Node reports a signal it couldn't deliver as "error", possibly with no
-      // "close" after it.
       if (child !== undefined) {
         child.child.kill = vi.fn(() => {
           queueMicrotask(() => child.child.emit("error", new Error("kill EPERM")));
@@ -832,8 +757,6 @@ describe("startRunner", () => {
     await until(() => spawned.children.length === 1);
     const child = spawned.children[0];
 
-    // Two hours with output every twenty minutes: past the ceiling in total,
-    // never in one silence.
     for (let beat = 1; beat <= 6; beat += 1) {
       now += 20 * 60_000;
       child?.child.stdout.write('{"type":"assistant"}\n');
@@ -855,7 +778,6 @@ describe("startRunner", () => {
 
     const appServer: CodexTurnRunner = {
       warm: async () => {},
-      // A handshake that never answers, until the signal says to give up.
       run: (_turn, signal) => {
         got.signal = signal ?? null;
 
@@ -879,7 +801,6 @@ describe("startRunner", () => {
     await until(async () => (await readRequests(cwd))[0]?.status === "failed");
     expect(got.signal?.aborted).toBe(true);
     expect((await readRequests(cwd))[0]?.failure?.code).toBe("agent-silent");
-    // A transport that hung is not a reason to try the CLI behind it.
     expect(spawned.calls).toHaveLength(0);
     await runner.stop();
   });
@@ -895,7 +816,6 @@ describe("startRunner", () => {
       { leglasCommand: "npx -y leglas" },
     );
 
-    /** What the run at `index` was allowed to run, past `--allowedTools`. */
     const allowed = (index: number) => {
       const argv = spawned.calls[index]?.[1] ?? [];
       const at = argv.indexOf("--allowedTools");
@@ -905,9 +825,6 @@ describe("startRunner", () => {
 
     const fork = ["Bash(npx -y leglas show *)", "Bash(npx -y leglas add *)"];
 
-    // A fork ends by running the registration CLI, and non-interactive Claude
-    // can't approve a Bash call itself. Without the allowance that last step is
-    // refused and the run exits 0 with nothing on the rail.
     await until(() => spawned.children.length === 1);
     expect(allowed(0)).toEqual(fork);
     spawned.children[0]?.say({ type: "system", subtype: "init", session_id: "s_1" });
@@ -915,7 +832,6 @@ describe("startRunner", () => {
     spawned.children[0]?.close(0);
     await until(async () => (await readRequests(cwd)).length === 2);
 
-    // A resumed fork carries it too.
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1]).toContain("--resume");
     expect(allowed(1)).toEqual(fork);
@@ -923,7 +839,6 @@ describe("startRunner", () => {
     spawned.children[1]?.close(0);
     await until(async () => (await readRequests(cwd)).length === 1);
 
-    // A change in place needs only the screenshot command it is told to run.
     await tickUntil(clock, () => spawned.children.length === 3);
     expect(allowed(2)).toEqual(["Bash(npx -y leglas show *)"]);
     spawned.children[2]?.close(0);
@@ -939,7 +854,6 @@ describe("startRunner", () => {
       { leglasCommand: "npx -y leglas" },
     );
 
-    // The agent exits 0 and never registers, which must not count as success.
     await until(() => spawned.children.length === 1);
     spawned.children[0]?.say({ type: "system", subtype: "init", session_id: "s_1" });
     spawned.children[0]?.close(0);
@@ -953,8 +867,6 @@ describe("startRunner", () => {
         "Claude finished without registering the new direction, so nothing reached the rail. Its last output is in the Leglas terminal.",
     });
 
-    // The conversation ignored its final instruction, so the next fork starts
-    // cold.
     await appendRequest(cwd, { ...input("Another fork"), mode: "variant" });
     await tickUntil(clock, () => spawned.children.length === 2);
     expect(spawned.calls[1]?.[1]).not.toContain("--resume");
@@ -964,25 +876,19 @@ describe("startRunner", () => {
 });
 
 test("a Cursor resume that died without editing is tried once more, cold", async () => {
-  // Cursor's stream was checked against the real CLI, so "not seen to edit" is
-  // evidence and a resumed run that died untouched gets the same one cold retry
-  // as Claude and Codex.
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { cwd, clock, spawned, runner } = await boot({ agent: "cursor" }, ["First"]);
 
-  // First run is cold and names the session Cursor reports.
   await until(() => spawned.calls.length === 1);
   spawned.children[0]?.say({ session_id: "chat_1" });
   spawned.children[0]?.close(0);
   await until(async () => (await readRequests(cwd)).length === 0);
 
-  // The next request resumes that chat and dies without a tool call.
   await appendRequest(cwd, input("Second"));
   await tickUntil(clock, () => spawned.calls.length === 2);
   expect(spawned.calls[1]?.[1]).toEqual(expect.arrayContaining(["--resume", "chat_1"]));
   spawned.children[1]?.close(1);
 
-  // One more run, cold, with no --resume, allowed to finish the request.
   await tickUntil(clock, () => spawned.calls.length === 3);
   expect(spawned.calls[2]?.[1]).not.toContain("--resume");
   spawned.children[2]?.close(0);
@@ -1011,7 +917,6 @@ describe("warm transports", () => {
     close: vi.fn(async () => {}),
   });
 
-  /** Records every deferred callback so a test can fire the idle release by hand. */
   const deferrals = () => {
     const scheduled: { callback: () => void; ms: number }[] = [];
 
@@ -1019,7 +924,6 @@ describe("warm transports", () => {
       setTimeout: (callback: () => void, ms: number) => {
         scheduled.push({ callback, ms });
       },
-      /** How many idle clocks are armed and have not been fired. */
       armed: () => scheduled.filter((entry) => entry.ms === IDLE_RELEASE_MS).length,
       fireIdle: () => {
         const due = scheduled.filter((entry) => entry.ms === IDLE_RELEASE_MS);
@@ -1034,7 +938,6 @@ describe("warm transports", () => {
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-  /** A clock that only moves when told to, firing whatever falls due in order. */
   const timeline = () => {
     const scheduled: { callback: () => void; at: number }[] = [];
     let now = 0;
@@ -1055,7 +958,6 @@ describe("warm transports", () => {
     };
   };
 
-  /** A Claude transport whose turns are fake children the test ends. */
   const claudeTurns = () => {
     const children: ReturnType<typeof fakeChild>[] = [];
 
@@ -1073,9 +975,6 @@ describe("warm transports", () => {
   };
 
   test("leaves every transport cold until something asks for it", async () => {
-    // A saved choice isn't a request. Warming at boot would spawn the vendor
-    // and every MCP server the user configured, for a session that may never
-    // send anything.
     const sdk = claudeStub();
     const appServer = codexStub();
 
@@ -1138,8 +1037,6 @@ describe("warm transports", () => {
   });
 
   test("a superseded warm-up does not fire a stale release", async () => {
-    // Two asks arm two clocks. Only the latest may release, or the composer's
-    // second focus is undone by the first timer.
     const time = timeline();
     const sdk = claudeStub();
 
@@ -1155,7 +1052,6 @@ describe("warm transports", () => {
     runner.prepare("claude");
     await settle();
 
-    // The first ask's window has long run out; the second's has not.
     await time.advance(IDLE_RELEASE_MS - 1);
     expect(sdk.release).not.toHaveBeenCalled();
 
@@ -1165,9 +1061,6 @@ describe("warm transports", () => {
   });
 
   test.each([
-    // Switching to Codex mid-run must not kill the Claude run, but once it
-    // ends only the vendor last asked for stays warm, rather than both staying
-    // resident until the idle clock.
     ["the vendor last asked for", "codex"],
     ["the vendor that ran, with nothing asked for since boot", null],
   ] as const)("when a run ends, %s stays warm", async (_name, asked) => {
@@ -1184,16 +1077,12 @@ describe("warm transports", () => {
     if (asked !== null) {
       runner.prepare(asked);
       await settle();
-      // The other vendor warms while the run in flight keeps its own.
       expect(appServer.warm).toHaveBeenCalledOnce();
       expect(sdk.release).not.toHaveBeenCalled();
     }
 
     children[0]?.close(0);
     const [released, kept] = asked === null ? [appServer, sdk] : [sdk, appServer];
-    // Wait on the release, not the queue emptying: the request is removed
-    // before the run's tail finishes, and a fixed pause fails on a slow
-    // machine.
     await until(() => released.release.mock.calls.length > 0);
     expect(released.release).toHaveBeenCalledOnce();
     expect((await readRequests(cwd)).length).toBe(0);
@@ -1232,8 +1121,6 @@ describe("warm transports", () => {
 
     await until(() => children.length === 1);
     expect(runner.snapshot().running).toBe(true);
-    // The composer asks again mid-run, arming an idle clock that runs out
-    // during the run.
     runner.prepare("claude");
     await settle();
     expect(later.fireIdle()).toBeGreaterThan(0);
@@ -1241,9 +1128,6 @@ describe("warm transports", () => {
     expect(sdk.release).not.toHaveBeenCalled();
 
     children[0]?.close(0);
-    // The run's end arms its own clock beside the re-armed one, and the next
-    // idle window releases. Wait on the clock: the queue file empties before
-    // the run's tail finishes.
     await until(() => later.armed() > 1);
     expect((await readRequests(cwd)).length).toBe(0);
     expect(later.fireIdle()).toBeGreaterThan(0);

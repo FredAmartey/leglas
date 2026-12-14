@@ -1,17 +1,12 @@
 import { REFERENCE_TYPES } from "../references/references.js";
 import { Tip } from "../ui/kit.js";
 
-/**
- * A screenshot of what the words are about, or what they should become. Paste
- * and drop work too; this is for anyone who does neither.
- */
 export function AttachButton({
   count,
   disabled,
   inputRef,
   onFiles,
 }: {
-  /** How many images ride with the next change already. */
   count: number;
   disabled: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -19,7 +14,6 @@ export function AttachButton({
 }) {
   return (
     <>
-      {/* Hidden from assistive tech too: the button below is the control. */}
       <input
         accept={REFERENCE_TYPES.join(",")}
         aria-hidden="true"
@@ -27,8 +21,6 @@ export function AttachButton({
         multiple
         onChange={(event) => {
           onFiles(Array.from(event.currentTarget.files ?? []));
-          // Cleared so the same file can be chosen again after a remove; a file
-          // input fires only on change.
           event.currentTarget.value = "";
         }}
         ref={inputRef}

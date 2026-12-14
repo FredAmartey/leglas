@@ -200,7 +200,6 @@ describe("startTunnel", () => {
       slow: true,
     });
 
-    // Still asking at the slower pace, and a late answer still counts.
     const asked = probe.mock.calls.length;
     await vi.advanceTimersByTimeAsync(4000);
     expect(probe.mock.calls.length).toBeGreaterThan(asked);
@@ -230,7 +229,6 @@ describe("startTunnel", () => {
       { spawn: spawned.spawn, probe },
     );
 
-    // Nothing to settle before a URL exists.
     tunnel.settle();
     expect(states.at(-1)?.status).toBe("starting");
     spawned.children[0]?.stderr.write("https://example-share.trycloudflare.com\n");

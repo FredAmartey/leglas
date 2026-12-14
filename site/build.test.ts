@@ -10,7 +10,6 @@ import { loadAssets } from "./chrome.ts";
 import { CAPTURES, renderHome } from "./home.ts";
 import { buildSite } from "./build.ts";
 import { docsPath, loadDocs } from "./docs.ts";
-// The server's own browser launcher, the one captures use.
 import {
   findBrowser,
   launchBrowser,
@@ -35,7 +34,6 @@ describe("the site", () => {
       ).toBe(true);
     }
 
-    // Self-contained apart from its own captures: nothing fetched from elsewhere.
     expect(html).not.toMatch(/src="https?:/);
   });
 
@@ -45,7 +43,6 @@ describe("the site", () => {
     const stamp = html.indexOf('localStorage.getItem("leglas-theme")');
     expect(stamp).toBeGreaterThan(0);
     expect(stamp).toBeLessThan(html.indexOf("<style>"));
-    // Which way it goes depends on the reader, so the markup cannot claim one.
     expect(html).toContain('aria-label="Switch between light and dark"');
     expect(html).toContain("<noscript><style>.theme{display:none}</style></noscript>");
   });
@@ -60,7 +57,6 @@ describe("the site", () => {
     );
 
     for (const html of [home, changelog]) {
-      // A plain link to the repository, so it works without a script.
       const star =
         /<a\b[^>]*href="https:\/\/github\.com\/FredAmartey\/leglas"[^>]*>([\s\S]*?)<\/a>/.exec(
           html,
@@ -69,7 +65,6 @@ describe("the site", () => {
       expect(star?.[1]?.replace(/<[^>]+>/g, " ")).toContain("Star on GitHub");
     }
 
-    // Nothing on the site shares any more.
     expect(home).not.toContain("data-share");
     expect(home).not.toContain("navigator.share");
   });
@@ -77,8 +72,6 @@ describe("the site", () => {
   test("builds the pages, the docs and the captures beside them", () => {
     const out = mkdtempSync(join(tmpdir(), "leglas-site-"));
     const written = buildSite(root, out);
-    // From the manual's own index, like the build, so an uncommitted note in
-    // the folder isn't expected on the site.
     const docs = loadDocs(root).map((entry) => docsPath(entry.slug));
     expect(written.map((path) => path.slice(out.length + 1)).sort()).toEqual(
       [
@@ -92,7 +85,6 @@ describe("the site", () => {
     );
     expect(readFileSync(join(out, "changelog", "index.html"), "utf8")).toContain('href="../"');
 
-    // The release index the update panel reads is led by the published CLI version.
     const text = readFileSync(join(out, "releases.json"), "utf8");
     const releases: { version: string; date: string; title: string }[] = JSON.parse(text);
     const cli = JSON.parse(readFileSync(join(root, "packages/cli/package.json"), "utf8"));
@@ -107,7 +99,6 @@ describe("the site", () => {
   });
 });
 
-/** Serve one page on loopback, so storage and view transitions behave as they do online. */
 async function serve(html: string): Promise<{ url: string; close: () => Promise<void> }> {
   const server = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -144,7 +135,6 @@ async function load(tab: CdpPage, url: string): Promise<void> {
   await loaded;
 }
 
-/** The deadline bounds a hang; it is not an assertion about speed. */
 async function until(tab: CdpPage, condition: string): Promise<void> {
   const deadline = Date.now() + 15_000;
 
@@ -156,10 +146,6 @@ async function until(tab: CdpPage, condition: string): Promise<void> {
 
 const executable = findBrowser();
 
-// What the switch's comment in chrome.ts promises: the theme flips from what's
-// showing, the circle opens from the button's centre, reduced motion gets the
-// flip alone, and the choice is kept. Skipped with no browser, or in a sandbox
-// that won't start one.
 describe.skipIf(executable === null)("the theme switch in a real browser", () => {
   test.skipIf(process.env.CODEX_SANDBOX === "seatbelt").each([
     ["no-preference", 1],
@@ -222,15 +208,12 @@ describe.skipIf(executable === null)("the theme switch in a real browser", () =>
             ),
           ).toBe(`${centre.y}px`);
 
-          // Kept: the next visit starts dark.
           await load(tab, page.url);
           expect(await evaluate<string>(tab, "document.documentElement.dataset.theme")).toBe(
             "dark",
           );
         });
       } finally {
-        // Closes whatever became of the browser, including one that never
-        // started or wouldn't close.
         try {
           await browser?.close();
         } finally {

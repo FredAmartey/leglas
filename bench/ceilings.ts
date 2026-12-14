@@ -1,12 +1,5 @@
 import type { Counts } from "./journeys.ts";
 
-/**
- * The ratchet. Every count has one exact ceiling, and a count that is absent
- * is zero on either side. Above its ceiling is a regression. Below it is a
- * stale ceiling, which fails too until `--update` lowers it, so a win can't
- * quietly leave room to slide back. Raising takes a reason, logged in `raised`.
- */
-
 export type Raise = { count: string; from: number; to: number; why: string; on: string };
 
 export type CeilingFile = { ceilings: Record<string, Counts>; raised: Raise[] };
@@ -67,7 +60,6 @@ export function parseCeilings(text: string): CeilingFile {
   return parsed;
 }
 
-/** Sorted, so a change to one ceiling is a one-line diff. */
 export function formatCeilings(file: CeilingFile): string {
   const sorted = (counts: Counts) =>
     Object.fromEntries(
@@ -98,16 +90,10 @@ export function compare(ceilings: Counts, measured: Counts): Verdict[] {
   });
 }
 
-/**
- * Brings every stale ceiling down to what was measured and leaves the rest:
- * update never raises. A count measured at zero keeps its line only if the
- * journey always reports it.
- */
 export function lower(ceilings: Counts, measured: Counts, varied: readonly string[] = []): Counts {
   const next: Counts = {};
 
   for (const count of names(ceilings, measured)) {
-    // A count that differed between runs has no one value to lower to.
     const value = varied.includes(count)
       ? (ceilings[count] ?? 0)
       : Math.min(ceilings[count] ?? 0, measured[count] ?? 0);
@@ -118,7 +104,6 @@ export function lower(ceilings: Counts, measured: Counts, varied: readonly strin
   return next;
 }
 
-/** `boot.processes.lsof` is the count `processes.lsof` of the journey `boot`. */
 export function splitCount(name: string): { journey: string; count: string } | null {
   const dot = name.indexOf(".");
 
@@ -127,15 +112,6 @@ export function splitCount(name: string): { journey: string; count: string } | n
   return { journey: name.slice(0, dot), count: name.slice(dot + 1) };
 }
 
-/**
- * The ceilings that rose since `base` with no new entry in `raised` saying so.
- * A count new to a journey rose from zero, so it needs an entry too. A journey
- * new since `base` has nothing to rise from: its first ceilings are whatever
- * `--update` measured, reviewed with the code that added it. The file can be
- * edited by hand, so entries are counted rather than matched: a rise needs
- * more entries for that count and value than `base` had, and an entry with a
- * blank reason explains nothing.
- */
 export function unexplainedRaises(base: CeilingFile, head: CeilingFile): string[] {
   const reasons = (file: CeilingFile, name: string, to: number) =>
     file.raised.filter(

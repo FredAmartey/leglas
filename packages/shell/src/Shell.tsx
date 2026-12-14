@@ -150,28 +150,16 @@ import { ViewerBanner } from "./share/ViewerBanner.js";
 import { isString } from "./json.js";
 import { readJson } from "./net/api.js";
 
-/** How long a preview may take before it is treated as failed. */
 const LOAD_TIMEOUT_MS = 15_000;
 
-/**
- * How often composer focus may ask for a warm agent. The server keeps one warm
- * for minutes after an ask.
- */
 const WARM_THROTTLE_MS = 30_000;
 
-/** One render size makes duplicate verdicts independent of the visible stage. */
 const DUPLICATE_VIEWPORT = { height: 800, width: 1280 } as const;
 
-/**
- * The rail's foot before it's measured. Its real height moves with the status
- * card, so toasts read it from a ResizeObserver; this covers the first frame.
- */
 const RAIL_FOOTER_FALLBACK_H = 96;
 
-/** Room kept around each design in a set shown whole, so neighbours read as separate artboards. */
 const GRID_INSET = 32;
 
-/** How long a finished set's card stays above the composer. */
 const CARD_KEEP_MS = 10 * 60_000;
 
 const IDLE_AGENT: AgentStatus = {
@@ -192,12 +180,10 @@ const EMPTY_AGENTS: AgentsPayload = {
   effort: null,
 };
 
-/** Whether to write the search chord as Cmd or Ctrl. Read once, never changes. */
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 
 const SEARCH_CAP = searchCap(IS_MAC);
 
-/** The rail's top and bottom edges, over which its rows and lines fade. */
 const RAIL_FADE =
   "linear-gradient(to bottom, transparent, black 12px, black calc(100% - 12px), transparent)";
 
@@ -208,7 +194,6 @@ type DeletePrompt = {
   titles: readonly string[];
 };
 
-/** The Leglas chrome: the rail, its rows and composer, the stage and the floating tools widget. */
 export function Shell({
   localDraftRevision,
   localDraftTitles,
@@ -227,7 +212,6 @@ export function Shell({
   previews: Preview[];
   project: string;
   scanPreviews?: boolean;
-  /** Set when this interface was opened through a share link. */
   viewer?: ViewerInfo | undefined;
   warnings?: readonly string[];
 }) {
@@ -243,13 +227,11 @@ export function Shell({
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
   const [mcpConnectOpen, setMcpConnectOpen] = useState(false);
   const [deletingDirections, setDeletingDirections] = useState(false);
-  // Stable, so the window key listener attaches once.
   const onToggleSplit = useCallback(() => splitRef.current?.(), []);
   const onToggleHelp = useCallback(() => setHelpOpen((open) => !open), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const [widgetOpen, setWidgetOpen] = useState(false);
   const session = useSessionCheck();
-  // The way into the tools when the widget is switched off the stage.
   const onToggleTools = useCallback(() => setWidgetOpen((open) => !open), []);
   const onToggleNote = useCallback(() => setAnnotating((on) => !on), []);
 
@@ -267,31 +249,17 @@ export function Shell({
     onToggleSplit,
     onToggleHelp,
     onToggleTools,
-    // A viewer has nothing to annotate with, so the key does nothing rather
-    // than open a mode whose writes would be refused.
     onToggleNote: viewer === undefined ? onToggleNote : undefined,
-    // While the keymap is showing it's the subject, not a way to drive what's
-    // behind it. ? still closes it.
     suspended:
       commandsOpen || helpOpen || deletePrompt !== null || mcpConnectOpen || session.check !== null,
     viewer: viewer === undefined ? undefined : { layout: viewer.layout },
     link,
   });
 
-  /**
-   * Someone else's rail, via a share link. Everything that looks stays;
-   * everything that changes what runs, or what the sharer sees, goes.
-   */
   const viewing = st.viewing;
-  /** The lineage gutter's width, shared by every row so the titles align. */
   const gutter = gutterWidth(st.lanes);
   const insets = st.insets;
-  /** The light's own colour, for a working mark's breath and for blooms. */
   const tint = PALETTE.current[0];
-  /**
-   * Titles the rail has shown. A row not among them just arrived (an agent's
-   * new direction) and is marked; a row returning from a fold isn't an arrival.
-   */
   const known = useRef<Set<string> | null>(null);
   const arrivedAt = useRef(new Map<string, number>());
 
@@ -307,7 +275,6 @@ export function Shell({
     return at !== undefined && performance.now() - at < 1000;
   };
 
-  /** A new direction blooms where it lands and on the direction it attaches to. */
   const arriving = (title: string) =>
     arrivingNow(title) || (st.railChildren.get(title) ?? []).some((child) => arrivingNow(child));
 
@@ -317,7 +284,6 @@ export function Shell({
     for (const title of st.rows) seen.add(title);
     known.current = seen;
   });
-  /** The row a crumb rests on blooms once each time one does, then the bloom is let go. */
   const [crumbBloom, setCrumbBloom] = useState({ nonce: 0, title: "" });
   useEffect(() => {
     if (crumbBloom.title === "") return;
@@ -325,17 +291,7 @@ export function Shell({
 
     return () => clearTimeout(timer);
   }, [crumbBloom]);
-  /**
-   * The direction whose line back to its root is lit: the one under the pointer
-   * in the rail or crumbs, else the one on stage, so the graph always says
-   * where what you're looking at came from.
-   */
   const [traced, setTracedNow] = useState<string | null>(null);
-  /**
-   * A hover re-aims the light only once the pointer rests; re-aiming at every
-   * row a sweeping hand crosses turns the light into a flicker. Leaving is
-   * immediate.
-   */
   const tracePending = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setTraced = useCallback((title: string | null) => {
@@ -361,30 +317,15 @@ export function Shell({
     [],
   );
 
-  /**
-   * The light's line and the segments under it, one answer used twice. A hover
-   * takes the light only when the row has a line of its own; re-aiming at rows
-   * with no lineage while sweeping would make the rail flicker.
-   */
   const treeOf = (title: string) =>
     title === "" ? { nodes: [], edges: [] } : tracedTree(st.railParents, st.railChildren, title);
 
   const hovered = traced !== null ? treeOf(traced) : { nodes: [], edges: [] };
   const litTree = hovered.edges.length > 0 ? hovered : treeOf(st.active);
   const litSegments = tracedSegments(st.rows, st.rowMeta, litTree);
-  /**
-   * Which segments each row has drawn, so only what's new draws in: the whole
-   * rail at first, then the line an agent's next direction adds, and a family's
-   * lines again on unfold (only rows on screen are remembered). Rows are
-   * remembered a beat after render, so a re-render mid-animation keeps the
-   * stroke going.
-   */
   const drawnSegments = useRef(new Map<string, Set<string>>());
-  /** Whether this render handed any segment the drawing class. */
   const drawing = useRef(false);
   drawing.current = false;
-  // A render after drawing settles, to take the classes off. Only requested
-  // when something drew, which keeps it from looping.
   const [, settle] = useReducer((count: number) => count + 1, 0);
 
   const freshFor = (title: string): Set<Segment> | undefined => {
@@ -399,8 +340,6 @@ export function Shell({
     return fresh;
   };
 
-  // Keyed on what the gutter draws, not renders: the shell re-renders far more
-  // often than every 700ms, and a timer reset each time would never fire.
   const gutterSignature = st.rows
     .map((title) => {
       const graph = st.rowMeta.get(title)?.graph;
@@ -427,10 +366,6 @@ export function Shell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gutterSignature]);
 
-  /**
-   * Folding on a graph rail is animated by the browser: staying rows slide and
-   * leaving rows fade, instead of the list snapping.
-   */
   const foldFamily = (title: string) => {
     if (!stillMotion && "startViewTransition" in document) {
       document.startViewTransition(() => flushSync(() => st.toggleFamily(title)));
@@ -441,7 +376,6 @@ export function Shell({
     st.toggleFamily(title);
   };
 
-  /** A crumb under the pointer lights its row as well as its line. */
   const traceFromCrumb = (title: string | null) => {
     setTraced(title);
 
@@ -494,45 +428,23 @@ export function Shell({
     }
   };
 
-  // The widget is the only way into the tools, so it must never end up under a
-  // busy drag's pointer-blocking overlay, or off stage after a resize.
   const [widgetDrag, setWidgetDrag] = useState<{ x: number; y: number } | null>(null);
   const widgetDragging = widgetDrag !== null;
-  // Pointer capture keeps the click alive through a drag, so the press that
-  // parked the widget would also open the tools. The rail suppresses its
-  // post-drag click the same way.
   const widgetClickSuppressed = useRef(false);
-  // The composer, where the direction is being looked at; the user's own agent
-  // still does the work, since it knows the codebase. It sits under the rail,
-  // where the highlighted row above it is the direction it means, not in the
-  // tools popover among preferences.
   const draft = useChangeDraft(project, st.previewFor(st.active), viewing);
   const { intent, setIntent, mode, setMode, references, setReferences, sending } = draft;
 
-  // The composer's second use: taking a brief to build a set. Its own draft, so
-  // switching never loses either text.
   const buildEnabled = st.prefs.buildDirections && !viewing;
   const [briefOpen, setBriefOpen] = useState(false);
   const briefing = briefOpen && buildEnabled;
   const [brief, setBrief] = useState("");
   const [briefCount, setBriefCount] = useState(3);
-  /** The brief builds variations of the active direction rather than new directions. */
   const [briefLike, setBriefLike] = useState(false);
   const [starting, setStarting] = useState(false);
-  /**
-   * Buttons waiting on the server, by `job:slot` (or `job:set`), with the mark
-   * each was pressed at. A button stays busy until a read shows the mark moved
-   * on, not just until the request answers, so a second press can't land
-   * between.
-   */
   const [pending, setPending] = useState<ReadonlyMap<string, string>>(() => new Map());
-  /** Presses whose request has not answered yet; busy whatever the set does meanwhile. */
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set());
-  /** The ending of a set the person dismissed; a later ending of the same set shows again. */
   const [dismissedEnding, setDismissedEnding] = useState<string | null>(null);
 
-  // A local submit owns the canvas until the user leaves, even if the request
-  // hasn't returned its job id yet. Background jobs never take the stage.
   const [grid, setGrid] = useState<{ job: string | null; from: string; live?: boolean } | null>(
     null,
   );
@@ -543,13 +455,9 @@ export function Shell({
 
   const { jobs, noteJob } = useGeneration(showBuildStatus);
   const slotViews = useMemo(() => slotsByTitle(jobs), [jobs]);
-  // A retry or new idea can restart an older set; the running one leads, and
-  // with nothing running the card shows whichever ended last.
   const runningJob = jobs.find(isRunning) ?? null;
   const cardJob = runningJob ?? lastEnded(jobs);
   const activeSurface = st.active === null ? null : surfaceOf(st.urlFor(st.active));
-  // Every surface the directions sit on. The brief targets the one on stage
-  // unless another is picked in its header.
   const surfaces = useMemo(() => surfacesOf(previews.map((preview) => preview.url)), [previews]);
   const [pickedSurface, setPickedSurface] = useState<string | null>(null);
 
@@ -558,8 +466,6 @@ export function Shell({
       ? pickedSurface
       : (activeSurface ?? (surfaces.length === 1 ? (surfaces[0] ?? null) : null));
 
-  // The field grows from one row, line by line, to a cap. Measured from
-  // scrollHeight, since wrapping depends on the rail width and chosen typeface.
   useEffect(() => {
     const field = requestRef.current;
 
@@ -568,14 +474,10 @@ export function Shell({
     field.style.height = `${Math.min(field.scrollHeight, 96)}px`;
   }, [intent, brief, briefing, st.prefs.width]);
 
-  /** What a slot's button waits to see change: its state and when it last started. */
   const slotMark = (view: SlotView) => `${view.slot.state}@${view.slot.startedAt ?? ""}`;
 
-  /** The same for the whole set: its state and when its current run began. */
   const setMark = (job: GenerationJob) => `${job.state}@${runStartedAt(job)}`;
 
-  // A wait whose mark no longer matches has been answered; it stays in the map
-  // until the next press replaces it.
   const actOnGeneration = (key: string, mark: string, work: () => Promise<void>) => {
     if (inFlight.has(key) || pending.get(key) === mark) return;
     setPending((current) => new Map(current).set(key, mark));
@@ -595,19 +497,15 @@ export function Shell({
       );
   };
 
-  /** A button is busy while its request is out, and until a read shows its mark moved on. */
   const generationBusy = (key: string, mark: string) =>
     inFlight.has(key) || pending.get(key) === mark;
 
-  /** A title's slot, when the direction under that title really is the slot's. */
   const slotFor = (title: string): SlotView | undefined => {
     const view = slotViews.get(title);
 
     return view !== undefined && isSlotOf(st.urlFor(title), view) ? view : undefined;
   };
 
-  // Picking another direction leaves the set, even while the plan is in flight.
-  // Cleared during render, since every stage change passes through here.
   if (grid !== null && grid.from !== st.active) setGrid(null);
 
   const onRail = (slot: GenerationSlot) =>
@@ -636,7 +534,6 @@ export function Shell({
     const view = showBuildStatus ? slotFor(title) : undefined;
     const identity = previewIdentity(title, st.urlFor(title), reloadTick[title] ?? 0);
 
-    // Re-arm the frame watcher when a placeholder gives way to a real document.
     return view && !hasPage(view.slot) ? `pending:${identity}` : identity;
   };
 
@@ -646,8 +543,6 @@ export function Shell({
     return previousMounted.current.get(title) === identity && st.isLoaded(title, identity);
   };
 
-  // A draft passed the server check, but its local frame still has to paint.
-  // Load it off stage so the previous page stays in place until then.
   const incoming = gridSet ? titlesFor(gridSet, grid?.live) : [];
 
   const gridTitles = incoming.filter(
@@ -660,9 +555,6 @@ export function Shell({
 
   const gridding = gridTitles.length >= (grid?.live ? 1 : 2);
 
-  // Variations need a direction on a surface with a file to start from, so one
-  // being built or failed has nothing to offer. With a set shown whole, its
-  // origin direction is off stage.
   const activeSlot = st.active === null ? undefined : slotFor(st.active);
 
   const likeTitle =
@@ -755,7 +647,6 @@ export function Shell({
       : { slot: view.slot, agent: agentName(view.job.agent), ...slotActions(view) };
   };
 
-  // A finished set's card goes after ten minutes, on its own; a running one always shows.
   useEffect(() => {
     if (cardJob === null || isRunning(cardJob) || cardJob.endedAt === null) return;
     const left = cardJob.endedAt + CARD_KEEP_MS - Date.now();
@@ -766,12 +657,7 @@ export function Shell({
     return () => window.clearTimeout(timer);
   }, [cardJob]);
 
-  // A set's rows arrive at the end of the rail, often below the fold. The first
-  // is scrolled into view once it exists, so the build is seen starting; the
-  // config read adding the rows can land after the job's.
   const revealedJob = useRef<string | null>(null);
-  // Only a set seen planning is revealed; a retry on an older set mustn't
-  // scroll the pressed row out from under the pointer.
   const plannedHere = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -792,13 +678,9 @@ export function Shell({
     row.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
   }, [runningJob, st.rows]);
 
-  // "Try a new idea" brings a replacement under a new title and the old one
-  // leaves. The stage follows the slot to its new title instead of falling back
-  // to the app's page; picking another row lets go.
   const followedSlot = useRef<{ job: string; key: string; title: string } | null>(null);
 
   useEffect(() => {
-    // The same test as slotFor, inline so the effect depends only on what it reads.
     const found = st.active === null ? undefined : slotViews.get(st.active);
 
     const view =
@@ -817,7 +699,6 @@ export function Shell({
     if (last === null || st.active !== last.title) {
       followedSlot.current = null;
 
-      // Taken off the rail from outside, by its config line or `leglas remove`.
       if (st.active !== "" && st.previewFor(st.active) === undefined) {
         st.setActive(st.rows[0] ?? "");
       }
@@ -867,15 +748,8 @@ export function Shell({
       .finally(() => setStarting(false));
   };
 
-  /**
-   * Reference images for the next change, uploaded as they arrive so sending
-   * only names ids and the strip shows which landed. File objects wait in a
-   * ref, so a failed draft can retry with its bytes.
-   */
   const referenceFiles = useRef(new Map<string, File>());
   const referenceInputRef = useRef<HTMLInputElement | null>(null);
-  // A drag is counted in and out, not flagged: entering a child fires leave on
-  // the parent, and a boolean flickers as the pointer crosses the field.
   const [dropping, setDropping] = useState(false);
   const dropDepth = useRef(0);
 
@@ -963,8 +837,6 @@ export function Shell({
   const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const mcpConnectTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  // Toasts stack on the rail's foot, whose height moves with the status card,
-  // so they follow a measurement.
   const railFooterRef = useRef<HTMLDivElement | null>(null);
   const [railFooterH, setRailFooterH] = useState(RAIL_FOOTER_FALLBACK_H);
   useEffect(() => {
@@ -979,8 +851,6 @@ export function Shell({
     return () => observer.disconnect();
   }, []);
 
-  // One white/6% panel behind the hovered row that eases between rows. The
-  // active row has its own surface, so this is hover only.
   const listRef = useRef<HTMLUListElement | null>(null);
   const searchIndex = st.searchTarget === undefined ? -1 : st.rows.indexOf(st.searchTarget);
   useLayoutEffect(() => {
@@ -991,8 +861,6 @@ export function Shell({
   }, [searchIndex, st.searchTarget]);
   const [glow, setGlow] = useState({ height: 0, left: 0, on: false, top: 0 });
 
-  // The glow covers the card, which starts past the lineage gutter, not the
-  // whole row.
   const glowFor = (row: HTMLElement) => ({
     height: row.offsetHeight,
     left: row.querySelector<HTMLElement>('[role="button"]')?.offsetLeft ?? 0,
@@ -1000,16 +868,11 @@ export function Shell({
     top: row.offsetTop,
   });
 
-  // The panel is measured from the row the pointer entered, and rows move as a
-  // search narrows or a family folds; any change to the rows puts it away until
-  // the pointer moves again.
   useEffect(() => {
     setGlow((current) => (current.on ? { ...current, on: false } : current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st.rows.join("|")]);
 
-  // Window listeners, not pointer capture, so a drag survives leaving the rail;
-  // 4px separates it from a click.
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const dragMeta = useRef<DragMeta | null>(null);
@@ -1018,11 +881,6 @@ export function Shell({
     dragRef.current = drag;
   }, [drag]);
 
-  /**
-   * Cmd K and R name a rail field; this focuses it. An effect, not the key
-   * handler, because both keys open a collapsed rail first, and until that
-   * commits the field is inert and refuses focus.
-   */
   useEffect(() => {
     if (!st.focusing) return;
     const field = st.focusing.target === "search" ? searchRef.current : requestRef.current;
@@ -1043,20 +901,10 @@ export function Shell({
         if (!current || current.settling) return current;
 
         if (!current.started) {
-          // Nothing is decided inside the threshold.
           if (Math.abs(dy) <= 4 && Math.abs(dx) <= 4) return { ...current, dy };
 
-          // The first real movement decides the gesture: down reorders, across
-          // selects text. A row is both a handle and words, and making people
-          // find the sliver that's only one of them made reordering feel
-          // broken.
           if (Math.abs(dx) > Math.abs(dy)) return null;
-          // Clear what the browser selected on the way to the threshold; from
-          // here the rail is `select-none`.
           window.getSelection()?.removeAllRanges();
-          // The rows around this one fold for the drag, so what can be ordered
-          // is what's on screen and a family moves as one row. Positions are
-          // re-measured once the fold lays out.
           st.setDragFolded(
             new Set(
               meta.siblings.filter((sibling) => (st.rowMeta.get(sibling)?.descendants ?? 0) > 0),
@@ -1070,12 +918,6 @@ export function Shell({
         const row = meta.rows[current.from];
 
         if (!row) return current;
-        // Where the row would sit in each slot its siblings offer. Rows differ
-        // in height, so the nearest slot wins rather than midpoint crossing,
-        // which keeps travel and target in step with both ends reachable. The
-        // span comes from the re-measure after the fold; the whole-rail
-        // fallback only covers the frames before it and never widens a family's
-        // slots.
         const [first, last] = current.span ?? [0, meta.rows.length - 1];
 
         const slotTop = (index: number): number => {
@@ -1088,8 +930,6 @@ export function Shell({
 
         const low = slotTop(first) - row.top;
         const high = slotTop(last) - row.top;
-        // The pointer gets a row of give; the row shows a third of it, peeking
-        // past the edge without covering its neighbour.
         const give = row.height;
         const peek = give / 3;
         let bounded = dy;
@@ -1131,12 +971,8 @@ export function Shell({
       }
 
       meta.suppressed = true;
-      // Let go past the edge and the row goes back, with the reason said once
-      // in words; the chip was the short form.
       const refused = current.blocked && current.reason !== null;
       const to = refused ? current.from : current.to;
-      // Ease the dragged row into its slot (the others already made room), then
-      // commit, so the swap doesn't snap.
       const start = meta.rows[current.from];
       const slot = meta.rows[to];
       let settle = 0;
@@ -1151,8 +987,6 @@ export function Shell({
         if (refused) {
           st.notify(refusedDrop(current.title, meta.parent, meta.siblings));
         } else if (to !== current.from) {
-          // Landing at `to` means going just after the row now there when
-          // moving down, and just before it when moving up.
           const [, last] = current.span ?? [0, meta.rows.length - 1];
 
           const before =
@@ -1185,9 +1019,6 @@ export function Shell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag !== null]);
 
-  // A lineage rail folds the rows around the dragged one when the drag starts,
-  // so press-time positions are stale. Re-measure after the fold and shift the
-  // origin by how far the row moved, so it stays under the pointer.
   useLayoutEffect(() => {
     if (!drag?.started || drag.measured) return;
     const meta = dragMeta.current;
@@ -1231,10 +1062,6 @@ export function Shell({
     );
   }, [drag?.started, drag?.measured, drag?.title]);
 
-  /**
-   * Why a drop went back, in words; the row's chip said it during the push,
-   * this adds the way forward.
-   */
   const refusedDrop = (
     title: string,
     parent: string | null,
@@ -1263,9 +1090,6 @@ export function Shell({
     };
   };
 
-  // Escape and outside clicks close the popover; focus moves in on open and
-  // back to the button on close. Clicking into a preview blurs the window,
-  // which closes it too.
   useEffect(() => {
     if (!widgetOpen) return;
     popoverRef.current?.focus();
@@ -1297,12 +1121,8 @@ export function Shell({
     };
   }, [widgetOpen]);
 
-  // Kept on one line: a label wrapping in a fixed-height row overflows and
-  // looks broken, and how close each label is to wrapping depends on the chosen
-  // typeface.
   const activeFont = FONTS.find((font) => font.key === st.prefs.font) ?? FONTS[0];
   const framed = st.prefs.viewport !== null;
-  /** The `p-6` breathing room a framed preset sits in, both sides. */
   const FRAME_GUTTER = 48;
   const dragging = drag?.started ?? false;
 
@@ -1312,21 +1132,9 @@ export function Shell({
       window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
 
-  /**
-   * The light down the traced line, measured from the marks the rail drew
-   * rather than layout constants, so the two can't disagree and a reflow is
-   * measured again. Not while dragging: the rows move away from where they were
-   * measured, and a chasing light is noise during a gesture.
-   */
   type TrailDrawing = { d: string; height: number; marks: TrailMark[] };
 
-  /**
-   * The light on stage and, briefly, the one it replaced: a lineage change
-   * crossfades on the same clock, so the current reroutes instead of
-   * restarting.
-   */
   const [trail, setTrail] = useState<TrailDrawing | null>(null);
-  /** Every light still fading out, each dropped once its fade is done. */
   const [leaving, setLeaving] = useState<readonly TrailDrawing[]>([]);
   const traceEdges = litTree.edges;
   const trailKey = `${traceEdges.map((edge) => edge.join(">")).join(",")}|${dragging}|${st.prefs.width}|${gutter}`;
@@ -1356,9 +1164,6 @@ export function Shell({
     const measure = () => {
       const box = list.getBoundingClientRect();
       const at = new Map<string, TrailMark>();
-      // Found by reading each row's title, not by selector: CSS.escape makes
-      // identifiers, not attribute values, so a name starting with a digit
-      // would never match and the light would silently not show.
       const rows = [...list.querySelectorAll<HTMLElement>("li[data-title]")];
 
       for (const title of litTree.nodes) {
@@ -1367,8 +1172,6 @@ export function Shell({
 
         if (!row || !mark) return replaceTrail(null);
         const dot = mark.getBoundingClientRect();
-        // The room the light leaves around a mark: a dot's radius plus some
-        // air, more for the ring on stage, none for a hair tick.
         const radius = Number(mark.getAttribute("r") ?? 0);
         const ring = title === st.active ? 3.75 : 0;
         at.set(title, {
@@ -1378,8 +1181,6 @@ export function Shell({
         });
       }
 
-      // Each edge is its own subpath, so a forked tree is one path the light
-      // runs down and splits along.
       const d = traceEdges
         .flatMap(([parent, child]) => {
           const from = at.get(parent);
@@ -1393,36 +1194,22 @@ export function Shell({
     };
 
     measure();
-    // Row heights change with the rail's width, a rename or a note wrapping,
-    // none of which this effect would otherwise hear.
     const observer = new ResizeObserver(measure);
     observer.observe(list);
 
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragging, trailKey]);
-  // Dragging the widget counts as busy too, or a preview under it lights its
-  // own hover states.
   const busy = st.resizing || dragging || widgetDragging;
 
-  /** Absolute-URL pages that refused to be framed, by title. */
   const [refused, setRefused] = useState<Record<string, FrameRefusal>>({});
-  /**
-   * Pages the reader saw frame after all, by address. Leglas asks without
-   * cookies, so this overrules it, for the session only.
-   */
   const framesAnyway = useRef(new Set<string>());
-  // Flipping shows a difference over time; a split shows it at once, for the
-  // last two contenders. A comparison share opens as the comparison: the
-  // sharer's pair side by side.
   const [split, setSplit] = useState(viewer?.scope === "compare" || st.linkedCompare !== null);
 
   const [comparePin, setComparePin] = useState<string | null>(
     viewer?.layout.compare ?? st.linkedCompare,
   );
 
-  // A pushed share moves the stage with it, settled during render so the old
-  // pair never shows.
   const viewerStage =
     viewer === undefined ? null : `${viewer.scope}\u0001${viewer.layout.compare ?? ""}`;
 
@@ -1547,13 +1334,10 @@ export function Shell({
 
   const gridLayout = gridding ? setLayout(visible.length) : { columns: visible.length, rows: 1 };
 
-  // Escape leaves a set shown whole, unless something nearer the key took it.
   useEffect(() => {
     if (grid === null) return;
 
     const leave = (event: KeyboardEvent) => {
-      // A popover, modal or focused field takes Escape first, whichever
-      // listener runs first: a native dialog only cancels after this runs.
       const nearer =
         document.activeElement instanceof Element &&
         document.activeElement.closest(
@@ -1568,11 +1352,8 @@ export function Shell({
     return () => window.removeEventListener("keydown", leave);
   }, [grid]);
 
-  /** Where each direction on the stage sits, left to right. */
   const stagePlace = new Map(visible.map((title, index) => [title, index]));
   const splitting = visible.length > 1;
-  // Only an explicit hold may load another page. A quick switch can reuse
-  // one local preview that was already here, never a changed or removed one.
   const last = visit.previous;
   const wanted = new Set(visible);
 
@@ -1600,24 +1381,16 @@ export function Shell({
       wanted.add(last);
   }
 
-  // Moving an iframe in the DOM reloads it. Append newcomers and let CSS
-  // order position the two panes even when their sides are reversed.
   const mounted = [...new Set([...previousMounted.current.keys(), ...wanted])].filter((title) =>
     wanted.has(title),
   );
 
-  /**
-   * A branch pane on stage asks for its branch to start. Opening it is the
-   * trigger, so nothing checks out until someone looks. Asking again mid-start
-   * is free, since the server joins the start in flight.
-   */
   const branchesOnStage = visible
     .filter((title) => st.branchState(title)?.status === "idle")
     .join("\u0001");
 
   useEffect(() => {
     for (const title of branchesOnStage.split("\u0001").filter(Boolean)) st.startBranch(title);
-    // st is rebuilt every render; the titles are what actually changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchesOnStage]);
 
@@ -1626,8 +1399,6 @@ export function Shell({
   const currentPaneIdentities = useRef(mountedIdentities);
   currentPaneIdentities.current = mountedIdentities;
 
-  // Reset before paint, or a reused title draws one frame with its old loaded
-  // state before the skeleton.
   useLayoutEffect(() => {
     const previous = previousMounted.current;
 
@@ -1647,7 +1418,6 @@ export function Shell({
       });
     }
 
-    // A new document is asked again when it loads; until then it has no answer.
     if (changed.some(([title]) => refused[title] !== undefined)) {
       const stale = new Set(changed.map(([title]) => title));
 
@@ -1663,19 +1433,11 @@ export function Shell({
   const stageWatch = useRef<ResizeObserver | null>(null);
   const [stage, setStage] = useState({ height: 0, width: 0 });
 
-  /**
-   * A callback ref, not an effect: an effect observing `stageRef.current` once
-   * runs before a gated stage exists, and an observer that never attached
-   * reports zero forever, which reads as "nothing to scale".
-   */
   const attachStage = useCallback((node: HTMLDivElement | null) => {
     stageRef.current = node;
     stageWatch.current?.disconnect();
 
     if (node === null) return;
-    // Measured once as well as observed: a ResizeObserver waits for a
-    // compositor frame, so the first render would think the stage is nothing
-    // and draw the split unscaled.
     const first = node.getBoundingClientRect();
     setStage({ height: first.height, width: first.width });
 
@@ -1689,8 +1451,6 @@ export function Shell({
     stageWatch.current = observer;
   }, []);
 
-  // The same for every pane, so worked out once; the reasoning is on the
-  // function.
   const {
     boxHeight,
     boxWidth,
@@ -1703,20 +1463,12 @@ export function Shell({
     panes: gridLayout.columns,
     rows: gridLayout.rows,
     inset: gridding ? GRID_INSET : 0,
-    // A set shown whole is always scaled; reflowed into small cells, every
-    // design would be judged at a width nobody ships.
     scaleSplit: gridding || st.prefs.scaleSplit,
     stageHeight: stage.height,
     stageWidth: stage.width,
     viewport: st.prefs.viewport,
   });
 
-  /**
-   * The width the active design is drawn at, for the capture sent with a
-   * request: a preset's own width; else the stage's width alone, or half of it
-   * in an unscaled split (a scaled split keeps the design width). Null until
-   * measured, when the server picks a default.
-   */
   const drawnWidth =
     st.prefs.viewport !== null
       ? Math.round(st.prefs.viewport)
@@ -1737,14 +1489,9 @@ export function Shell({
     const stage = stageRef.current?.getBoundingClientRect();
 
     if (!stage) return;
-    // Pointer capture routes every move here even over a preview; otherwise the
-    // iframe takes the events and the widget freezes over a design. The rail's
-    // resize handle does the same.
     const handle = event.currentTarget;
     handle.setPointerCapture(event.pointerId);
     widgetClickSuppressed.current = false;
-    // A tap is never still, so the widget follows only after enough travel, and
-    // a click through to the button survives.
     const origin = { x: event.clientX, y: event.clientY };
     let moved = false;
 
@@ -1769,7 +1516,6 @@ export function Shell({
       if (!moved) return;
       widgetClickSuppressed.current = true;
 
-      // A drag settles into a corner, never over the middle of a design.
       const { corner } = nearestCorner(
         { x: up.clientX - stage.left, y: up.clientY - stage.top },
         { width: stage.width, height: stage.height },
@@ -1784,19 +1530,8 @@ export function Shell({
     handle.addEventListener("pointercancel", onUp);
   };
 
-  /**
-   * Watches for dev server restarts, which are routine. Without this an outage
-   * is found one pane at a time after 15s, nothing retries on return, and panes
-   * loaded before it died keep showing a stale render as current.
-   */
   const [health, setHealth] = useState<HealthState>(INITIAL_HEALTH);
-  // Which panes render through that server, and whether any do. With only file
-  // and branch previews on screen, "localhost:3000 is down" isn't news and the
-  // outage UI stays away.
   //
-  // A fresh Set every render, left out of the reading effects' deps on purpose
-  // (it would fire them every render); each effect runs with its own render's
-  // closure, so it's current when read.
   const appPanes = new Set(previews.filter(needsDevServer).map((preview) => preview.title));
   const needsApp = appPanes.size > 0;
 
@@ -1805,12 +1540,6 @@ export function Shell({
     agent: AgentStatus;
   }>({ requests: [], agent: IDLE_AGENT });
 
-  /**
-   * The notes on every direction, and whether the preview is taking new ones. A
-   * mode, not a live click target, because the preview is a running app and
-   * reaching the state worth annotating means clicking through it first. A mode
-   * that must be asked for also can't be entered by accident.
-   */
   const [notes, setNotes] = useState<Annotation[]>([]);
   const [annotating, setAnnotating] = useState(false);
   const [agentState, setAgentState] = useState<AgentsPayload>(EMPTY_AGENTS);
@@ -1831,13 +1560,8 @@ export function Shell({
       cancelled = true;
     };
   }, [agentsTick, viewing]);
-  // Bumped after a submit so the hint updates at once; the effect restarting is
-  // the immediate poll.
   const [requestsTick, bumpRequests] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    // A guard per effect run, like the health poll: a shared flag would be
-    // reset by a remount while the old run's fetch is in flight. None of this
-    // is served to a viewer.
     if (viewing) return;
     let cancelled = false;
 
@@ -1857,13 +1581,7 @@ export function Shell({
             JSON.stringify(current) === JSON.stringify(next) ? current : next,
           );
         })
-        // Caught per read: one of the pair failing is no reason to skip the
-        // other.
         .catch(() => {});
-      // Read on the queue's beat because the two move together: a change in
-      // place forgets the notes it answered, and watching only the queue would
-      // leave pins on a fixed design. After it rather than beside it, so the
-      // beat costs one socket; both are local JSON.
       await readNotes(signalled)
         .then((fresh) => {
           if (cancelled) return;
@@ -1874,8 +1592,6 @@ export function Shell({
         .catch(() => {});
     };
 
-    // One nudge drives both reads, which keeps them a pair; annotations have no
-    // kind of their own, so this beat can't be split later.
     const stop = startPoll(poll, {
       everyMs: FALLBACK_MS,
       subscribe: (run) => liveConnection().on("requests", run),
@@ -1886,19 +1602,13 @@ export function Shell({
       stop();
     };
   }, [requestsTick, viewing]);
-  // Two readings of one snapshot: the chip says who Enter sends to, the card
-  // what's happening now. Separate, so a running request never hides the
-  // chooser.
   const chip = composerAgent(agentState.choice, agentState.agents, agentState.customRun);
 
-  // Who builds a set: the chosen agent, when it is one Leglas can build with.
   const briefAgent =
     chip.kind === "chosen" && (chip.id === "claude" || chip.id === "codex") ? chip.id : null;
 
   const briefAgentName = briefAgent === null ? "Claude or Codex" : agentName(briefAgent);
 
-  // Why the brief can't build now, shown in the button's place; Enter obeys it
-  // too.
   const briefReason =
     briefAgent === null
       ? "Building directions runs on Claude or Codex."
@@ -1908,9 +1618,6 @@ export function Shell({
           ? "Pick a direction on the surface first."
           : null;
 
-  // Composer focus is the first honest sign a request is coming, and typing
-  // hides the agent's startup. Nothing warms earlier: a saved choice isn't a
-  // request.
   const lastWarmAsk = useRef(0);
 
   const warmChosenAgent = () => {
@@ -1919,9 +1626,7 @@ export function Shell({
 
     if (now - lastWarmAsk.current < WARM_THROTTLE_MS) return;
     lastWarmAsk.current = now;
-    void warmAgent().catch(() => {
-      // Only latency is lost; the request warms the agent anyway.
-    });
+    void warmAgent().catch(() => {});
   };
 
   const selectedAgent =
@@ -1934,14 +1639,8 @@ export function Shell({
       ? agentState.effort
       : null;
 
-  /** The notes waiting on the direction the composer is aimed at. */
   const activeNotes = st.active === null ? [] : notes.filter((note) => note.title === st.active);
 
-  /**
-   * Where the direction being changed came from, said unasked. The rail shows
-   * this on hover for browsing, but for the direction in the composer's sights
-   * its origin and last ask decide what's typed next.
-   */
   const activeOrigin = (() => {
     const origin = provenanceOf(st.active === null ? undefined : st.previewFor(st.active));
 
@@ -1953,7 +1652,6 @@ export function Shell({
     );
   })();
 
-  /** The selected direction's ancestry, for the rail that draws it as a path. */
   const activeChain = st.active === "" ? [] : st.ancestryOf(st.active);
 
   const chosenSignedOut =
@@ -1969,8 +1667,6 @@ export function Shell({
   useEffect(() => {
     if (chip.kind === "none") setAgentMenuOpen(false);
   }, [chip.kind]);
-  // Same dismissal as the tools popover: Escape, clicking away or window blur
-  // closes the menu.
   useEffect(() => {
     if (!agentMenuOpen) return;
     agentMenuRef.current?.focus();
@@ -2021,9 +1717,7 @@ export function Shell({
 
             return;
           }
-        } catch {
-          // The original error is more useful than a failed recovery read.
-        }
+        } catch {}
 
         st.notify({
           kind: "agent-choice",
@@ -2111,13 +1805,8 @@ export function Shell({
         .then(({ reachable }) => {
           if (!cancelled) setHealth((current) => nextHealthState(current, reachable));
         })
-        .catch(() => {
-          // Leglas itself is unreachable, which isn't the dev server's fault,
-          // and the page will fail visibly anyway.
-        });
+        .catch(() => {});
 
-    // The server probes the dev server once for every interface and says so
-    // only when the answer changes. A restart is noticed on the next beat.
     const stop = startPoll(poll, {
       everyMs: FALLBACK_MS,
       subscribe: (run) => liveConnection().on("health", run),
@@ -2129,9 +1818,6 @@ export function Shell({
     };
   }, []);
 
-  // Once it answers again, reload what broke instead of making the user click
-  // through every pane. Only panes that went down with it: a file preview kept
-  // rendering, and flashing its skeleton would claim it broke.
   useEffect(() => {
     if (!health.reachable || !health.wasDown) return;
     setErrored((current) => {
@@ -2146,9 +1832,6 @@ export function Shell({
     setReloadTick((current) => {
       const next = { ...current };
 
-      // Every app-backed pane, not just those that ever loaded: a pane whose
-      // first navigation failed never reported, and skipping it left it showing
-      // a dead page with nothing saying so.
       for (const title of appPanes) {
         next[title] = (next[title] ?? 0) + 1;
       }
@@ -2158,13 +1841,8 @@ export function Shell({
     setHealth((current) => ({ ...current, wasDown: false }));
   }, [health.reachable, health.wasDown]);
 
-  // A declared URL can lie: a typo the app ignores serves the default page and
-  // two directions draw the same thing. Read from what each pane rendered, the
-  // claim made on screen and the only way for client-rendered apps.
   const [scans, setScans] = useState<Record<string, PreviewScan>>({});
 
-  // A background read costs a full app boot, so not in a hidden tab. Hiding
-  // mid-read drops the frame; the direction is read again on return.
   const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   useEffect(() => {
     const onChange = () => setPageVisible(!document.hidden);
@@ -2173,13 +1851,7 @@ export function Shell({
     return () => document.removeEventListener("visibilitychange", onChange);
   }, []);
 
-  // A pane replaced in place loses its verdict before the new document paints;
-  // scanSignatures rejects URL changes, but a retry of the same URL needs this
-  // reset. Coming on stage keeps the verdict.
   //
-  // Every direction is tracked, not just mounted ones: a dev server recovery
-  // reloads every app-backed direction, mostly off stage, and without earlier
-  // identities a changed page kept its old duplicate verdict.
   const scanIdentities = new Map(
     previews.map((preview) => [preview.title, paneIdentityFor(preview.title)]),
   );
@@ -2196,13 +1868,6 @@ export function Shell({
     previousScanPanes.current = new Map(scanIdentities);
   }, [scanIdentityKey]);
 
-  /**
-   * Hides the framework's dev badge inside a preview: tooling over the corner
-   * being judged, doubled in a split. Error overlays stay; Next renders badge
-   * and error modals into one `nextjs-portal`, so this reaches into its open
-   * shadow root for the badge alone. Injected into the frame, not the proxied
-   * response, so the bytes Leglas forwards are the dev server's own.
-   */
   const applyOverlayPref = (frame: HTMLIFrameElement, hide: boolean) => {
     let doc: Document | null = null;
 
@@ -2217,8 +1882,6 @@ export function Shell({
 
     const ID = "leglas-hide-dev-overlays";
 
-    // Looked up on the document but appended to its head, since a Document
-    // holds only one element.
     const put = (find: Document | ShadowRoot, into: Node, css: string) => {
       const existing = find.getElementById(ID);
 
@@ -2244,12 +1907,6 @@ export function Shell({
     }
   };
 
-  /**
-   * Re-applied to every frame after each render. On load alone isn't enough: a
-   * fresh iframe fires load for about:blank before navigating, so the style
-   * landed in a discarded document and a real Next badge stayed visible.
-   * Idempotent, so each render costs a lookup per pane.
-   */
   useEffect(() => {
     for (const frame of document.querySelectorAll("iframe")) {
       applyOverlayPref(frame, !st.prefs.showDevOverlays);
@@ -2257,8 +1914,6 @@ export function Shell({
   });
 
   const readRendered = (frame: HTMLIFrameElement): string | null | undefined => {
-    // Cross-origin panes are unreadable by design; a branch or deployed URL
-    // goes uncompared.
     let doc: Document | null = null;
 
     try {
@@ -2294,11 +1949,6 @@ export function Shell({
     return renderedSignature(doc.body.innerText ?? "", tags, paint, visual);
   };
 
-  /**
-   * Fingerprinting hundreds of computed styles waits until the preview has
-   * painted and the browser is idle. A short wait for fonts avoids recording a
-   * fallback-font layout; a deadline keeps a slow font from stalling the scan.
-   */
   const scheduleRenderedRead = (
     frame: HTMLIFrameElement,
     onRead: (signature: string | null | undefined) => void,
@@ -2307,9 +1957,7 @@ export function Shell({
 
     try {
       fonts = frame.contentDocument?.fonts;
-    } catch {
-      // A cross-origin frame is handled by readRendered.
-    }
+    } catch {}
 
     const fontDeadline = new Promise<void>((resolve) => window.setTimeout(resolve, 900));
 
@@ -2334,13 +1982,9 @@ export function Shell({
 
   const readyDocuments = useRef(new WeakSet<Document>());
 
-  /** Commit a successful navigation once for each real iframe document. */
   const markPreviewReady = (title: string, identity: string, frame: HTMLIFrameElement) => {
     if (currentPaneIdentities.current.get(title) !== identity) return;
 
-    // A page loaded from its own address fires load even when it refused the
-    // frame and the browser drew its broken page. Ask before the skeleton
-    // lifts, so the refusal shows instead of a flash of that page.
     const src = st.urlFor(title);
 
     if (!src.startsWith("/") && !framesAnyway.current.has(src)) {
@@ -2367,9 +2011,7 @@ export function Shell({
 
     try {
       doc = frame.contentDocument;
-    } catch {
-      // Cross-origin previews have no signature to invalidate.
-    }
+    } catch {}
 
     if (doc === null || readyDocuments.current.has(doc)) return;
     readyDocuments.current.add(doc);
@@ -2407,17 +2049,6 @@ export function Shell({
     return () => window.removeEventListener("message", onPreviewMessage);
   }, []);
 
-  /**
-   * The duplicate check without waiting for clicks, so "Same as" shows before
-   * the judgment it protects, not one click at a time after it. One hidden
-   * off-stage frame walks every same-origin preview in turn at a fixed size,
-   * records its signature and unmounts: one extra app instance at a time,
-   * independent of the stage size.
-   *
-   * Parked off-viewport, not display:none, since a hidden document lays out
-   * nothing. Proxied previews queue only while the dev server answers; previews
-   * Leglas serves itself scan regardless.
-   */
   const scannable =
     scanPreviews && !viewing
       ? health.reachable
@@ -2431,11 +2062,6 @@ export function Shell({
   const workingTitles = workingRequestTitles(requestSnapshot.requests);
   const notesSent = notesAwaitingChange(requestSnapshot.requests);
 
-  // A result recorded before an edit must not reappear when the queue settles,
-  // so the directions being edited are cleared once per live-work transition
-  // and hidden in the render that first reports the work. Only those: a run
-  // naming no direction, which can show for a beat between requests, must not
-  // clear every verdict.
   useEffect(() => {
     if (changingTitles.length === 0) return;
     setScans((current) => forgetScans(current, changingTitles));
@@ -2487,7 +2113,6 @@ export function Shell({
     setScans((current) => recordScan(current, preview, outcome));
   };
 
-  // A hung navigation is a failed check, not an empty valid signature.
   useEffect(() => {
     if (scanningPreview === null) return;
     const frame = activeScanFrame.current;
@@ -2502,11 +2127,7 @@ export function Shell({
   }, [scanKey]);
 
   const onScanLoad = (preview: Preview, frame: HTMLIFrameElement) => {
-    // A fresh iframe fires load for about:blank first; the visible watcher
-    // rejects it, and the scanner must too.
     if (!previewFrameIsReady(frame)) return;
-    // A hidden badge leaves its text, so every read applies the same overlay
-    // preference before measuring.
     applyOverlayPref(frame, !st.prefs.showDevOverlays);
     window.setTimeout(() => {
       const expected = `${preview.title}\u0000${preview.url}`;
@@ -2536,8 +2157,6 @@ export function Shell({
 
       if (frame === null) continue;
 
-      // A known-down dev server needs no waiting, but a file preview is
-      // Leglas's own and gets the normal window.
       const timeoutMs = health.reachable || !appPanes.has(title) ? LOAD_TIMEOUT_MS : 0;
       stopWatching.push(
         watchPreviewFrame({
@@ -2567,9 +2186,6 @@ export function Shell({
 
       if (viewing || st.renaming || st.query.trim() || st.rows.length < 2) return;
 
-      // Buttons keep their clicks and selectable elements their selection. The
-      // note isn't selectable, so the whole row takes the drag gesture; the
-      // press's direction decides the gesture, not where it started.
       if (event.target instanceof Element && event.target.closest("button, [data-selectable]"))
         return;
       const list = listRef.current;
@@ -2587,9 +2203,6 @@ export function Shell({
 
       const view = scroller.getBoundingClientRect();
       const rowRect = items[index]?.getBoundingClientRect();
-      // On a lineage rail a row orders only among its siblings, since its
-      // parent is a fact about the design. The limits are set here so the row
-      // can say so as soon as it's pushed.
       const parent = st.railParents.get(title) ?? null;
       const siblings = parent === null ? st.railRoots : (st.railChildren.get(parent) ?? [title]);
 
@@ -2631,8 +2244,6 @@ export function Shell({
       });
     };
 
-  // The other rows make room: down by the dragged row's height as the insertion
-  // point passes above them, up when below.
   const shiftFor = (index: number): number => {
     if (!drag?.started) return 0;
     const pitch = drag.height + drag.gap;
@@ -2644,15 +2255,9 @@ export function Shell({
     return 0;
   };
 
-  /** Leaving the mode is all the shell has to know about it. */
   const stopAnnotating = useCallback(() => setAnnotating(false), []);
 
-  // Both answer whether the words landed, since the card stays open until they
-  // have; losing typed words to a failed write is what an annotation must never
-  // do.
   const keepNote = (title: string, anchor: Anchor, text: string): Promise<boolean> => {
-    // Annotations alone make a request, so the first pin is as good a sign as
-    // typing that one is coming; otherwise that path started its agent cold.
     warmChosenAgent();
 
     return addNote(title, text, anchor)
@@ -2697,10 +2302,6 @@ export function Shell({
       .catch(() => {});
   };
 
-  /**
-   * The design alone in a new tab. A preview URL is the app's own, so it fills
-   * the window without this chrome, the closest thing to seeing it shipped.
-   */
   const openAlone = (title: string) => {
     window.open(st.urlFor(title), "_blank", "noopener,noreferrer");
   };
@@ -2749,7 +2350,6 @@ export function Shell({
     st.rows.length === previews.length &&
     (activeSlot === undefined || activeSlot.slot.state === "ready");
 
-  // One picker, in the composer's toolbar or beside the brief's reason when it asks for another agent.
   const agentPicker = (
     <AgentPicker
       agents={agentState.agents}
@@ -2858,13 +2458,10 @@ export function Shell({
           <div
             className="flex-1 overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             style={{
-              // Lines past the viewport fade out rather than being cut, so the
-              // lineage reads as running through the rail.
               WebkitMaskImage: RAIL_FADE,
               maskImage: RAIL_FADE,
             }}
           >
-            {/* Every Compare button shares the second half of its accessible name. */}
             <span id="compare-target" hidden>
               with {st.displayName(st.active)}
             </span>
@@ -2908,7 +2505,6 @@ export function Shell({
                   }}
                   onFold={() => foldFamily(title)}
                   onOpenAlone={() => openAlone(title)}
-                  // Picking the row a set was opened from shows that direction alone again.
                   onPick={() => setGrid(null)}
                   onPointerDown={onRowPointerDown(title, index)}
                   onToggleCompare={() => {
@@ -3047,8 +2643,6 @@ export function Shell({
             )}
           </div>
 
-          {/* The rail's foot as one measured block, since the card above the
-              composer moves its height and the toasts stack on it. */}
           <div ref={railFooterRef}>
             {buildEnabled &&
               cardJob !== null &&
@@ -3088,9 +2682,6 @@ export function Shell({
                 onRetry={retryRequest}
               />
             )}
-            {/* Enter queues the request and copies the prompt, so it works
-                whether the agent drains the queue or the prompt is pasted by
-                hand. Confirmed by a toast. */}
             {!viewing && (
               <form
                 className="relative px-3 pb-2.5 pt-2"
@@ -3106,14 +2697,8 @@ export function Shell({
                   const value = intent.trim();
                   const title = st.active;
 
-                  // Notes carry their own words and address, so pins alone are
-                  // a request; nothing at all isn't. A set shown whole has no
-                  // one direction to change; its names open one.
                   if ((!value && activeNotes.length === 0) || !title || sending || gridding) return;
                   const name = st.displayName(title);
-                  // An uploading image lands in a moment; a failed one needs a
-                  // decision, or sending would drop an attachment made on
-                  // purpose.
                   const blocker = sendBlocker(references);
 
                   if (blocker !== null) {
@@ -3143,11 +2728,8 @@ export function Shell({
 
                   const body: RequestBody = { title, intent: value, mode };
 
-                  // The drawn width, so the agent sees the layout being judged.
                   if (drawnWidth !== null) body.width = drawnWidth;
 
-                  // The other pane, if any: "the other one" means it, and the
-                  // agent should see it too.
                   if (splitting && compare !== null && compare !== title) body.compare = compare;
 
                   if (attached.length > 0) body.references = attached;
@@ -3173,9 +2755,6 @@ export function Shell({
                       }>(response),
                     )
                     .then((result) => {
-                      // The same words at the same direction are already
-                      // waiting. The field keeps them so they can be reworded;
-                      // anything else still queues.
                       if (result.duplicate === true) {
                         draft.finish(submission, false);
                         st.notify({
@@ -3188,9 +2767,6 @@ export function Shell({
                         return;
                       }
 
-                      // A refusal with a reason (an image pruned while the
-                      // composer was open) keeps the words and thumbnails; the
-                      // reason says what to do.
                       if (!result.ok && isString(result.error)) {
                         draft.finish(submission, false);
                         st.notify({
@@ -3255,14 +2831,9 @@ export function Shell({
                         tone: "success",
                         ttl: TOAST_TTL.plain,
                       });
-                      // The copy result replaces that line whenever it settles,
-                      // since toasts of one kind replace each other.
                       void copyText(result.prompt).then((outcome) => {
                         st.notify({
                           kind: "request",
-                          // A blocked clipboard costs nothing: the request is
-                          // queued, and draining the queue is what the prompt
-                          // was written for.
                           message:
                             outcome === "copied"
                               ? `Asked for a change to ${name}. Prompt copied.`
@@ -3283,9 +2854,6 @@ export function Shell({
                     });
                 }}
               >
-                {/* One surface, like every familiar composer: what to change
-                    on top, who runs it and send below, in one border. The
-                    field's focus ring stands for the whole. */}
                 <div
                   className={`rounded-md border bg-[#2E2E2E]/40 transition-colors ${
                     dropping
@@ -3314,8 +2882,6 @@ export function Shell({
                     event.preventDefault();
                     dropDepth.current = 0;
                     setDropping(false);
-                    // Every dropped file goes through admission, so a PDF or
-                    // SVG is refused with a reason, not ignored.
                     attachReferences(Array.from(event.dataTransfer.files));
                   }}
                 >
@@ -3350,7 +2916,6 @@ export function Shell({
                         </span>
                       )}
                       <span className="flex min-w-0 shrink-0 items-center gap-0.5">
-                        {/* The label on the left always says what Enter builds; this only switches it. */}
                         {likeTitle !== null &&
                           (briefBase !== null || briefSurface === activeSurface) && (
                             <button
@@ -3448,8 +3013,6 @@ export function Shell({
                       />
                     </>
                   )}
-                  {/* Enter sends, Shift+Enter breaks the line, as every chat
-                      composer has taught. */}
                   <textarea
                     aria-label={
                       briefing
@@ -3475,14 +3038,11 @@ export function Shell({
                         return;
                       }
 
-                      // The first character is a second signal, for a composer
-                      // that kept focus through the idle window.
                       if (intent === "" && event.target.value !== "") warmChosenAgent();
                       setIntent(event.target.value);
                     }}
                     onFocus={briefing ? undefined : warmChosenAgent}
                     onKeyDown={(event) => {
-                      // Escape leaves the brief and keeps its draft for next time.
                       if (briefing && event.key === "Escape") {
                         event.preventDefault();
                         setBriefOpen(false);
@@ -3504,8 +3064,6 @@ export function Shell({
                       const files = Array.from(event.clipboardData.files);
 
                       if (files.length === 0) return;
-                      // A pasted image is the request; the text beside it is a
-                      // filename nobody typed.
                       event.preventDefault();
                       attachReferences(files);
                     }}
@@ -3541,7 +3099,6 @@ export function Shell({
                     value={briefing ? brief : intent}
                   />
                   {briefing && briefAgent !== null && (
-                    // Codex took about half as long again as Claude for the same set.
                     <p className="px-2.5 text-[10px] leading-4 text-[#84848C]">
                       Runs on your {briefAgentName} plan. Usually{" "}
                       {briefAgent === "codex" ? "two or three minutes" : "a minute or two"}.
@@ -3591,12 +3148,6 @@ export function Shell({
             )}
 
             {sending ? (
-              /*
-               * Sending takes a second or two while Leglas loads the direction
-               * headlessly so the agent sees what the user sees. Said in words,
-               * since a quiet field reads as a hang. Takes the provenance
-               * line's slot.
-               */
               <div className="px-3 pb-2">
                 <p
                   aria-live="polite"
@@ -3629,9 +3180,6 @@ export function Shell({
                 </p>
               </div>
             )}
-            {/* One quiet line under the composer, only when needed: the way
-                back to hidden tools, or that a terminal watcher holds the
-                queue. */}
             {!st.prefs.showWidget ? (
               <div className="px-3 pb-2">
                 <button
@@ -3865,9 +3413,6 @@ export function Shell({
             viewports={st.viewports}
           />
 
-          {/* Switched off, the button leaves the stage but returns while the
-              popover is open, since the popover anchors to it and holds the
-              switch to undo it. */}
           {(st.prefs.showWidget || widgetOpen) && (
             <Tip label="Leglas tools">
               <button
@@ -3898,8 +3443,6 @@ export function Shell({
         </div>
       </div>
 
-      {/* Above the rail's footer when there's a rail, else just clear of the
-          collapsed strip. */}
       <Toasts
         bottom={st.prefs.collapsed ? 12 : railFooterH + 8}
         left={st.prefs.collapsed ? 60 : 12}

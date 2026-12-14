@@ -10,6 +10,7 @@ import type { PreviewDeps, PreviewResult } from "./run-previews.js";
  * Where a direction should live, asked before it's written. Both answers
  * succeed: the point is that an agent about to change dependencies or rewrite a
  * shared file learns the checkout route.
+ * @public
  */
 export async function runClassify(
   options: { changes: ClassifyChange[]; json: boolean; cwd: string },

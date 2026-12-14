@@ -43,7 +43,6 @@ describe("ago", () => {
     expect(ago("2026-09-07T09:10:00Z", NOW)).toBe("2 hours ago");
     expect(ago("2026-09-06T09:00:00Z", NOW)).toBe("yesterday");
     expect(ago("2026-09-01T09:00:00Z", NOW)).toBe("6 days ago");
-    // An unreadable time is not a number on screen.
     expect(ago("never", NOW)).toBe("just now");
   });
 });
@@ -69,7 +68,6 @@ describe("updateView", () => {
   const out = { latest: newer, available: true };
 
   test("with nothing newer: a spinner, then a check to run, its answer or why it failed", () => {
-    // Before the first read.
     expect(view(null)).toMatchObject({ spinner: true, primary: null });
     expect(view({})).toMatchObject({
       heading: "1.0.0",
@@ -85,13 +83,11 @@ describe("updateView", () => {
       primary: { label: "Check again" },
       skip: false,
     });
-    // A check in flight disables the button and says who it is asking.
     expect(view({}, true)).toMatchObject({
       detail: "Asking npm…",
       spinner: true,
       primary: { disabled: true },
     });
-    // A failed check quotes the server's sentence and offers a retry.
     expect(
       view({ checkError: "Could not reach npm.", checkedAt: "2026-09-06T10:00:00Z" }),
     ).toMatchObject({
@@ -113,7 +109,6 @@ describe("updateView", () => {
       skip: true,
     });
 
-    // Each install kind gets its own note.
     const note = (install: UpdateStatus["install"]) => view({ ...out, install }).note;
 
     expect(note({ kind: "npx", manager: "npm", command: "npx leglas@latest" })).toBe(
@@ -135,12 +130,10 @@ describe("updateView", () => {
       skip: true,
     });
 
-    // A running change holds the button and says why.
     expect(view({ ...out, busy: true })).toMatchObject({
       primary: { disabled: true },
       note: "Wait for the running change to finish, then update.",
     });
-    // A skipped version stays offered, without the skip.
     expect(view({ ...out, skipped: "1.1.0" })).toMatchObject({
       detail: "Skipped. Nothing will nag until the next release.",
       primary: { label: "Update anyway" },

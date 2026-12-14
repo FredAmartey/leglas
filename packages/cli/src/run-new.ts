@@ -22,6 +22,7 @@ async function readIfPresent(path: string): Promise<string | null> {
  * directory, plus at most one .gitignore line. The one change to the user's own
  * source is printed, not applied: an automatic edit to someone's component
  * costs far more than a line of copying.
+ * @public
  */
 export async function runNew(
   options: {

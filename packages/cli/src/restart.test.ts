@@ -86,7 +86,6 @@ describe("handOff", () => {
     },
   );
 
-  // The ordinary shutdown staying out is startViewer's guard, tested there.
   test.each(SHUTDOWN_SIGNALS)("forwards %s to the child", async (signal) => {
     const deps = harness();
     const { handOff } = createHandoff();

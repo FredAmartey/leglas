@@ -1,30 +1,14 @@
-/** Why a request ended, as the server classified it. */
 export type RequestFailure = { code: string; message: string };
 
 export type RequestStatus = {
   id: string;
   title: string;
-  /** The notes this change answers, by id. Empty when it was typed alone. */
   notes?: readonly string[];
-  /**
-   * "running" is the server's overlay for the one request in flight; the rest
-   * are the queue's own. "cancelled" is separate from "failed" because offering
-   * to rerun what the user just stopped is always wrong.
-   */
   status: "queued" | "picked-up" | "running" | "failed" | "cancelled";
-  /**
-   * A variant is built beside the direction it was asked of; a replace rewrites
-   * it. Absent from an older server, and read as replace, the cautious answer.
-   */
   mode?: "variant" | "replace";
   failure?: RequestFailure | null;
 };
 
-/**
- * The vendor's own backoff while a run is in one. Claude reports each retry
- * attempt; nothing else reaches the interface then, so a 200-second wait on an
- * overloaded provider looked like the agent thinking.
- */
 export type AgentWaiting = {
   attempt: number;
   max: number | null;
@@ -38,10 +22,8 @@ export type AgentStatus = {
   name: string | null;
   activity: string | null;
   startedAt: number | null;
-  /** A stop has been asked for and the agent has not gone yet. */
   stopping?: boolean;
   waiting?: AgentWaiting | null;
-  /** When a quiet run last said anything; null while it talks, absent from an older server. */
   quietSince?: number | null;
 };
 
@@ -49,17 +31,10 @@ export type AgentOption = {
   id: string;
   name: string;
   available: boolean;
-  /** The CLI's own answer about its login; unknown never blocks anything. */
   auth: "ok" | "signed-out" | "unknown";
-  /** Levels this CLI has a verified non-interactive flag for. */
   efforts: readonly AgentEffort[];
 };
 
-/**
- * Directions whose source may change before their current request settles. Not
- * a fork's parent, which the agent leaves alone; counting it dropped its
- * duplicate verdict after every fork.
- */
 export function changingRequestTitles(requests: readonly RequestStatus[]): string[] {
   return [
     ...new Set(
@@ -75,12 +50,6 @@ export function changingRequestTitles(requests: readonly RequestStatus[]): strin
   ];
 }
 
-/**
- * Notes already inside an unfinished change. A request freezes its prompt when
- * sent, so rewording such a note afterwards is about the next change, and the
- * pin has to show that it was sent. Failed and cancelled requests are left out,
- * since their notes are waiting to be sent again.
- */
 export function notesAwaitingChange(requests: readonly RequestStatus[]): Set<string> {
   return new Set(
     requests
@@ -94,7 +63,6 @@ export function notesAwaitingChange(requests: readonly RequestStatus[]): Set<str
   );
 }
 
-/** Directions an agent has actually picked up, excluding work still queued. */
 export function workingRequestTitles(requests: readonly RequestStatus[]): Set<string> {
   return new Set(
     requests.flatMap((request) =>
@@ -105,10 +73,6 @@ export function workingRequestTitles(requests: readonly RequestStatus[]): Set<st
 
 export type AgentEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
-/**
- * What the composer chip says: who Enter sends to. It depends only on the
- * choice, never on the queue, so a running request can't hide the chooser.
- */
 export type ComposerAgent =
   { kind: "chosen"; id: string; name: string } | { kind: "choose" } | { kind: "none" };
 
@@ -118,7 +82,6 @@ export function composerAgent(
   customRun: string | null = null,
 ): ComposerAgent {
   if (choice === "custom") {
-    // The chip wears the command's own name: "aider" says more than "Custom".
     const word = customRun?.trim().split(/\s+/)[0] ?? "";
     const name = word === "" ? "Custom" : (word.split("/").pop() ?? "Custom");
 
@@ -127,8 +90,6 @@ export function composerAgent(
 
   const selected = choice === null ? undefined : available.find((option) => option.id === choice);
 
-  // A chosen binary that left the PATH can't run anything, so the chip drops
-  // its name.
   if (selected?.available) return { kind: "chosen", id: selected.id, name: selected.name };
 
   if (!available.some((option) => option.available)) return { kind: "none" };
@@ -136,28 +97,16 @@ export function composerAgent(
   return { kind: "choose" };
 }
 
-/**
- * The card above the composer, highest event wins. A failure stays until
- * something newer happens, then comes back once things calm down, as the queue
- * parks failed requests without blocking.
- */
 export type RequestCard =
   | {
       kind: "running";
-      /**
-       * Which request stop means; null while only the agent poll knows the run,
-       * when stop falls back to the active one.
-       */
       id: string | null;
       name: string;
       activity: string | null;
       startedAt: number | null;
       title: string | null;
-      /** True once a stop is asked for, until the agent actually goes. */
       stopping: boolean;
-      /** Set while the vendor is backing off, so the wait can say why. */
       waiting: AgentWaiting | null;
-      /** When the agent last said anything, once it has gone quiet. */
       quietSince: number | null;
     }
   | { kind: "queued"; count: number; attended: boolean }
@@ -165,12 +114,6 @@ export type RequestCard =
   | { kind: "failed"; id: string; title: string; reason: string | null }
   | { kind: "stopped"; id: string; title: string };
 
-/**
- * What a run is waiting on, in one line under the agent's name. Leglas can't
- * shorten a vendor's backoff and mustn't kill a run to escape it (it may be
- * mid-edit, and the next attempt may work), but it can explain the wait so
- * stopping is a decision.
- */
 export function waitingLabel(waiting: AgentWaiting): string {
   const of =
     waiting.max === null
@@ -191,11 +134,6 @@ export function waitingLabel(waiting: AgentWaiting): string {
   return `provider returned an error · ${of}`;
 }
 
-/**
- * The card's two lines, computed here instead of nested ternaries in markup.
- * The headline says what happened; the detail is the one useful thing about it,
- * for a failure the server's verdict, never the agent's raw output.
- */
 export function cardHeadline(card: RequestCard): string {
   return card.kind === "running"
     ? card.stopping
@@ -212,12 +150,6 @@ export function cardHeadline(card: RequestCard): string {
           : "That change failed";
 }
 
-/**
- * The card's second line, against the card's clock where time matters. A quiet
- * run shows how long it's been quiet rather than its last step, which a stalled
- * agent would otherwise keep showing. A vendor retry outranks the silence as a
- * better explanation.
- */
 export function cardDetail(card: RequestCard, now: number | null = null): string | null {
   return card.kind === "running"
     ? card.stopping
@@ -238,7 +170,6 @@ export function cardDetail(card: RequestCard, now: number | null = null): string
           : null;
 }
 
-/** Seconds under a minute, then minutes and seconds. Runs are minutes long at most. */
 export function formatElapsed(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
 
@@ -263,7 +194,6 @@ export function requestCard(
       startedAt: agent.startedAt,
       title: running?.title ?? null,
       stopping: agent.stopping === true,
-      // A run on its way out isn't waiting or quiet; it's stopping.
       waiting: agent.stopping === true ? null : (agent.waiting ?? null),
       quietSince: agent.stopping === true ? null : (agent.quietSince ?? null),
     };
@@ -287,7 +217,6 @@ export function requestCard(
     kind: "failed",
     id: ended.id,
     title: ended.title,
-    // The server writes this line; the raw agent output stays in its terminal.
     reason: ended.failure?.message ?? null,
   };
 }

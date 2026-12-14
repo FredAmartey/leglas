@@ -1,15 +1,3 @@
-/**
- * Materialise the Harbor tasks in evals/tasks from evals/manifest.json.
- *
- * Every task is a real fix from this repository's history. The environment
- * is the repo at the fix's parent commit; the hidden tests are the test
- * files that fix touched, taken from the fix commit; the oracle solution is
- * the fix's source diff with the tests and changelog left out. Those three
- * pieces are derived here so they cannot drift from git. The instruction
- * and task.toml are written by hand and left alone when they exist.
- *
- *   node evals/build.ts
- */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,13 +6,6 @@ const root = join(import.meta.dirname, "..");
 
 const manifest = JSON.parse(readFileSync(join(root, "evals/manifest.json"), "utf8"));
 
-/**
- * The files that decide what build, typecheck and vitest mean: test.sh scores
- * 0 if any differ from the base state. The root four, plus every package's
- * manifest and compiler or bundler configuration, since `pnpm build` and
- * `pnpm -r typecheck` delegate to those, and the root tsconfigs they inherit
- * from.
- */
 const GUARDED_ROOT = [
   "vitest.config.ts",
   "package.json",
@@ -50,7 +31,6 @@ for (const task of manifest.tasks) {
 
   if (tests.length === 0) throw new Error(`${task.name}: the fix touched no test files`);
 
-  // Hidden tests: the fix commit's version of every test file it touched.
   for (const f of tests) {
     const target = join(dir, "tests/files", f);
     mkdirSync(dirname(target), { recursive: true });
@@ -59,15 +39,6 @@ for (const task of manifest.tasks) {
 
   writeFileSync(join(dir, "tests/files.txt"), tests.join("\n") + "\n");
 
-  // Baseline copies of the files the verifier refuses changes to. They sit
-  // beside the hidden tests, which the agent cannot reach, rather than in the
-  // tree's own git, which it can rewrite. baseline.txt lists them, so the
-  // verifier compares exactly what was captured for this task's base commit.
-  // Each copy carries a .snapshot suffix so nothing that scans the tree for
-  // manifests, GitHub's dependency graph included, takes eight old lockfiles
-  // for eight projects to keep patched.
-  // The root list is filtered by what the base commit has: the root
-  // tsconfig.json arrived after some of these fixes.
   const guarded = [
     ...GUARDED_ROOT.filter((f) => git("ls-tree", "--name-only", parent, "--", f).trim() === f),
     ...git("ls-tree", "-r", "--name-only", parent, "packages")
@@ -93,7 +64,6 @@ for (const task of manifest.tasks) {
     readFileSync(join(root, "evals/templates/collected.mjs"), "utf8"),
   );
 
-  // Oracle: the fix without its tests or changelog entry.
   const patch = git(
     "diff",
     parent,
@@ -112,7 +82,6 @@ for (const task of manifest.tasks) {
     { mode: 0o755 },
   );
 
-  // Environment: the repo at the parent commit, installed and built.
   mkdirSync(join(dir, "environment"), { recursive: true });
 
   const dockerfile = readFileSync(join(root, "evals/templates/Dockerfile"), "utf8")

@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-/** One direction a switch file lists: its key in the URL, its component and where that is imported from. */
+/** One direction a switch file lists: its key in the URL, its component and where that is imported from. @public */
 export type SwitchDirection = { key: string; name: string; from: string };
 
 export type Slot = { key: string; name: string };
@@ -10,7 +10,6 @@ const MAP = /const DIRECTIONS = \{([\s\S]*?)\} as const;/;
 
 const SOURCE = /\.(tsx|jsx|ts|js)$/;
 
-/** Far enough to reach a component folder, short enough that a monorepo cannot keep the walk going. */
 const SCAN_LIMIT = 3000;
 
 export async function isFile(path: string): Promise<boolean> {
@@ -25,6 +24,7 @@ export async function isFile(path: string): Promise<boolean> {
  * Where a surface's switch file is, relative to the project. `leglas new` puts
  * it in `.leglas/variants/<slug>/`; otherwise, the source file that lists
  * directions and reads the surface's query parameter.
+ * @public
  */
 export async function findSwitch(cwd: string, slug: string): Promise<string | null> {
   for (const name of ["switch.tsx", "switch.jsx"]) {
@@ -75,7 +75,7 @@ export async function findSwitch(cwd: string, slug: string): Promise<string | nu
   return null;
 }
 
-/** The directions a switch file lists, each with the import its component comes from. */
+/** The directions a switch file lists, each with the import its component comes from. @public */
 export function readDirections(source: string): SwitchDirection[] {
   const imports = new Map<string, string>();
 
@@ -97,7 +97,7 @@ export function readDirections(source: string): SwitchDirection[] {
   return directions;
 }
 
-/** Every key a switch's DIRECTIONS map holds, however its components are imported. */
+/** Every key a switch's DIRECTIONS map holds, however its components are imported. @public */
 export function directionKeys(source: string): string[] {
   const body = MAP.exec(source)?.[1] ?? "";
 
@@ -106,7 +106,7 @@ export function directionKeys(source: string): string[] {
   );
 }
 
-/** The direction a switch shows when the URL names none. */
+/** The direction a switch shows when the URL names none. @public */
 export function fallbackKey(source: string): string | null {
   return /const FALLBACK: \w+ = "([\w-]+)";/.exec(source)?.[1] ?? null;
 }
@@ -115,6 +115,7 @@ export function fallbackKey(source: string): string | null {
  * The switch file with one import and one `DIRECTIONS` entry per slot. Existing
  * directions stay in order: a generation adds to a surface, never takes it
  * over.
+ * @public
  */
 export function addSlots(source: string, slots: readonly Slot[]): string {
   if (!MAP.test(source)) throw new Error("The switch file has no DIRECTIONS map.");
@@ -141,7 +142,7 @@ export function addSlots(source: string, slots: readonly Slot[]): string {
     );
 }
 
-/** What a slot renders while its build runs: nothing, so no half-finished design is ever on show. */
+/** What a slot renders while its build runs: nothing, so no half-finished design is ever on show. @public */
 export function placeholderSource(name: string): string {
   return `export function ${name}() {\n  return null;\n}\n`;
 }

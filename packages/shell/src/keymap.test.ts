@@ -4,11 +4,6 @@ import { resolveKey, shortcutList } from "./keymap.js";
 
 const SHORTCUTS = shortcutList(true);
 
-/**
- * Punctuation needing AltGr on at least one common European layout. AltGr
- * arrives as ctrl+alt, which the modifier guard drops, so a binding on these is
- * unreachable there.
- */
 const NEEDS_ALTGR = ["\\", "[", "]", "{", "}", "|", "@", "#", "~"];
 
 describe("resolveKey", () => {
@@ -21,10 +16,8 @@ describe("resolveKey", () => {
     expect(resolveKey({ key: "t" })).toEqual({ kind: "tools" });
     expect(resolveKey({ key: "k", metaKey: true })).toEqual({ kind: "search" });
     expect(resolveKey({ key: "?" })).toEqual({ kind: "help" });
-    // A leaves notes on the design.
     expect(resolveKey({ key: "a" })).toEqual({ kind: "note" });
 
-    // Whether or not shift is down.
     const shifted = { C: "split", B: "rail", R: "request", T: "tools", A: "note" };
 
     for (const [key, kind] of Object.entries(shifted)) {
@@ -53,7 +46,6 @@ describe("resolveKey", () => {
   test("jumps to a direction by digit, counting from one", () => {
     expect(resolveKey({ key: "1" })).toEqual({ kind: "jump", index: 0 });
     expect(resolveKey({ key: "9" })).toEqual({ kind: "jump", index: 8 });
-    // 0 is not a slot, so it stays free rather than aliasing the tenth.
     expect(resolveKey({ key: "0" })).toBeNull();
   });
 
@@ -68,7 +60,6 @@ describe("resolveKey", () => {
     expect(resolveKey({ key: "c", ctrlKey: true })).toBeNull();
     expect(resolveKey({ key: "b", altKey: true })).toBeNull();
     expect(resolveKey({ key: "a", metaKey: true })).toBeNull();
-    // AltGr, as Windows reports it.
     expect(resolveKey({ key: "?", ctrlKey: true, altKey: true })).toBeNull();
   });
 
@@ -80,8 +71,6 @@ describe("resolveKey", () => {
 
   test("the shortcuts it advertises are the shortcuts it resolves", () => {
     const advertised = SHORTCUTS.flatMap((shortcut) => shortcut.keys);
-    // Escape is handled where the closed thing lives, and the search caps only
-    // mean anything together, which their own tests cover.
     const skip = ["Esc", "⌘Cmd+K", "Ctrl+K"];
 
     for (const cap of advertised.filter((cap) => !skip.includes(cap))) {

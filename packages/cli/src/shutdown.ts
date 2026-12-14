@@ -4,6 +4,7 @@
  * terminal sends needs one. SIGHUP arrives when the terminal window closes, and
  * Node's default exits at once. SIGKILL can't be handled; the browser records
  * its owner so a later Leglas can close it.
+ * @public
  */
 export const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
@@ -16,6 +17,7 @@ export type SignalTarget = {
 /**
  * Wires every shutdown signal to one stop, run at most once. A second signal
  * soon after is ordinary, and stopping twice would close a browser mid-close.
+ * @public
  */
 export function installShutdown(
   stop: () => Promise<void>,

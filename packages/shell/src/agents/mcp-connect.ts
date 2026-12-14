@@ -9,11 +9,6 @@ export type McpConnectOption = {
   snippet: string;
 };
 
-/**
- * The two setup shapes Leglas can hand an MCP host, named for agents people
- * know: what matters is whether a client takes Claude's command or standard MCP
- * JSON.
- */
 export const MCP_CONNECT_OPTIONS: Record<McpClient, McpConnectOption> = {
   claude: {
     codeLabel: "Terminal command",

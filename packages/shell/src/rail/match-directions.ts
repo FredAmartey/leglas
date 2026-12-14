@@ -4,8 +4,6 @@ function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
-// Allow a single edit in a whole name word. A short prefix or a word from a
-// long description would make too many unrelated directions look plausible.
 function near(word: string, term: string) {
   if (term.length < 4 || Math.abs(word.length - term.length) > 1) return false;
   let i = 0;
@@ -61,7 +59,6 @@ function matchDirection(
     const source = sources.find(({ text }) => text.includes(term));
 
     if (source) {
-      // The first tag already appears in the badge beside the title.
       if (source.field !== tags[0]) detail ??= source.field;
       continue;
     }
@@ -108,7 +105,5 @@ export function rankedFamilies(
   const rank = (title: string) => hits.get(title)?.rank;
   showing.sort((a, b) => (rank(a) ?? 0) - (rank(b) ?? 0));
 
-  // Keep families together within a rank. A note on a parent shouldn't pull
-  // it ahead of an exact title match on its child.
   return new Map([...basedOnMap].filter(([child, parent]) => rank(child) === rank(parent)));
 }

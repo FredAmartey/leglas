@@ -7,6 +7,7 @@
  *
  * Reads an anonymous request: a site that frames differently when signed in is
  * judged as it treats a stranger.
+ * @public
  */
 
 export type FrameRefusal = {
@@ -15,18 +16,17 @@ export type FrameRefusal = {
   value: string;
 };
 
-/** Framable, refused with the header that refused it, or unknown when the page did not answer. */
+/** Framable, refused with the header that refused it, or unknown when the page did not answer. @public */
 export type Framing =
   { framable: true } | { framable: false; refusal: FrameRefusal } | { framable: null };
 
-/** Long enough for a slow site to answer, short enough that a pane never waits on it for long. */
+/** Long enough for a slow site to answer, short enough that a pane never waits on it for long. @public */
 export const FRAMING_TIMEOUT_MS = 4000;
 
 type HeaderReader = { get(name: string): string | null };
 
 const FRAME_ANCESTORS = "frame-ancestors";
 
-/** Header values quoted back to the user are capped; a policy can run to kilobytes. */
 const QUOTE_CAP = 160;
 
 function quote(value: string): string {
@@ -42,15 +42,12 @@ function portOf(url: URL): string {
 }
 
 function schemeAdmits(scheme: string, url: URL): boolean {
-  // A source naming http also admits https: the upgrade is always allowed.
   return url.protocol === scheme || (scheme === "http:" && url.protocol === "https:");
 }
 
-// An IPv6 host is written in brackets, which URL keeps in its hostname too.
 const HOST_SOURCE =
   /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*|\*\.[^:/]+|\[[0-9a-f:.]+\]|[^:/*[\]]+)(?::(\*|\d+))?(\/.*)?$/i;
 
-/** One source expression from a frame-ancestors list, matched against the embedding page. */
 function sourceAdmits(source: string, embedder: URL, target: URL): boolean {
   const lower = source.toLowerCase();
 
@@ -60,7 +57,6 @@ function sourceAdmits(source: string, embedder: URL, target: URL): boolean {
 
   if (/^[a-z][a-z0-9+.-]*:$/.test(lower)) return schemeAdmits(lower, embedder);
 
-  // Other keywords ('unsafe-inline' and the like) say nothing about framing.
   if (lower.startsWith("'")) return false;
 
   const match = HOST_SOURCE.exec(lower);
@@ -70,8 +66,7 @@ function sourceAdmits(source: string, embedder: URL, target: URL): boolean {
 
   const schemeOk =
     scheme === undefined
-      ? // No scheme borrows the protected page's own, with the upgrade allowed.
-        schemeAdmits(target.protocol, embedder)
+      ? schemeAdmits(target.protocol, embedder)
       : schemeAdmits(`${scheme}:`, embedder);
 
   const hostname = embedder.hostname.toLowerCase();
@@ -103,17 +98,13 @@ function sourceAdmits(source: string, embedder: URL, target: URL): boolean {
 function listAdmits(list: string, embedder: URL, target: URL): boolean {
   const sources = list.split(/\s+/).filter((source) => source !== "");
 
-  // An empty list, or 'none', lets nobody in.
   return sources.some((source) => sourceAdmits(source, embedder, target));
 }
 
-/** The source list of each enforced policy's frame-ancestors directive. */
 function ancestorLists(csp: string | null): string[] {
   if (csp === null) return [];
   const lists: string[] = [];
 
-  // One header can carry several comma-separated policies, and browsers enforce
-  // all of them.
   for (const policy of csp.split(",")) {
     for (const directive of policy.split(";")) {
       const trimmed = directive.trim();
@@ -132,6 +123,7 @@ function ancestorLists(csp: string | null): string[] {
  * decides alone and X-Frame-Options is ignored; otherwise DENY refuses,
  * SAMEORIGIN refuses other origins, conflicting values refuse, and anything
  * else (ALLOW-FROM included) is ignored.
+ * @public
  */
 export function framingFor(headers: HeaderReader, target: string, embedder: string): Framing {
   const targetUrl = new URL(target);
@@ -187,6 +179,7 @@ export function framingFor(headers: HeaderReader, target: string, embedder: stri
 /**
  * Asks the page and reads the answer as the browser will. Follows redirects,
  * since the frame does. No answer in time is unknown, never refused.
+ * @public
  */
 export async function checkFraming(
   target: string,
@@ -200,7 +193,6 @@ export async function checkFraming(
       signal: AbortSignal.timeout(FRAMING_TIMEOUT_MS),
     });
 
-    // Only the headers are wanted; the body can stay on the wire.
     void response.body?.cancel().catch(() => {});
 
     return framingFor(response.headers, response.url === "" ? target : response.url, embedder);

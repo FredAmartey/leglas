@@ -26,7 +26,6 @@ type ShowEnvelope = {
 
 type ShowOptions = Parameters<typeof runShow>[0];
 
-/** `leglas show <title> --json`, with a screenshot when the options ask for one. */
 async function show(
   cwd: string,
   options: Partial<ShowOptions> & { title: string },
@@ -36,7 +35,6 @@ async function show(
   const deps = { log: (line: string) => lines.push(line), error: () => {} };
   const shown = { json: true, screenshot: false, width: null, port: null, cwd, ...options };
 
-  // Without a fetch, the command's own default asks the network.
   const { exitCode } = await (fetch === undefined
     ? runShow(shown, deps)
     : runShow(shown, { ...deps, fetch }));
@@ -44,14 +42,12 @@ async function show(
   return {
     exitCode,
     lines,
-    /** The envelope, under --json. */
     get envelope(): ShowEnvelope {
       return JSON.parse(lines[lines.length - 1] ?? "{}");
     },
   };
 }
 
-/** A running Leglas that answers health with this body, then the capture with that one. */
 function capturing(health: JsonValue, capture: JsonValue, status = 200) {
   return vi
     .fn<typeof globalThis.fetch>()
@@ -74,7 +70,6 @@ describe("runShow", () => {
     await add(cwd, "Cool", "/?v-hero=cool");
     await writeRenames(cwd, { Cool: "Sunrise" });
 
-    // The name a user says is the one their own interface showed them.
     const { exitCode, envelope } = await show(cwd, { title: "Sunrise" });
 
     expect(exitCode).toBe(0);
@@ -132,8 +127,6 @@ describe("runShow", () => {
     const { exitCode, envelope } = await show(cwd, { title: "Nope" });
 
     expect(exitCode).toBe(1);
-    // A renamed direction isn't listed under its given name, so pointing at
-    // leglas list reads as "it's gone".
     expect(String(envelope.error)).toContain("Renaming one in the rail");
   });
 
@@ -173,8 +166,6 @@ describe("runShow", () => {
       title: "Aurora",
       width: 390,
     });
-    // Bounded, so a server that answers health and then stalls can't hold the
-    // command.
     expect(fetch.mock.calls[1]?.[1]?.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -195,8 +186,6 @@ describe("runShow", () => {
     const { lines } = await show(await aurora(), { ...screenshot, json: false }, fetch);
 
     expect(lines).toContain("  screenshot  .leglas/captures/show/aurora-1440.png");
-    // A page taller than one capture says so, so the agent knows what it hasn't
-    // seen.
     expect(lines).toContain(
       "              the top of the page only; it is taller than one capture",
     );
@@ -232,7 +221,6 @@ describe("runShow", () => {
 
   test("reports a missing server and surfaces capture errors verbatim", async () => {
     const cwd = await aurora();
-    // No record on disk, and nothing answering on the default port either.
     const refused = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error("ECONNREFUSED"));
 
     const missing = await show(cwd, { ...screenshot, port: null }, refused);
@@ -299,7 +287,6 @@ describe("capture response boundaries", () => {
     viewport: 390,
   };
 
-  // A null reply is a failed capture, not a crash, whatever its status.
   test.each([
     { body: { ...capture, file: 4 }, status: 200 },
     { body: { ...capture, width: "390" }, status: 200 },

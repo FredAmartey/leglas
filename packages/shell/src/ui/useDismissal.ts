@@ -1,11 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-/**
- * The dismissal every panel on a control shares: open, it takes focus; Escape,
- * a pointer outside or the window losing focus closes it; Escape returns focus
- * to the control. `onClose` is read through a ref so wiring attaches once per
- * opening.
- */
 export function useDismissal(
   open: boolean,
   panelRef: React.RefObject<HTMLElement | null>,

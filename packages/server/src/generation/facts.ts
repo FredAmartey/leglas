@@ -11,6 +11,7 @@ import { isJsonRecord, parseJson } from "../json.js";
  * builders used the project's copy or fonts in 0 of 3 builds on a copy of a
  * real project (2026-09-24); given these facts, 3 of 3 did, at no cost in
  * time.
+ * @public
  */
 export type ProjectFacts = {
   dependencies: string[];
@@ -27,12 +28,9 @@ const IMAGE_LIMIT = 24;
 
 const EXAMPLE_LINES = 250;
 
-/** A variation starts from the whole of its direction, not a sample of the house style. */
 const VARIED_LINES = 600;
 
-/** The first `limit` lines, saying so when there were more, so a build never takes a cut file for the whole. */
 function clip(source: string, limit: number): string {
-  // A file's last newline ends its last line; it does not start another.
   const lines = source.replace(/\n$/, "").split("\n");
 
   if (lines.length <= limit) return source;
@@ -44,7 +42,6 @@ function clip(source: string, limit: number): string {
   ].join("\n");
 }
 
-/** Short enough that a direction this size is a re-export, not a design. */
 const BASELINE_LINES = 15;
 
 const STUB = /Re-export what your|A first direction for/;
@@ -67,10 +64,6 @@ function cssImports(source: string, from: string): string[] {
   );
 }
 
-/**
- * The stylesheet every page loads: whatever the app's entry imports. Vite
- * names its entry in `index.html`; Next's root layout is the entry there.
- */
 async function globalStylesheet(cwd: string): Promise<string | null> {
   const entries: string[] = [];
   const html = await text(join(cwd, "index.html"));
@@ -127,33 +120,21 @@ async function images(cwd: string): Promise<string[]> {
 
 const CODE = /\.(tsx|jsx|ts|js|mjs|vue|svelte|astro|html|mdx)$/i;
 
-/**
- * Only the app's source roots, as `findSwitch` walks: a whole-project walk
- * reaches `src-tauri/target`.
- */
 const CODE_ROOTS = ["src", "app", "components", "pages"];
 
 const CODE_LIMIT = 400;
 
-/** A generated data file can run to megabytes; alt text lives in components. */
 const CODE_BYTES = 256 * 1024;
 
 const ALT = /(?<![\w.-])alt["']?\s*[=:]\s*\{?\s*(["'`])((?:\\.|(?!\1)[^\\\n]){3,160})\1/;
 
-/** One tag, its attribute values quoted or in braces, two deep for `style={{…}}`. */
 const TAG =
   /<[A-Za-z][\w.:-]*(?:"[^"]*"|'[^']*'|`[^`]*`|\{(?:[^{}]|\{[^{}]*\})*\}|[^<>{}"'`])*\/?>/g;
 
-/** One object with no object inside it, as each item in a list of images is. */
 const FLAT_OBJECT = /\{[^{}]*\}/g;
 
-/** A brace group in a tag other than one string: a handler, a style or an expression. */
 const EXPRESSION = /\{(?!\s*(["'`])[^"'`]*\1\s*\})(?:[^{}]|\{[^{}]*\})*\}/g;
 
-/**
- * Keys whose direct value is the image a tag or object shows. Exact, since
- * `srcBefore`, `data-src` or `event.target.src` may hold another image.
- */
 const SOURCE_KEY =
   /(?<![\w.-])(?:src|image|img|photo|poster|cover|href)["']?\s*[=:]\s*\{?\s*["'`]$/i;
 
@@ -192,11 +173,6 @@ function names(piece: string, path: string): boolean {
   return false;
 }
 
-/**
- * An alt describes an image only when one tag or one flat object holds both,
- * the image as its `src` or the like, and names no other. Anything else gives
- * nothing: a fallback, a variable or a neighbour's path would take its words.
- */
 function readAlts(source: string, paths: readonly string[], alts: Map<string, string>): void {
   const pieces = [
     ...[...source.matchAll(TAG)].map(([tag]) => tag.replace(EXPRESSION, "{}")),
@@ -213,12 +189,6 @@ function readAlts(source: string, paths: readonly string[], alts: Map<string, st
   }
 }
 
-/**
- * Builds can't see the images, so they're told the alt text the project gives
- * each. Directions are read last, in switch order, and nothing else in the
- * switch's folder is: builds append theirs and guess, and a direction taken
- * off the switch keeps its file.
- */
 async function describedImages(cwd: string, switchPath: string): Promise<ProjectFacts["images"]> {
   const paths = await images(cwd);
 
@@ -248,7 +218,7 @@ async function describedImages(cwd: string, switchPath: string): Promise<Project
   return paths.map((path) => ({ path, alt: alts.get(path) ?? null }));
 }
 
-/** Resolves an import in `from` to a project-relative file. */
+/** Resolves an import in `from` to a project-relative file. @public */
 export async function componentFile(
   cwd: string,
   from: string,
@@ -262,11 +232,6 @@ export async function componentFile(
   ]);
 }
 
-/**
- * A direction the builders can copy the house style from: the one the switch
- * shows by default, then any other, skipping placeholders. A baseline that
- * only re-exports the real component is followed one step to it.
- */
 async function example(
   cwd: string,
   switchPath: string,
@@ -320,12 +285,11 @@ async function dependencyNames(cwd: string): Promise<string[]> {
 
     return isJsonRecord(pkg) && isJsonRecord(pkg.dependencies) ? Object.keys(pkg.dependencies) : [];
   } catch {
-    // No package.json, or one that does not parse: the builders are not told.
     return [];
   }
 }
 
-/** `prefer` names a direction to show as the example, such as the one a set of variations is based on. */
+/** `prefer` names a direction to show as the example, such as the one a set of variations is based on. @public */
 export async function readProjectFacts(
   cwd: string,
   switchPath: string,
@@ -360,6 +324,7 @@ export async function readProjectFacts(
  * The facts as the paragraph a build prompt carries, leaving out whatever the
  * project does not have. `varied` is the direction a set of variations is
  * based on; the example is named as it only when it was read from it.
+ * @public
  */
 export function factsBlock(
   facts: ProjectFacts,

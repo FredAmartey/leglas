@@ -10,6 +10,7 @@ import { isJsonRecord, parseJson } from "../json.js";
  * through them. Otherwise the CLI answers a name its own interface taught with
  * "no direction called that". Keyed by config title, which a rename can't
  * change.
+ * @public
  */
 export const RENAMES_PATH = ".leglas/renames.json";
 
@@ -23,20 +24,17 @@ export async function readRenames(cwd: string): Promise<Renames> {
     if (!isJsonRecord(parsed) || (!isJsonRecord(parsed.renames) && !Array.isArray(parsed.renames)))
       return {};
 
-    // Anything but a string pair is dropped: a browser writes this and commands
-    // acting on real source read it.
     return Object.fromEntries(
       Object.entries(parsed.renames).filter(
         (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
       ),
     );
   } catch {
-    // Nothing renamed, or unreadable; the config titles still work.
     return {};
   }
 }
 
-/** Replace the whole map, which is how the interface holds it. */
+/** Replace the whole map, which is how the interface holds it. @public */
 export async function writeRenames(cwd: string, renames: Renames): Promise<void> {
   const path = join(cwd, RENAMES_PATH);
   await mkdir(dirname(path), { recursive: true });
@@ -53,6 +51,7 @@ export type TitleResolution =
  * wins, even over a local rename to the same word, since teammates see the
  * config. Two directions renamed to one word is refused, since a guess edits
  * the wrong one.
+ * @public
  */
 export function resolveTitle(
   input: string,

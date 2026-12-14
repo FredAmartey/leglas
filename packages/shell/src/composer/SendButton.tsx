@@ -1,16 +1,10 @@
-/**
- * A real send button, since Enter alone is invisible. Dim and inert until
- * there's something to send.
- */
 export function SendButton({
   ready,
   sending,
   target,
 }: {
-  /** There is something to send, somewhere to send it, and nothing in flight. */
   ready: boolean;
   sending: boolean;
-  /** The direction the change is aimed at, as the rail names it. */
   target: string | null;
 }) {
   return (

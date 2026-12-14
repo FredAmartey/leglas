@@ -1,15 +1,6 @@
 import { Tip } from "../ui/kit.js";
 import { describeBytes, type ReferenceDraft } from "./references.js";
 
-/**
- * The images riding with the next change, inside the composer's border since
- * they're part of the same request. Each is drawn at its own aspect at a fixed
- * height, so a phone screenshot and a wide hero look like what they are.
- *
- * Three states visible at rest: landing (corner spinner), landed (nothing
- * extra), refused (amber edge, and the whole tile retries). Remove shows on
- * hover or focus.
- */
 export function ReferenceStrip({
   drafts,
   onRemove,
@@ -73,9 +64,6 @@ export function ReferenceStrip({
                 <Thumb draft={draft} failed={false} />
               )}
             </Tip>
-            {/* One corner slot: a spinner while landing, an amber mark if
-                refused, nothing once landed. The amber edge alone looked
-                like a selection ring at this size. */}
             {draft.status === "uploading" ? (
               <span
                 aria-label="Uploading"
@@ -116,10 +104,6 @@ export function ReferenceStrip({
   );
 }
 
-/**
- * Outlined in faint white so it holds an edge on the dark field; a tall image
- * gets a minimum width so a phone screenshot isn't a sliver.
- */
 function Thumb({ draft, failed }: { draft: ReferenceDraft; failed: boolean }) {
   return (
     <img

@@ -87,7 +87,6 @@ function imageMediaType(
   return null;
 }
 
-/** Read only image shapes the Agent SDK accepts, bounded before loading bytes. */
 async function claudeContent(
   prompt: string,
   images: readonly string[],
@@ -110,9 +109,7 @@ async function claudeContent(
         type: "image",
         source: { type: "base64", media_type: mediaType, data: data.toString("base64") },
       });
-    } catch {
-      // A missing capture is skipped; the prompt still names it for diagnosis.
-    }
+    } catch {}
   }
 
   return blocks;
@@ -144,9 +141,6 @@ function waitForAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 const defaultStartup: ClaudeSdkStartup = async (params) => {
-  // Type-only coupling on purpose: if the optional SDK can't load, warm()
-  // rejects and the runner keeps the `claude -p` fallback instead of the server
-  // failing at import.
   const sdk = await import("@anthropic-ai/claude-agent-sdk");
 
   return sdk.startup(params);
@@ -193,7 +187,6 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
   }
 }
 
-/** One SDK turn exposed through the child-process surface the queue runner uses. */
 class ClaudeTurnChild implements RunnerChild {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
@@ -258,12 +251,6 @@ class ClaudeTurnChild implements RunnerChild {
   }
 }
 
-/**
- * One long-lived Agent SDK streaming session. startup() pays the spawn and
- * handshake while Leglas is idle; the first request takes the warm handle and
- * later ones enqueue into the same process. A result message ends only that
- * turn's synthetic child.
- */
 class PersistentClaudeSession implements ClaudeTurnRunner {
   private warmQuery: ClaudeWarmQuery | null = null;
   private warming: Promise<void> | null = null;
@@ -275,15 +262,8 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
   private active: ClaudeTurnChild | null = null;
   private loadedSessionId: string | null = null;
   private appliedEffort: AgentEffort | null = null;
-  /** The session the warm handle was started to resume; null for a fresh one. */
   private warmedFor: string | null = null;
   private closed = false;
-  /**
-   * Counts every ask for a warm process. warm() and release() aren't awaited
-   * and race both ways: a release must outlast a warm that started while it
-   * settled, and stand down for a warm asked for after it began. The generation
-   * it captured says which.
-   */
   private generation = 0;
 
   constructor(
@@ -302,9 +282,6 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
     if (this.warmQuery !== null || this.warming !== null) {
       if (this.warmedFor === sessionId) return this.warming ?? Promise.resolve();
 
-      // A process can't change the session it loaded, so a handle warmed for
-      // another conversation is replaced. One spawn, which the ask would have
-      // cost anyway.
       return this.resetQuery().then(() => this.warm(sessionId));
     }
 
@@ -365,16 +342,11 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
 
       if (signal?.aborted) throw new Error("cancelled");
 
-      // The runner starts fresh after its session cap, so a null session id
-      // rotates the process rather than carrying old context into a clean turn.
       if (this.query !== null && input.sessionId === null) await this.resetQuery();
 
       if (signal?.aborted) throw new Error("cancelled");
 
       if (this.query === null) {
-        // A saved session with no live process is loaded into a fresh one.
-        // Otherwise the first request after an idle release, and every one
-        // after it, would fall to the `claude --resume` CLI.
         await waitForAbort(this.startQuery(signal, input.sessionId), signal);
       } else if (
         input.sessionId !== null &&
@@ -394,8 +366,6 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
       });
       this.active = child;
 
-      // null clears only the SDK's flag layer and falls back to the user's own
-      // setting. No model is passed, so theirs stands too.
       if (input.effort !== this.appliedEffort) {
         await waitForAbort(query.applyFlagSettings({ effortLevel: input.effort }), signal);
         this.appliedEffort = input.effort;
@@ -420,16 +390,7 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
     }
   }
 
-  /**
-   * Ends the native process but keeps the transport. A warm session is Claude
-   * Code plus every MCP server the user configured, held for a request that may
-   * not come. Called after an idle spell; the next warm() starts it again, and
-   * a held session id goes through `claude --resume` meanwhile.
-   */
   async release(): Promise<void> {
-    // warm() doesn't wait for a reset in flight, so one started during an
-    // earlier release lands a process after it. Reset until nothing is warm or
-    // warming, unless a newer warm was asked for, which wins.
     const asOf = this.generation;
 
     do {
@@ -459,7 +420,6 @@ class PersistentClaudeSession implements ClaudeTurnRunner {
     this.warmQuery = null;
     this.input = input;
     this.query = query;
-    // Optimistic for a resume; the process's own messages confirm or correct it.
     this.loadedSessionId = sessionId;
     this.appliedEffort = null;
     this.pump = this.read(query);

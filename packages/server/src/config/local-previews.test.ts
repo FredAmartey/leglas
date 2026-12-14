@@ -62,8 +62,6 @@ describe("a variant's origin", () => {
     expect(stored.previews[0]).not.toHaveProperty("basedOn");
   });
 
-  // A hand-edited file is validated like the shared config, and an empty ask is
-  // named as a mistake, not opened as a blank card.
   test("refuses an ask that is not a change request", async () => {
     const dir = scratch();
     seed(dir, JSON.stringify({ previews: [{ title: "Aurora", url: "/", askedFor: "  " }] }));
@@ -291,8 +289,6 @@ describe("file-backed local previews", () => {
   });
 });
 
-// The server re-reads the registry for every interface read, and a torn read
-// leaves out every direction added since boot.
 test("a reader never sees the registry half written while directions come and go", async () => {
   const dir = scratch();
   const path = join(dir, LOCAL_PREVIEWS_PATH);

@@ -1,9 +1,9 @@
 import type { PendingRequest } from "../requests/requests.js";
 
-/** Where the agent command is remembered, beside the other machine-local state. */
+/** Where the agent command is remembered, beside the other machine-local state. @public */
 export const WATCH_PATH = ".leglas/watch.json";
 
-/** The one thing the template must contain, and the only thing substituted. */
+/** The one thing the template must contain, and the only thing substituted. @public */
 export const PROMPT_TOKEN = "{prompt}";
 
 const EXAMPLE = `npx leglas watch --run "claude -p ${PROMPT_TOKEN}"`;
@@ -20,6 +20,7 @@ export type TemplateResult = { ok: true; template: WatchTemplate } | { ok: false
  * Splits the template the way a shell would, without a shell. Tokens go
  * straight to spawn and nothing expands or globs, since a prompt is arbitrary
  * browser text; quotes are supported only for flag values with spaces.
+ * @public
  */
 export function tokenize(
   template: string,
@@ -67,6 +68,7 @@ export function tokenize(
  * placeholder the request goes last, where nearly every agent CLI takes its
  * prompt; ${PROMPT_TOKEN} is for the rest. A placeholder glued to another word
  * is refused, since that's always a typo.
+ * @public
  */
 export function parseTemplate(raw: string): TemplateResult {
   const tokenized = tokenize(raw);
@@ -109,6 +111,7 @@ export function parseTemplate(raw: string): TemplateResult {
 /**
  * The argv for one request. The prompt is one entry whatever it contains, which
  * is why nothing is joined into a string. Without a placeholder it goes last.
+ * @public
  */
 export function commandFor(template: WatchTemplate, prompt: string) {
   if (!template.args.includes(PROMPT_TOKEN)) {
@@ -125,6 +128,7 @@ export function commandFor(template: WatchTemplate, prompt: string) {
  * The next request to hand over, in queue order and one at a time so two agents
  * never edit one tree. Ids that failed are skipped for the process's life: the
  * same prompt breaks the agent the same way, at the user's cost.
+ * @public
  */
 export function nextRequest(
   requests: readonly PendingRequest[],

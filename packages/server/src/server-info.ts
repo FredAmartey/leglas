@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 
 import { isNumber, isString, isJsonRecord, parseJson } from "./json.js";
 
-/** The running server's small rendezvous record for commands in another process. */
+/** The running server's small rendezvous record for commands in another process. @public */
 export const SERVER_INFO_PATH = ".leglas/server.json";
 
 export type ServerInfo = { port: number; url: string; pid: number };
@@ -13,6 +13,7 @@ export type ServerInfo = { port: number; url: string; pid: number };
  * unasked, so a link in its place or in `.leglas` is refused, not followed.
  * Written to a temporary file and renamed, so a reader never sees half a
  * record.
+ * @public
  */
 export async function writeServerInfo(cwd: string, info: ServerInfo): Promise<void> {
   const path = join(cwd, SERVER_INFO_PATH);
@@ -62,6 +63,7 @@ export async function readServerInfo(cwd: string): Promise<ServerInfo | null> {
  * Removes the record, but only the one this server wrote. Two Leglas processes
  * can serve one project; the earlier one closing must not take the newer
  * record, or `show --screenshot` loses a running server.
+ * @public
  */
 export async function removeServerInfo(
   cwd: string,

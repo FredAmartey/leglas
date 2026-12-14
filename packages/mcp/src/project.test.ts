@@ -11,7 +11,6 @@ function scratch(name: string): string {
   return realpathSync(mkdtempSync(join(tmpdir(), `leglas-${name}-`)));
 }
 
-/** A host that has already initialized and answers with the roots it is given. */
 function host(roots: string[] | null, options: { fails?: boolean } = {}): RootsHost {
   return {
     getClientCapabilities: () => (roots === null ? {} : { roots: {} }),
@@ -25,8 +24,6 @@ function host(roots: string[] | null, options: { fails?: boolean } = {}): RootsH
 
 describe("hostProject", () => {
   test("takes the declared root when the working directory is elsewhere", async () => {
-    // Agent Plugins: started in the plugin's install directory, with the
-    // project reachable only over roots.
     const project = scratch("project");
 
     const located = await hostProject(host([project]), { cwd: scratch("plugin") }).locate();
@@ -35,8 +32,6 @@ describe("hostProject", () => {
   });
 
   test("keeps the working directory when it sits inside a declared root", async () => {
-    // A host started in packages/app means that, not the repository above it,
-    // and config resolution walks upward from there anyway.
     const repo = scratch("repo");
     const app = join(repo, "packages/app");
 
@@ -46,8 +41,6 @@ describe("hostProject", () => {
   });
 
   test("keeps the working directory when the host declares no roots at all", async () => {
-    // Every host that starts the server in the project: claude mcp add and any
-    // hand-written .mcp.json.
     const cwd = scratch("project");
 
     const located = await hostProject(host(null), { cwd }).locate();
@@ -75,7 +68,6 @@ describe("hostProject", () => {
   });
 
   test("refuses when the working directory is the plugin's own and nothing else answers", async () => {
-    // Acting here would write into a plugin cache and report success.
     const pluginRoot = scratch("plugin");
 
     const located = await hostProject(host(null), {
@@ -88,8 +80,6 @@ describe("hostProject", () => {
   });
 
   test("refuses too when the host fails to answer, and says so without guessing why", async () => {
-    // A host that can't list its roots named no workspace either. Settled for
-    // the session, with an error someone can act on.
     const pluginRoot = scratch("plugin");
 
     const located = await hostProject(host([], { fails: true }), {
@@ -138,7 +128,6 @@ describe("hostProject", () => {
 
     const resolving = hostProject(late, { cwd: scratch("plugin") }).locate();
 
-    // Asking now would be a protocol error, so nothing has been asked yet.
     initialized = true;
     late.oninitialized?.();
 

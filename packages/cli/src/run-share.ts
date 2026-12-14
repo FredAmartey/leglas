@@ -32,6 +32,7 @@ export type ShareDeps = {
  * How long to wait for a tunnel's public address before handing back the local
  * one. Quick tunnels answer in seconds; a minute covers a slow one without
  * hanging on one that failed quietly.
+ * @public
  */
 export const TUNNEL_WAIT_MS = 60_000;
 
@@ -59,10 +60,8 @@ type ShareView = {
   links: ShareLink[];
 };
 
-/** `answered` is false when the request never got a reply, so what it did is unknown. */
 type Read<T> = { ok: true; value: T } | { ok: false; error: string; answered: boolean };
 
-/** What the share endpoint takes: the manifest the panel sends, and the tunnel to use. */
 type ShareBody = {
   scope: "rail" | "direction" | "compare";
   titles: string[];
@@ -124,7 +123,6 @@ function linkFrom(value: JsonValue): ShareLink | null {
   };
 }
 
-/** The running share, read field by field: this command can be newer or older than the server. */
 function shareFrom(value: JsonValue | undefined): ShareView | null {
   if (value === undefined || !isJsonObject(value)) return null;
   const titles = stringsOf(value.titles);
@@ -152,7 +150,6 @@ function shareFrom(value: JsonValue | undefined): ShareView | null {
   };
 }
 
-/** What is being shared, if anything, and which tunnel programs the machine has. */
 type Sharing = { share: ShareView | null; installed: string[] };
 
 async function readShare(base: string, request: typeof fetch): Promise<Read<Sharing>> {
@@ -234,7 +231,6 @@ function describe(share: ShareView): string {
 }
 
 function clock(at: number): string {
-  // A link lasts a day, so the time alone would not say which day.
   return new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
@@ -243,7 +239,6 @@ function tunnelLine(tunnel: Tunnel, installed: readonly string[]): string | null
     case "ready":
       return null;
     case "none":
-      // Choosing no tunnel and having none read the same in the status.
       return installed.length > 0
         ? "none, as asked; the link works on this machine, or through a tunnel you run yourself"
         : "no cloudflared or ngrok on this machine; the link works here, or through a tunnel you run yourself";
@@ -258,6 +253,7 @@ function tunnelLine(tunnel: Tunnel, installed: readonly string[]): string | null
  * The panel's share, from the terminal, through the same endpoints, refusals
  * and ceiling. Without the browser's view of the rail, the rail shared is the
  * project's: config order, under the names the interface saved.
+ * @public
  */
 export async function runShare(
   options: ShareOptions,
@@ -303,7 +299,6 @@ export async function runShare(
 
   const { installed } = running.value;
 
-  /** `done` is what this call did to a running share, said first. */
   const report = (
     share: ShareView,
     already: boolean,
@@ -364,7 +359,6 @@ export async function runShare(
     return { exitCode: 0 };
   };
 
-  /** Reads the share until its tunnel stops starting, or the wait runs out; null if it stopped. */
   const settle = async (share: ShareView): Promise<Read<ShareView | null>> => {
     let settled = share;
 
@@ -458,7 +452,6 @@ export async function runShare(
   const known = [...new Set(previews.map((preview) => preview.title))];
   const titles: string[] = [];
 
-  // The name a person says is the one their rail showed them.
   for (const asked of options.titles) {
     const resolved = resolveOrExplain(asked, known, renames);
 
@@ -466,7 +459,6 @@ export async function runShare(
     titles.push(resolved.title);
   }
 
-  // Two names can be one direction, the rail's name and the config's.
   const [first, second] = titles;
 
   if (first !== undefined && first === second) {
@@ -479,8 +471,6 @@ export async function runShare(
   const current = running.value.share;
 
   if (current !== null) {
-    // A bare share asks for whatever is running. A named one must match it,
-    // scope included: a rail of one direction isn't that direction alone.
     const same =
       titles.length === 0 ||
       (current.scope === scope &&
@@ -529,9 +519,6 @@ export async function runShare(
 
   if (options.tunnel !== null) body.tunnel = options.tunnel;
 
-  // Once the start was asked for, a share may exist, so failing must end it.
-  // Otherwise the app stays open to a link nobody got, with an error saying
-  // nothing happened.
   const giveUp = async (error: string, known = true) => {
     const stopped = await post(found.base, "/leglas/api/share/stop", {}, request, "");
     const what = known ? "The share it started" : "A share";
@@ -552,7 +539,6 @@ export async function runShare(
   );
 
   if (!created.ok) {
-    // No reply isn't a refusal: the share may exist, so treat it as made.
     return created.answered
       ? fail(created.error)
       : giveUp("Leglas stopped answering while the share was starting.", false);

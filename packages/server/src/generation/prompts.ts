@@ -2,13 +2,14 @@
  * The words a generation run is given. Every sentence was measured: the plan
  * prompt keeps the planner from exploring, and the build prompt took a build
  * from 29 to 43 model calls down to 3. Change them by measuring again.
+ * @public
  */
 
 import { isJsonRecord, isString, parseJson, type JsonValue } from "../json.js";
 
 export type Concept = { key: string; title: string; idea: string };
 
-/** The direction a set varies, which every variation must stay recognisably. */
+/** The direction a set varies, which every variation must stay recognisably. @public */
 export type Base = { title: string; idea: string };
 
 export type PlanInput = {
@@ -33,14 +34,12 @@ export type BuildInput = {
   base?: Base | null;
 };
 
-/** A base as prompts name it: its title, then its idea when it has one. */
 function described(base: Base): string {
   const idea = base.idea.replace(/\.$/, "");
 
   return idea === "" ? `"${base.title}"` : `"${base.title}" (${idea})`;
 }
 
-/** What a variation set was asked to lean towards, as a sentence, when anything was typed. */
 function steer(brief: string): string {
   if (brief === "") return ".";
 
@@ -53,7 +52,6 @@ const ANSWER =
 export function planPrompt(input: PlanInput): string {
   const { base } = input;
 
-  // Variations have the opposite failure to a spread: drift, not sameness.
   if (base !== undefined && base !== null) {
     return `Propose ${input.count} variations of the ${input.surface} direction ${described(base)}${steer(input.brief)} Every variation stays recognisably ${base.title} and changes one deliberate thing; name each for what it changes. Decide them together so no two change the same thing. ${ANSWER}`;
   }
@@ -66,7 +64,7 @@ export function planPrompt(input: PlanInput): string {
   return `Propose ${input.count} genuinely different design directions for the ${input.surface} of this product: ${input.brief} Decide all of them together; if two would look alike at a glance, replace one.${already} ${ANSWER}`;
 }
 
-/** One new concept for a slot being replaced: unlike the one it replaces and unlike every other. */
+/** One new concept for a slot being replaced: unlike the one it replaces and unlike every other. @public */
 export function replacePrompt(input: {
   surface: string;
   brief: string;
@@ -123,7 +121,7 @@ ${input.facts}
 This is a first draft for someone comparing directions side by side, not a finished page. ${instructions}${preview}`;
 }
 
-/** The one follow-up a build gets when its page fails to render. */
+/** The one follow-up a build gets when its page fails to render. @public */
 export function fixPrompt(input: {
   file: string;
   errors: readonly string[];
@@ -160,6 +158,7 @@ export function pascal(key: string): string {
  * The concepts in a plan reply, fenced or bare: exactly `count`, each with a
  * distinct kebab-case key. Fewer is an error, so the rail never shows fewer
  * than asked without saying why.
+ * @public
  */
 export function parseConcepts(reply: string, count: number): Concept[] {
   const start = reply.indexOf("[");

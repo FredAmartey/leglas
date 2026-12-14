@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
  * Spawn options that make a process lead its own group, so one signal reaches
  * everything it starts. Not on Windows, which has no groups and gives a
  * detached child its own console.
+ * @public
  */
 export function ownGroup(platform: NodeJS.Platform = process.platform) {
   return { detached: platform !== "win32" };
@@ -27,6 +28,7 @@ const system: TreeDeps = {
  * wrapper's child doesn't outlive it. A negative pid signals the `ownGroup()`
  * group. Windows has no groups, so taskkill walks the tree, forcibly, since a
  * console program can't be asked to close.
+ * @public
  */
 export function signalTree(
   child: { pid?: number | undefined; kill(signal: NodeJS.Signals): boolean },
@@ -35,7 +37,6 @@ export function signalTree(
 ): void {
   const { pid } = child;
 
-  // It never started, so nothing below it exists.
   if (pid === undefined) {
     child.kill(signal);
 
@@ -55,7 +56,6 @@ export function signalTree(
   try {
     deps.kill(-pid, signal);
   } catch {
-    // No such group: never made, or already empty.
     child.kill(signal);
   }
 }

@@ -48,8 +48,6 @@ describe("fractionsIn and boxFromFractions", () => {
     });
   });
 
-  // The container is a different size next time, and the region still means the
-  // same part of it.
   test("puts a region back proportionally when the container has resized", () => {
     const region = fractionsIn(outer, { height: 50, width: 100, x: 200, y: 150 });
     const wider = { height: 400, width: 800, x: 0, y: 0 };
@@ -82,8 +80,6 @@ describe("placeCard", () => {
     });
   });
 
-  // Flipping above the element's bottom edge would park the card on the thing
-  // it's asking about.
   test("flips clear of the element rather than onto it", () => {
     const low = { height: 40, width: 300, x: 400, y: 860 };
     const placed = placeCard({ anchor: low, bounds, card });
@@ -95,14 +91,11 @@ describe("placeCard", () => {
 
   test("aligns to the right edge rather than hanging off it, and stays on screen in a corner", () => {
     expect(placeCard({ anchor: { ...element, x: 1380 }, bounds, card }).left).toBe(1184);
-    // In the corner both rules would fail.
     expect(
       placeCard({ anchor: { height: 40, width: 40, x: 1430, y: 870 }, bounds, card }),
     ).toMatchObject({ left: 1184, top: 782 });
   });
 
-  // A phone preview is narrower than the card's ideal width; top left is the
-  // only placement showing all of it.
   test("gives up gracefully when the viewport cannot hold the card", () => {
     expect(
       placeCard({
@@ -115,7 +108,6 @@ describe("placeCard", () => {
 });
 
 test("cardWidth is comfortable on a pane, gives up width before the margin, and never too narrow to type in", () => {
-  // A desktop pane, and a phone preview with room to spare.
   expect([cardWidth(1440), cardWidth(390)]).toEqual([256, 256]);
   expect(cardWidth(280)).toBe(232);
   expect(cardWidth(200)).toBe(180);
@@ -140,7 +132,6 @@ test("coversFrom keeps what was given in order, says a thing once, and caps a bi
   const p = { tag: "p", text: "Made in Ghana" };
 
   expect(coversFrom([h1, p, { ...h1 }])).toEqual([h1, p]);
-  // A region dragged over half the page.
   expect(
     coversFrom(Array.from({ length: 40 }, (_, at) => ({ tag: "div", text: `row ${at}` }))),
   ).toHaveLength(8);

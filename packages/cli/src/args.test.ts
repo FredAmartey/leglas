@@ -29,10 +29,8 @@ describe("parseArgs", () => {
     [["--help"], { kind: "help" }],
     [["-h"], { kind: "help" }],
     [["--version"], { kind: "version" }],
-    // Help wins over whatever else the command was given.
     [["show", "Aurora", "--screenshot", "--help"], { kind: "help" }],
     [["keep", "Aurora", "-h", "--to", "src/hero.tsx"], { kind: "help" }],
-    // A mistyped command asking for help gets it, since the help lists the real ones.
     [["shwo", "--help"], { kind: "help" }],
     [
       ["show", "Aurora", "--screenshot", "--width", "390", "--port=4200", "--json"],
@@ -56,7 +54,6 @@ describe("parseArgs", () => {
       ["remove", "Aurora", "Dusk", "--json"],
       { kind: "remove", titles: ["Aurora", "Dusk"], json: true },
     ],
-    // None opens the rail, one a direction, two side by side.
     [["link"], { kind: "link", titles: [], port: null, json: false }],
     [
       ["link", "Aurora", "Dusk", "--port=4200", "--json"],
@@ -73,10 +70,8 @@ describe("parseArgs", () => {
     [["--config", "./other.config.ts"], { options: { configPath: "./other.config.ts" } }],
     [["--no-open"], { options: { open: false } }],
     [["--json"], { options: { json: true } }],
-    // Writing is the default, since printing is the escape hatch.
     [["new", "hero"], { kind: "new", surface: "hero", print: false }],
     [["new", "hero", "--print"], { kind: "new", print: true }],
-    // Branch, basedOn and askedFor stay unset on an ordinary root that was never asked for.
     [
       add(),
       {
@@ -133,13 +128,11 @@ describe("parseArgs", () => {
         count: 3,
       },
     ],
-    // With --based-on there is a direction to go on, so the brief becomes optional.
     [
       ["explore", "hero", "--build", "--based-on", "Menu"],
       { kind: "explore", build: true, basedOn: "Menu", brief: null },
     ],
     [["show", "Aurora"], { screenshot: false, width: null, port: null }],
-    // No directions shares the rail; one shares it alone; two compare them.
     [["share", "Aurora"], { titles: ["Aurora"] }],
     [["share", "Aurora", "Dusk", "--json"], { titles: ["Aurora", "Dusk"], json: true }],
     [
@@ -150,25 +143,20 @@ describe("parseArgs", () => {
     [["share", "--stop", "--json"], { stop: true, json: true }],
     [["share", "--rotate"], { rotate: true, revoke: null }],
     [["share", "--revoke=grant-2", "--json"], { rotate: false, revoke: "grant-2", json: true }],
-    // The agent command is one argument, and the port is for the attachment heartbeat.
     [
       ["watch", "--run", "claude -p {prompt}"],
       { kind: "watch", run: "claude -p {prompt}", port: undefined },
     ],
-    // No flags at all runs on whatever was remembered.
     [["watch"], { kind: "watch", run: undefined }],
     [
       ["watch", "--run=codex exec {prompt}", "--port", "4200"],
       { run: "codex exec {prompt}", port: 4200 },
     ],
-    // docs/cli.md: --json works on every command, watch included.
     [["watch", "--json", "--run", "claude -p {prompt}"], { json: true, run: "claude -p {prompt}" }],
   ])("takes %j", (argv, parsed) => {
     expect(parseArgs(argv)).toMatchObject(parsed);
   });
 
-  // The command line docs point at `leglas <command> --help`, so every command
-  // must answer it.
   test.each([
     "init",
     "new",
@@ -188,18 +176,15 @@ describe("parseArgs", () => {
   });
 
   test.each<[argv: string[], message: string]>([
-    // Refused rather than ignored, or silently booting.
     [["--prot", "4200"], expect.stringContaining("--prot")],
     [["--port", "abc"], expect.stringContaining("--port")],
     [["--port"], expect.stringContaining("--port")],
     [["--port", "99999"], expect.any(String)],
     [["--port", "-1"], expect.any(String)],
-    // The range's lower end: -1 is refused as not a number before the range is checked.
     [["--port", "0"], "--port must be between 1 and 65535, received 0."],
     [["start"], expect.stringContaining("start")],
     [["shwo"], expect.any(String)],
     [["new"], expect.stringMatching(/surface/i)],
-    // A flag that belongs to booting, not scaffolding.
     [["new", "hero", "--user-port", "3000"], expect.any(String)],
     [["add", "--url", "/?a"], expect.stringContaining("--title")],
     [
@@ -208,9 +193,7 @@ describe("parseArgs", () => {
     ],
     [["classify"], expect.stringContaining("classify")],
     [["classify", "--deps"], expect.any(String)],
-    // --based-on with no title would brief variants of nothing.
     [["explore", "hero", "--based-on"], expect.stringContaining("--based-on")],
-    // --build without a brief names the flags that would do.
     [["explore", "hero", "--build"], expect.stringMatching(/--brief[\s\S]*--based-on/)],
     [["explore", "hero", "--brief", "Anything"], expect.stringContaining("--build")],
     [["show", "Aurora", "--width", "390"], "leglas show --width needs --screenshot."],

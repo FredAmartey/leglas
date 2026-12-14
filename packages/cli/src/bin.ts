@@ -28,23 +28,15 @@ function version(): string {
   return pkg.version;
 }
 
-/** Hand off to the platform's opener; failing to open is not worth aborting for. */
 async function openBrowser(url: string): Promise<void> {
   const command =
     process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
 
   try {
     spawn(command, [url], { detached: true, stdio: "ignore" }).unref();
-  } catch {
-    // The URL is already printed; the user can click it.
-  }
+  } catch {}
 }
 
-/**
- * Importing a .ts config from a package without `"type": "module"` makes Node
- * warn about reparsing. That warning is ours, not the user's to fix, so drop it
- * and pass the rest through.
- */
 function quietModuleTypeWarning(): void {
   const listeners = process.listeners("warning");
   process.removeAllListeners("warning");
@@ -158,8 +150,6 @@ if (parsed.kind === "requests") {
   process.exit(outcome.exitCode);
 }
 
-// Long-running like leglas itself: prints progress (one JSON line per event
-// under --json) and returns only once a signal stops it.
 if (parsed.kind === "watch") {
   const outcome = await runWatch(
     { run: parsed.run, port: parsed.port, cwd: process.cwd(), json: parsed.json },

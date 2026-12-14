@@ -15,7 +15,6 @@ describe("normalizeConfig", () => {
       scanPreviews: true,
       installCommand: "npm install",
     });
-    // An empty array, so the rail never guards for undefined.
     expect(result.config?.previews[0]?.tags).toEqual([]);
   });
 
@@ -38,8 +37,6 @@ describe("normalizeConfig", () => {
     ]);
   });
 
-  // Each one half-used would misbehave somewhere later, so the whole config is
-  // refused and the error names what to fix.
   const rejected: Array<[string, JsonValue, string]> = [
     [
       "a non-boolean preview scan setting",
@@ -69,8 +66,6 @@ describe("normalizeConfig", () => {
     ],
     [
       "a url that is neither absolute nor root-relative",
-      // Not "pricing": the error's own hint names "/pricing", so the row could
-      // not tell whether the message names the url it refused.
       { previews: [{ title: "App", url: "about" }] },
       "about",
     ],

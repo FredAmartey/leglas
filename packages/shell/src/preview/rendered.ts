@@ -1,23 +1,5 @@
-/**
- * Below this a page hasn't drawn anything worth comparing. A single-page app
- * serves one near-empty shell for every URL, and reading it too early would
- * make every direction look identical.
- */
 const MEANINGFUL_TEXT = 12;
 
-/**
- * What a preview actually drew. Comparing what the server sent can't work for a
- * client-rendered app, where every URL gets the same shell. Two previews are
- * the same when they look the same.
- *
- * Text, structure and paint together: text alone misses different layouts of
- * the same copy, structure alone misses different headlines, and without paint
- * colour variants read as duplicates. An accidental duplicate matches in all
- * three.
- *
- * Returns a digest, not the sample, since twins are found by equality and a
- * real page's sample runs past a megabyte.
- */
 export function renderedSignature(
   text: string,
   tags: readonly string[],
@@ -33,25 +15,14 @@ export function renderedSignature(
   );
 }
 
-/** The style values that carry a page's colour, per sampled element. */
 export type PaintStyle = { backgroundColor: string; backgroundImage: string; color: string };
 
-/**
- * Elements that render nothing and can't be the page surface. Vite puts its
- * module script inside body, and counting it would end the descent at body,
- * whose colour says nothing.
- */
 const UNPAINTED = new Set(["LINK", "META", "NOSCRIPT", "SCRIPT", "STYLE", "TEMPLATE"]);
 
 const MAX_VISUAL_ELEMENTS = 720;
 
 const EDGE_SAMPLE = 180;
 
-/**
- * Layout and paint properties that change what a direction draws. An explicit
- * list keeps the fingerprint bounded and keeps browser bookkeeping from making
- * equal pages differ.
- */
 const VISUAL_PROPERTIES = [
   "display",
   "visibility",
@@ -209,10 +180,6 @@ type VisualStyle = Pick<CSSStyleDeclaration, "getPropertyValue">;
 
 type RectLike = Pick<DOMRect, "bottom" | "height" | "left" | "right" | "top" | "width">;
 
-/**
- * What the sampler reads of an element: a real `Element`, or a test's stand-in
- * with these members.
- */
 export type Sampled<E> = {
   tagName: string;
   parentElement: E | null;
@@ -221,7 +188,6 @@ export type Sampled<E> = {
   matches(selectors: string): boolean;
   closest(selectors: string): E | null;
   querySelectorAll(selectors: string): ArrayLike<E>;
-  /** Absent where the Web Animations API is: an older engine, or a stand-in. */
   getAnimations?: () => readonly { playState: string }[];
   ownerDocument: {
     defaultView: {
@@ -232,7 +198,6 @@ export type Sampled<E> = {
   };
 };
 
-/** Half-pixel precision absorbs rasterisation noise without hiding layout. */
 export function quantiseCssPixel(value: number): string {
   if (!Number.isFinite(value)) return "?";
   const quantised = Math.round(value * 2) / 2;
@@ -284,9 +249,6 @@ function sampleIndices<E extends Sampled<E>>(elements: readonly E[]): number[] {
   for (let index = Math.max(0, elements.length - EDGE_SAMPLE); index < elements.length; index += 1)
     add(index);
 
-  // Interactive, media and vector elements carry the most design meaning, so
-  // they and their immediate layout ancestors go in before the rest of the
-  // budget is spread evenly.
   for (let index = 0; index < elements.length && selected.size < MAX_VISUAL_ELEMENTS; index += 1) {
     const element = elements[index]!;
 
@@ -365,7 +327,6 @@ function attributeSample<E extends Sampled<E>>(element: E): string {
 
   if (tag === "CANVAS") {
     // SAFETY: the tag says canvas, so the bitmap size is there; instanceof
-    // would miss an element from the preview's realm.
     const canvas = element as E & Pick<HTMLCanvasElement, "width" | "height">;
     attributes.push(`bitmap:${canvas.width}x${canvas.height}`);
   }
@@ -393,12 +354,6 @@ function pseudoSample<E extends Sampled<E>>(
   return `${pseudo}{${PSEUDO_PROPERTIES.map((property) => `${property}:${bounded(style.getPropertyValue(property))}`).join(";")}}`;
 }
 
-/**
- * A bounded fingerprint of the rendered design at this viewport: layout,
- * computed visual styles, pseudo-elements, vector paths, media sources and
- * interaction structure. Animation names are recorded but not their current
- * frame, so identical previews loaded apart still agree.
- */
 export function visualSample<E extends Sampled<E>>(
   body: E | null,
   styleOf: (element: E, pseudo?: string) => VisualStyle,
@@ -433,15 +388,8 @@ export function visualSample<E extends Sampled<E>>(
   });
 }
 
-/** What the paint sample reads of a node: an element, or a test's stand-in. */
 type PaintNode<Node> = { children: ArrayLike<Node>; tagName?: string };
 
-/**
- * The colours a page is painted with, sampled where apps put them. A React app
- * nests body > root > page, with the background on the inner element;
- * descending while there's exactly one rendered child unwraps that without
- * guessing, sampling each level. Depth is capped.
- */
 export function paintSample<Node extends PaintNode<Node>>(
   body: Node | null,
   styleOf: (element: Node) => PaintStyle,
@@ -467,7 +415,6 @@ export function paintSample<Node extends PaintNode<Node>>(
   return samples;
 }
 
-/** For each preview, the others that drew the same page. */
 export function twinsOf(signatures: Record<string, string | null>) {
   const bySignature = new Map<string, string[]>();
 

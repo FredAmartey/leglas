@@ -148,7 +148,6 @@ describe("createLiveHub", () => {
 });
 
 describe("createCoalescer", () => {
-  /** A clock the test drives, so nothing here depends on real time. */
   function clock() {
     const pending = new Map<TimerHandle, { at: number; run: () => void }>();
     let now = 0;
@@ -187,14 +186,12 @@ describe("createCoalescer", () => {
       clearTimeout: timers.clearTimeout,
     });
 
-    // A single save commonly reaches a watcher as several events.
     coalescer.schedule("requests");
     coalescer.schedule("requests");
     expect(emitted).toEqual([]);
     timers.advance(LIVE_DEBOUNCE_MS);
     expect(emitted).toEqual(["requests"]);
 
-    // Far enough apart, they are two separate things happening.
     coalescer.schedule("requests");
     timers.advance(LIVE_DEBOUNCE_MS);
     coalescer.schedule("requests");
@@ -212,8 +209,6 @@ describe("createCoalescer", () => {
       clearTimeout: timers.clearTimeout,
     });
 
-    // A burst of config changes must not delay a requests nudge that arrived
-    // mid-burst: requests at 10, config again at 40.
     coalescer.schedule("config");
     timers.advance(10);
     coalescer.schedule("requests");
@@ -243,7 +238,6 @@ describe("createCoalescer", () => {
     expect(emitted).toEqual([]);
     expect(timers.waiting).toBe(0);
 
-    // A watcher event racing shutdown must not wake a closed hub.
     coalescer.schedule("health");
     timers.advance(LIVE_DEBOUNCE_MS * 10);
     expect(emitted).toEqual([]);

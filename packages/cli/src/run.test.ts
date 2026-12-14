@@ -16,7 +16,6 @@ import type { inspectLocalDevServer } from "./dev-server-owner.js";
 
 const inspectDevServer = vi.fn<typeof inspectLocalDevServer>();
 
-/** A real server that runs no agent CLI to ask about logins. */
 const quietServer: typeof startServer = (options) =>
   startServer({ ...options, detect: detectNoAgents });
 
@@ -96,7 +95,6 @@ function projectWith(config: string): string {
   return dir;
 }
 
-/** A project whose config points at a running app, with these previews. */
 async function appProject(previews = "[]"): Promise<{ dir: string; port: number }> {
   const port = await startOrigin();
 
@@ -127,7 +125,6 @@ async function boot(cwd: string, options: Partial<Parameters<typeof run>[0]> = {
 
   stopping.push(result.stop);
 
-  // Snapshot the log after run() has finished writing to it.
   return { result, opened, output: output() };
 }
 
@@ -139,12 +136,9 @@ describe("run", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.url).toMatch(/^http:\/\/localhost:\d+\/leglas$/);
-    // The app answers through Leglas, so it is the configured dev server behind it.
     const proxied = await fetch(result.url.replace(/\/leglas$/, "/"));
     expect(await proxied.text()).toBe("app");
-    // The browser opens at the interface, not at the app.
     expect(opened).toEqual([result.url]);
-    // The config file it used is named, so a surprising config is findable.
     expect(output).toContain("leglas.config.ts");
   });
 
@@ -204,7 +198,6 @@ describe("run", () => {
     expect(output).toContain(`Port ${port} appears to be served from other-app`);
     expect(config.warnings).toEqual([expect.stringContaining("outside this project")]);
     expect(result.exitCode).toBe(0);
-    // Told not to, it leaves the browser alone.
     expect(opened).toEqual([]);
   });
 });
@@ -276,7 +269,6 @@ describe("startup update notice", () => {
         expect(JSON.parse(output[0]!)).toMatchObject({ ok: true });
         expect(updates.check).not.toHaveBeenCalled();
       } else {
-        // Nothing follows the startup block, whose last line counts previews.
         expect(output.at(-1)).toMatch(/^ {10}\d+ previews?$/);
       }
 
@@ -334,9 +326,7 @@ describe("ending the viewer", () => {
     } finally {
       try {
         process.kill(pid, "SIGKILL");
-      } catch {
-        // The expected shutdown already reaped it.
-      }
+      } catch {}
     }
   });
 
@@ -568,7 +558,6 @@ describe("greenfield", () => {
     expect(await proxied.text()).toBe("greenfield-app");
   });
 
-  // A real server, so a start that should not happen would visibly succeed.
   test("does not start the app behind an explicit --user-port", async () => {
     const dir = projectWith("placeholder");
     writeFileSync(

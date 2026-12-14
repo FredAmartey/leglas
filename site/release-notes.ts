@@ -14,7 +14,6 @@ export function releaseNotes(
     const release = /^(.+?) \(\d{4}-\d{2}-\d{2}\): (.+)$/.exec(heading[1]!);
 
     if (release === null || !release[1]!.split(/\s+and\s+/).includes(version)) continue;
-    // GitHub gets the authored markdown, including indentation and media.
     const start = heading.index + heading[0].length;
 
     return {
@@ -35,7 +34,6 @@ export function releasesIndex(
         return [];
       const { date, title } = entry;
 
-      // Shared headings list the earlier version first; the feed leads with the later one.
       return entry.versions.toReversed().map((version) => ({ version, date, title }));
     })
     .sort((a, b) => b.date.localeCompare(a.date));

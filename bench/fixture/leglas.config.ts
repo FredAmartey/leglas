@@ -1,7 +1,3 @@
-// Three directions in the running app. bench/run.ts copies this folder to a
-// temp directory, starts server.ts there and points Leglas at it with
-// --user-port. A branch direction joins in a later journey, with a devCommand
-// of `node server.ts --port {port}`.
 export default {
   previews: [
     { title: "Baseline", url: "/" },

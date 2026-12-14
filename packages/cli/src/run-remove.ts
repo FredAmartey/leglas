@@ -18,6 +18,7 @@ export type RemoveDeps = { log(line: string): void; error(line: string): void };
  * leave the registry, and a running rail drops them on its next read. A
  * direction the config lists is the project's, so it is refused, and one
  * refusal removes nothing.
+ * @public
  */
 export async function runRemove(
   options: { titles: string[]; json: boolean; cwd: string },
@@ -33,8 +34,6 @@ export async function runRemove(
   const loaded = await loadConfig(options.cwd);
   const local = await readLocalPreviews(options.cwd);
 
-  // An unreadable registry reads as empty, and every direction in it would seem
-  // not to exist.
   if (local.errors.length > 0) {
     return fail(`${LOCAL_PREVIEWS_PATH} has entries Leglas can't read: ${local.errors.join(" ")}`);
   }
@@ -59,8 +58,6 @@ export async function runRemove(
   const registered = new Set(local.previews.map((preview) => preview.title));
   const listed = new Set((loaded.config?.previews ?? []).map((preview) => preview.title));
 
-  // The config's entry wins on the rail, so dropping a local twin would leave
-  // the direction where it was.
   const shared = titles.find((title) => listed.has(title) || !registered.has(title));
 
   if (shared !== undefined) {

@@ -21,11 +21,6 @@ import {
 import type { RunOptions } from "./args.js";
 import { devServerOwnerWarning, inspectLocalDevServer } from "./dev-server-owner.js";
 
-/**
- * The built interface: bundled beside this file at dist/shell/ in the published
- * package, else resolved through the workspace. Missing is survivable; the
- * server shows a placeholder.
- */
 function findShellDir(): string | null {
   const bundled = join(dirname(fileURLToPath(import.meta.url)), "shell");
 
@@ -40,7 +35,6 @@ function findShellDir(): string | null {
   }
 }
 
-/** A command word safe to paste into the user's platform shell. */
 function shellWord(value: string): string {
   if (/^[A-Za-z0-9_./:=+\\-]+$/.test(value)) return value;
 
@@ -49,11 +43,6 @@ function shellWord(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/**
- * The embedded agent is a child of this CLI process, so registration can call
- * the running package directly. The fallback covers source imports and
- * programmatic hosts with no bin file.
- */
 function embeddedLeglasCommand(): string {
   const entry = join(dirname(fileURLToPath(import.meta.url)), "bin.js");
 
@@ -71,12 +60,11 @@ export type RunDeps = {
   startupSignal?: AbortSignal;
 };
 
-/** Automated runs and an explicit opt-out should never ask npm at startup. */
+/** Automated runs and an explicit opt-out should never ask npm at startup. @public */
 export function skipStartupCheck(env: NodeJS.ProcessEnv): boolean {
   const off = (value: string | undefined): boolean =>
     value === undefined || value === "" || value === "0" || value === "false";
 
-  // CI follows ci-info: only the literal false opts out of a nonempty CI value.
   return (
     (env.CI !== undefined && env.CI !== "" && env.CI !== "false") ||
     !off(env.LEGLAS_NO_UPDATE_CHECK)
@@ -96,6 +84,7 @@ export type RunResult = {
  * Boots Leglas: resolve config, start the server, open the interface. Only
  * failing to bind a port is fatal; a missing or invalid config or a stopped dev
  * server is reported, since the user is mid-setup.
+ * @public
  */
 export async function run(
   options: RunOptions & { cwd: string },
@@ -104,7 +93,7 @@ export async function run(
   return runWithServices(options, deps);
 }
 
-/** Boot using the host's config, server and process inspection services. */
+/** Boot using the host's config, server and process inspection services. @public */
 export async function runWithServices(
   options: RunOptions & { cwd: string },
   deps: RunDeps,
@@ -121,7 +110,6 @@ export async function runWithServices(
       ? (loaded.config?.devServer ?? "http://localhost:3000")
       : `http://localhost:${options.userPort}`;
 
-  // Local previews go after the shared ones, keeping the committed order.
   const merged =
     loaded.config === null
       ? null
@@ -130,9 +118,6 @@ export async function runWithServices(
   const previewErrors: string[] = [];
   const previews: Preview[] = [];
 
-  // Nothing is listening but the config says how to start the app, so Leglas
-  // starts it like a checkout. Not behind --user-port, which names a server
-  // explicitly.
   let app: RunningApp | null = null;
 
   const needsApp = (merged?.previews ?? []).some(
@@ -163,9 +148,6 @@ export async function runWithServices(
     }
   }
 
-  // File previews are resolved before the server starts, because their
-  // directories become mounts on the Leglas origin. Branch previews keep their
-  // authored path until the server's worktree is ready.
   const fileMounts = new Map<string, string>();
 
   for (const preview of merged?.previews ?? []) {
@@ -216,8 +198,6 @@ export async function runWithServices(
     configWarnings,
     fileMounts,
     shellDir: findShellDir(),
-    // The config file identifies the project, else the directory, so saved
-    // layout survives a port change.
     project: loaded.path ?? options.cwd,
     cwd: options.cwd,
     leglasCommand: embeddedLeglasCommand(),
@@ -243,7 +223,6 @@ export async function runWithServices(
   const url = `${server.url}${LEGLAS_PREFIX}`;
   const previewCount = config?.previews.length ?? 0;
 
-  // Probing through the server keeps one implementation of "is it up".
   // SAFETY: This health route belongs to the server just started above and returns `reachable`.
   const health = (await (await fetch(`${server.url}${LEGLAS_PREFIX}/api/health`)).json()) as {
     reachable: boolean;
@@ -327,8 +306,6 @@ export async function runWithServices(
       stopped = true;
 
       if (updateTimer !== null) clearInterval(updateTimer);
-      // The server owns branch worktrees; the CLI owns the app it may have
-      // started.
       await Promise.all([app?.stop().catch(() => {}), server.close()]);
     },
   };

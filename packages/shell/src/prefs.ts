@@ -3,7 +3,6 @@ import type { Preview } from "./types.js";
 
 export const EASE = "ease-[cubic-bezier(0.32,0.72,0,1)]";
 
-/** Rail width bounds. */
 export const MIN_W = 274;
 
 export const MAX_W = 395;
@@ -19,42 +18,16 @@ export const VIEWPORTS = [
 
 export type Prefs = {
   collapsed: boolean;
-  /** Family roots whose variants are folded away in the rail. */
   collapsedFamilies: string[];
-  /** Directions permanently cleared from this project's Leglas rail. */
   deleted: string[];
-  /** Which corner the tools widget sits in; it is draggable between them. */
   corner: "bottom-left" | "bottom-right" | "top-left" | "top-right";
-  /** Interface typeface choice, validated by the shell against its options. */
   font: string;
   hidden: string[];
-  /** Full order, hidden included; empty means config order. */
   order: string[];
   renames: Record<string, string>;
-  /**
-   * Show framework dev overlays inside previews. Badges like Next's sit over
-   * the design and fight the tools widget for a corner, but they're the user's
-   * app, and a preview that quietly differs from their dev server is the wrong
-   * thing to judge. On by default.
-   */
   showDevOverlays: boolean;
-  /**
-   * On by default: each side of a split is drawn at the stage's solo width and
-   * scaled down, rather than given half the room to reflow. At half width a
-   * layout crosses its breakpoints and the comparison becomes two narrow
-   * renderings. Off is for inspecting that narrow state on purpose.
-   */
   scaleSplit: boolean;
-  /**
-   * Let Leglas build a set of directions with Claude or Codex: the "+" in the
-   * rail header, the brief in the composer and progress on rows. Off by default
-   * while it's new.
-   */
   buildDirections: boolean;
-  /**
-   * Show the tools widget over the stage. Off leaves the stage to the previews;
-   * T reopens the tools, so it's never a trap.
-   */
   showWidget: boolean;
   viewport: number | null;
   width: number;
@@ -81,11 +54,6 @@ export function storageKey(project: string): string {
   return `leglas:${project}`;
 }
 
-/**
- * Prefs outlive config edits, so anything keyed by preview is filtered against
- * the live set on load and scalars are clamped. A malformed store falls back to
- * defaults: losing layout beats an interface that won't start.
- */
 export function loadPrefs(raw: string | null, previews: readonly Preview[]): Prefs {
   const titles = previews.map((preview) => preview.title);
 
@@ -95,8 +63,6 @@ export function loadPrefs(raw: string | null, previews: readonly Preview[]): Pre
 
     if (!isJsonRecord(saved)) return { ...DEFAULT_PREFS, order: titles };
 
-    // A saved list holds titles; anything else goes with the titles that no
-    // longer exist.
     const titlesIn = (value: JsonValue | undefined, among: readonly string[]): string[] =>
       Array.isArray(value) ? value.filter(isString).filter((title) => among.includes(title)) : [];
 
@@ -116,13 +82,10 @@ export function loadPrefs(raw: string | null, previews: readonly Preview[]): Pre
     return {
       collapsed: Boolean(saved.collapsed),
       collapsedFamilies: titlesIn(saved.collapsedFamilies, available),
-      // An unknown corner would leave the widget unpositioned, and it's the
-      // only way into the tools.
       corner: CORNERS.find((corner) => corner === saved.corner) ?? DEFAULT_PREFS.corner,
       deleted,
       font: isString(saved.font) ? saved.font : DEFAULT_PREFS.font,
       hidden: titlesIn(saved.hidden, available),
-      // Keep saved positions, append anything the config has added since.
       order: [...kept, ...available.filter((title) => !kept.includes(title))],
       renames,
       scaleSplit: isBoolean(saved.scaleSplit) ? saved.scaleSplit : DEFAULT_PREFS.scaleSplit,
@@ -146,11 +109,6 @@ export function loadPrefs(raw: string | null, previews: readonly Preview[]): Pre
   }
 }
 
-/**
- * Permanently clears directions from the rail and every pref keyed by them. The
- * tombstone keeps a shared config direction from coming back on the next poll;
- * machine-local ones are also removed from the registry by the server.
- */
 export function deleteDirections(
   prefs: Prefs,
   titles: readonly string[],
@@ -172,12 +130,6 @@ export function deleteDirections(
   };
 }
 
-/**
- * The rail's row order from the saved order and the previews that exist now.
- * Recomputed every render, since an agent can register previews mid-session:
- * saved order first minus titles that are gone, then unknown titles in config
- * order.
- */
 export function railOrder(order: readonly string[], titles: readonly string[]): string[] {
   if (order.length === 0) return [...titles];
   const known = new Set(titles);

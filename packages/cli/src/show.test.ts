@@ -53,13 +53,10 @@ describe("planShow", () => {
       target: ".leglas/variants/hero/aurora.tsx",
     });
     expect(plan.variants.map((variant) => variant.title)).toEqual(["Aurora Dusk"]);
-    // A direction handed over alone gets improved straight out of the
-    // comparison, and its own variants are listed above.
     expect(plan.comparedWith).toEqual(["Current", "Dot grid"]);
     expect(plan.requests.map((entry) => entry.intent)).toEqual(["warmer"]);
   });
 
-  // The file behind it is the one thing nothing else exposes.
   test.each([
     ["a local scaffold direction", "Dot grid", previews, ".leglas/variants/hero/dotgrid.tsx", true],
     [

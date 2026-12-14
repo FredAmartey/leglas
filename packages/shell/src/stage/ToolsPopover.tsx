@@ -4,9 +4,6 @@ import { FONTS } from "../ui/fonts.js";
 import { P, PIcon, ROW_BUTTON, Switch, Tip } from "../ui/kit.js";
 import { TOAST_TTL, type Toast } from "../ui/toasts.js";
 
-/**
- * The floating widget holds preview preferences, shortcuts and session controls.
- */
 export function ToolsPopover({
   applyOverlayPref,
   canClearLocal,
@@ -29,14 +26,10 @@ export function ToolsPopover({
   viewing,
   viewports,
 }: {
-  /** Hide or show a framework's dev overlay inside one open preview. */
   applyOverlayPref: (frame: HTMLIFrameElement, hide: boolean) => void;
   canClearLocal: boolean;
-  /** The active direction's reference was just copied. */
   copied: boolean;
-  /** The key of the typeface in use. */
   fontKey: string;
-  /** The active direction, for a tab of its own. */
   href: string;
   notify: (toast: Omit<Toast, "id">) => void;
   onClearLocal: () => void;
@@ -45,7 +38,6 @@ export function ToolsPopover({
   onCommands?: () => void;
   onShortcuts: () => void;
   open: boolean;
-  /** The widget is being dragged to a corner, so the panel is out of the layout. */
   parked: boolean;
   pairActions: readonly Command[];
   popoverRef: React.RefObject<HTMLDivElement | null>;
@@ -60,8 +52,6 @@ export function ToolsPopover({
       aria-hidden={!open}
       aria-label="Leglas tools"
       className={`max-h-[calc(100dvh-6rem)] w-56 overflow-y-auto rounded-lg border border-[#232328] bg-[#1E1E22] p-1.5 shadow-2xl transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.165,0.84,0.44,1)] focus:outline-none motion-reduce:transition-none ${
-        // `hidden` while dragging: closed, the panel is only transparent and
-        // still holds its box, which pushed the button off the pointer.
         parked ? "hidden " : ""
       }${
         open
@@ -123,8 +113,6 @@ export function ToolsPopover({
         ))}
       </div>
 
-      {/* Only meaningful with two things on stage, so it appears then
-          instead of sitting greyed out. */}
       {splitting && (
         <button
           aria-checked={prefs.scaleSplit}
@@ -161,7 +149,6 @@ export function ToolsPopover({
           const show = !prefs.showDevOverlays;
           setPrefs((current) => ({ ...current, showDevOverlays: show }));
 
-          // Applied to every open pane at once, visible without a reload.
           for (const frame of document.querySelectorAll("iframe")) {
             applyOverlayPref(frame, !show);
           }
@@ -179,9 +166,6 @@ export function ToolsPopover({
           const show = !prefs.showWidget;
           setPrefs((current) => ({ ...current, showWidget: show }));
 
-          // This switch lives inside what it hides, so the way back is named as
-          // soon as it closes, for longer than a plain confirmation since it's
-          // teaching a key. The rail's foot repeats it while it matters.
           if (!show) {
             notify({
               kind: "widget",
@@ -197,8 +181,6 @@ export function ToolsPopover({
         <span>Show Leglas overlay</span>
         <Switch on={prefs.showWidget} />
       </button>
-      {/* New, so it starts off, and switching it off removes all of it: the
-          "+" in the rail header, the brief and the progress on rows. */}
       {!viewing && (
         <>
           <span className="block px-1 pb-1 pt-2 text-[10px] uppercase tracking-[0.08em] text-[#84848C]">

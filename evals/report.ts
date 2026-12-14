@@ -1,13 +1,3 @@
-/**
- * Summarise one or more Harbor job directories as a markdown table and a
- * JSON block: pass rate, agent wall time, tokens and cost per trial.
- *
- *   node evals/report.ts <jobs-dir>/<job-name> [<jobs-dir>/<job-name> ...]
- *
- * A trial that raised (agent crash, timeout, build failure) counts as a
- * failure, and the table says how many did, so a pass rate never hides an
- * exception behind a zero.
- */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -121,8 +111,6 @@ const min = (x: number | null) => (x === null ? "n/a" : `${x.toFixed(1)} min`);
 
 const k = (x: number) => (x >= 1000 ? `${(x / 1000).toFixed(x >= 10000 ? 0 : 1)}k` : String(x));
 
-// Jobs for the same agent and model merge into one row, so a run split
-// across batches (see run.sh) reports as one.
 const merged = new Map<string, Summary[]>();
 
 for (const j of process.argv.slice(2).map(readJob)) {

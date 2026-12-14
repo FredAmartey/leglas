@@ -28,22 +28,10 @@ import {
 import fixture from "./fixture/leglas.config.ts";
 import type { ProbeEvent } from "./probe.ts";
 
-/**
- * One walk through the journeys against a fresh copy of the fixture. Leglas
- * runs as a child with the probe loaded, cut off from the machine: a temp HOME
- * and TMPDIR, no update check and a PATH holding only fake agents and `lsof`.
- * The page is a headless Chrome driven over CDP.
- *
- * Phases are marked by requesting `/leglas/__bench/<phase>`, so the probe's
- * own stream says where each window starts and ends; marker requests are left
- * out of every count.
- */
-
 export type JourneyName = "boot" | "idle";
 
 export const JOURNEYS: readonly JourneyName[] = ["boot", "idle"];
 
-/** Count name to value. A name that is absent counts zero. */
 export type Counts = Record<string, number>;
 
 export type Check = { name: string; ok: boolean; detail: string };
@@ -51,47 +39,29 @@ export type Check = { name: string; ok: boolean; detail: string };
 export type JourneyResult = {
   name: JourneyName;
   counts: Counts;
-  /** Wall-clock milliseconds, reported and never gated. */
   clocks: Record<string, number>;
-  /** Resident memory of Leglas and its children at the journey's end, in MB. Never gated. */
   memoryMb: number;
   checks: Check[];
 };
 
 export type RunResult = { journeys: JourneyResult[]; events: ProbeEvent[] };
 
-/** The machine can't run the journeys as asked; the message says what to fix. */
 export class BenchUnavailable extends Error {}
 
-/**
- * The shell's fallback read: every loop reads once when the interface mounts
- * and then every FALLBACK_MS (packages/shell/src/net/live.ts), the slower ones
- * every four of those. The interface's first config read is the mount.
- */
 const FALLBACK_MS = 15_000;
 
 const FIRST_READ = "GET /leglas/api/config";
 
-/** Fallback ticks inside the idle window: a minute's worth. */
 const IDLE_TICKS = 4;
 
-/**
- * Idle runs from the end of boot until half a tick after the fourth fallback
- * read that follows it. The end then sits half a tick from the reads on either
- * side however long boot took, and the window holds four ticks of each 15 s
- * loop and one of each 60 s loop. Boot ends about two seconds after the mount,
- * so this is the 67.5 s after the mount, less boot.
- */
 function idleEnd(firstRead: number, bootEnd: number): number {
   const before = Math.floor((bootEnd - firstRead) / FALLBACK_MS);
 
   return firstRead + (before + IDLE_TICKS) * FALLBACK_MS + FALLBACK_MS / 2;
 }
 
-/** How long a direction added with `leglas add` may take to reach the rail. */
 export const ADD_DEADLINE_MS = 2_000;
 
-/** A failed add check keeps watching this long, so the report says how late it was. */
 const ADD_WATCH_MS = 20_000;
 
 const BOOT_TIMEOUT_MS = 60_000;
@@ -106,14 +76,8 @@ const directions = fixture.previews;
 
 const baseline = directions[0]?.title ?? "";
 
-/** The direction `leglas add` registers after the idle window. */
 const ADDED = { title: "Added", url: "/?v-hero=added" };
 
-/**
- * A saved agent choice, as in a project where someone picked one. Codex,
- * because warming it starts `codex` through PATH, where the fake answers;
- * warming Claude would start the Agent SDK's own binary.
- */
 const SAVED_CHOICE = { agent: "codex" };
 
 function executableOnPath(name: string): string | null {
@@ -125,15 +89,12 @@ function executableOnPath(name: string): string | null {
       accessSync(candidate, constants.X_OK);
 
       return candidate;
-    } catch {
-      // A later entry may have it.
-    }
+    } catch {}
   }
 
   return null;
 }
 
-/** What a walk needs from the host, found once before the first. */
 export type Host = { browser: string; lsof: string };
 
 export function findHost(): Host {
@@ -145,8 +106,6 @@ export function findHost(): Host {
     );
   }
 
-  // Leglas asks lsof who serves the dev server's port at boot, and the counts
-  // include it. macOS and the CI runner have it.
   const lsof = executableOnPath("lsof");
 
   if (lsof === null) {
@@ -172,8 +131,6 @@ function prepare(host: Host, root: string): Workspace {
 
   for (const directory of [home, bin, temp]) mkdirSync(directory);
 
-  // Every agent Leglas knows gets the fake, so one installed on the host (a
-  // Homebrew cursor-agent on macOS, say) is shadowed rather than counted.
   for (const agent of Object.values(KNOWN_AGENTS)) {
     symlinkSync(join(here, "fake-agent.sh"), join(bin, agent.binary));
   }
@@ -194,7 +151,6 @@ function prepare(host: Host, root: string): Workspace {
   };
 }
 
-/** Resolves with the first group the pattern matches in a child's stdout. */
 function readLine(child: ChildProcess, pattern: RegExp, label: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let out = "";
@@ -219,7 +175,6 @@ function readLine(child: ChildProcess, pattern: RegExp, label: string): Promise<
 }
 
 function stop(child: ChildProcess): Promise<void> {
-  // A child that never started has no exit to wait for.
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve();
   }
@@ -236,7 +191,6 @@ function stop(child: ChildProcess): Promise<void> {
 
 const execute = promisify(execFile);
 
-/** Resident memory of a process and everything under it, in MB. */
 async function residentMb(pid: number | undefined): Promise<number> {
   if (pid === undefined) return 0;
   const { stdout } = await execute("ps", ["-A", "-o", "pid=,ppid=,rss="]);
@@ -265,9 +219,6 @@ async function residentMb(pid: number | undefined): Promise<number> {
   return Math.round(total / 1024);
 }
 
-// CDP and the events file hand values over untyped; every field read goes
-// through a guard.
-
 function isText(value: unknown): value is string {
   return typeof value === "string";
 }
@@ -291,7 +242,6 @@ function hasPayload(params: unknown): params is { response: { payloadData: strin
   );
 }
 
-/** The frame the server's live hub sends when the directions change. */
 const CONFIG_NUDGE = JSON.stringify({ changed: "config" });
 
 function hasTextValue(reply: unknown): reply is { result: { value: string } } {
@@ -334,11 +284,6 @@ function isProbeEvent(value: unknown): value is ProbeEvent {
   );
 }
 
-/**
- * The rail's titles, the marker the baseline's stage frame painted and the
- * direction the off-stage duplicate scan is reading, from one evaluation so
- * the three describe the same moment.
- */
 const PAGE_STATE = `(() => {
   const rail = [...document.querySelectorAll("li[data-title]")].map((row) => row.getAttribute("data-title"));
   let painted = null;
@@ -351,7 +296,6 @@ const PAGE_STATE = `(() => {
 })()`;
 
 async function pageState(page: CdpPage): Promise<PageState | null> {
-  // Mid-navigation the evaluation can fail, which reads as not ready yet.
   const reply = await page
     .send("Runtime.evaluate", { expression: PAGE_STATE, returnByValue: true })
     .catch(() => null);
@@ -364,7 +308,6 @@ async function pageState(page: CdpPage): Promise<PageState | null> {
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Whether a URL leaves this machine. Leglas reports nowhere, and its page shouldn't either. */
 function offMachine(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -377,7 +320,6 @@ function offMachine(url: string): boolean {
   }
 }
 
-/** What the page did, each entry a time by the runner's clock. */
 type PageLog = {
   sockets: number[];
   frames: number[];
@@ -387,18 +329,8 @@ type PageLog = {
 
 const MARKER = "/leglas/__bench/";
 
-/**
- * The tab icon. Whether a browser asks for it depends on the build, not on
- * Leglas: Chrome's headless shell never does and full Chrome does, so counting
- * it would make the same walk differ between machines.
- */
 const ICON = "/leglas/favicon.svg";
 
-/**
- * Interface files are the built shell, API reads are GETs the interface and
- * commands make, the app is whatever the proxy forwards to the dev server, and
- * other is the rest: API writes and mounted files.
- */
 function requestKind(what: string): "interface" | "api" | "app" | "other" {
   const space = what.indexOf(" ");
   const method = what.slice(0, space);
@@ -421,13 +353,6 @@ function markerTime(events: readonly ProbeEvent[], phase: string): number | null
 
 type Window = { from: number; to: number };
 
-/**
- * Every count for one window. From the probe, between two markers: requests
- * received by kind, processes started by command and requests Leglas sent off
- * the machine. At the window's end: processes still alive by command. From
- * the page, by the runner's clock: sockets opened, live frames received and
- * requests sent off the machine.
- */
 function windowCounts(
   events: readonly ProbeEvent[],
   probe: Window,
@@ -487,7 +412,6 @@ function readEvents(path: string): ProbeEvent[] {
     return [];
   }
 
-  // The last piece is empty, or a line Leglas is still writing.
   const lines = text.split("\n").slice(0, -1);
 
   return lines.flatMap((line) => {
@@ -498,21 +422,12 @@ function readEvents(path: string): ProbeEvent[] {
   });
 }
 
-/**
- * Undoes the walk in progress. A signal ends Node without running `finally`,
- * so the runner calls this before it exits on one; otherwise the walk's
- * processes outlive it and its temp folders stay on disk.
- */
 let undo: (() => Promise<void>) | null = null;
 
 export function stopWalking(): Promise<void> {
   return undo?.() ?? Promise.resolve();
 }
 
-/**
- * Boots Leglas on a fresh fixture and walks the asked journeys. Idle starts
- * where boot ends, so asking for idle boots too.
- */
 export async function runJourneys(host: Host, wanted: readonly JourneyName[]): Promise<RunResult> {
   const root = mkdtempSync(join(tmpdir(), "leglas-bench-"));
   const children: ChildProcess[] = [];
@@ -520,8 +435,6 @@ export async function runJourneys(host: Host, wanted: readonly JourneyName[]): P
   let launching: Promise<Browser> | null = null;
   let cleaned: Promise<void> | null = null;
 
-  // Every child of the walk starts here, so none can start once cleanup has
-  // begun: the list it stops is then the last one.
   const start: Start = (command, args, options) => {
     if (stopping) throw new Error("The walk is stopping.");
     const child = spawn(command, args, options);
@@ -530,13 +443,11 @@ export async function runJourneys(host: Host, wanted: readonly JourneyName[]): P
     return child;
   };
 
-  // Once: an interrupt and the finally below can both ask for it.
   const cleanup = (): Promise<void> => {
     stopping = true;
     cleaned ??= (async () => {
       try {
         for (const child of children.toReversed()) await stop(child);
-        // A launch still under way is waited for, so its Chrome closes too.
         const browser = await launching?.catch(() => null);
         await browser?.close();
       } finally {
@@ -551,7 +462,6 @@ export async function runJourneys(host: Host, wanted: readonly JourneyName[]): P
 
   try {
     const workspace = prepare(host, root);
-    // Chrome's profile goes inside the walk's folder, so it goes with it.
     launching = launchBrowser(host.browser, { tmpdir: root });
     const browser = await launching;
 
@@ -564,7 +474,6 @@ export async function runJourneys(host: Host, wanted: readonly JourneyName[]): P
 
     return await browser.withPage((page) => walk(page, workspace, devPort, wanted, start));
   } finally {
-    // Cleared only once torn down, so a signal during teardown waits for it.
     await cleanup();
     undo = null;
   }
@@ -577,20 +486,12 @@ type Session = {
   workspace: Workspace;
   leglas: ChildProcess;
   start: Start;
-  /** Requests a phase marker and returns when it was sent, by the runner's clock. */
   mark(phase: string): Promise<number>;
 };
 
 const railComplete = (state: PageState | null): boolean =>
   directions.every((direction) => state?.rail.includes(direction.title) === true);
 
-/**
- * Boot ends once the rail lists every direction, the stage has painted the
- * baseline's marker and the duplicate scan has read every direction and gone.
- * Until then the rail still marks rows as being checked, and what the scan
- * loads belongs to boot. The rail and the marker are the moment a person can
- * start; the scan ending is the moment Leglas stops working.
- */
 async function boot(
   session: Session,
 ): Promise<{ settledAt: number; memoryMb: number; checks: Check[] }> {
@@ -642,13 +543,10 @@ async function boot(
   };
 }
 
-/** Waits out the idle window, from boot's end to the time `idleEnd` gives. */
 async function idle(
   session: Session,
   settledAt: number,
 ): Promise<{ endAt: number; memoryMb: number }> {
-  // The probe's clock runs a fixed offset from this one, and the settled
-  // marker is on both, so the window's end converts to a time to wait for.
   const events = readEvents(session.workspace.events);
   const settledT = markerTime(events, "settled") ?? 0;
   const firstRead = events.find((event) => event.what === FIRST_READ)?.t ?? settledT;
@@ -659,14 +557,6 @@ async function idle(
   return { endAt, memoryMb: await residentMb(session.leglas.pid) };
 }
 
-/**
- * After the idle window, so nothing it sets off is counted, and half a tick
- * from the fallback read: a direction registered from a terminal reaches the
- * open rail on the live nudge, or not for seconds. Timed from the command
- * finishing, because starting a CLI on a busy machine takes seconds of its
- * own, and the page has to hear the config nudge itself: a fallback read sends
- * no frame, and another kind of frame says nothing about this one.
- */
 async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; check: Check }> {
   const spawned = performance.now();
 
@@ -703,7 +593,6 @@ async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; c
     await sleep(POLL_MS);
   }
 
-  // The frame can land before the command's exit does, so look from the spawn.
   const heard = log.configFrames.some((time) => time >= spawned);
 
   const detail = !finished
@@ -753,7 +642,6 @@ async function walk(
     { cwd: workspace.project, env: workspace.env, stdio: ["ignore", "pipe", "inherit"] },
   );
 
-  // What the CLI prints once it listens, as it would before opening a browser.
   const url = await readLine(leglas, /"url":"([^"]+)"/, "Leglas");
   const origin = new URL(url).origin;
 
@@ -782,8 +670,6 @@ async function walk(
   const firstRead = events.find((event) => event.what === FIRST_READ)?.t ?? null;
   const journeys: JourneyResult[] = [];
 
-  // Past half a tick, a fallback read can land inside boot or at idle's edge,
-  // and the counts move with no other check saying why.
   const bootChecks: Check[] = [
     ...booted.checks,
     {
@@ -820,8 +706,6 @@ async function walk(
       }),
       clocks: { window: endT - settledT, add: added.ms },
       memoryMb: idled.memoryMb,
-      // Idle starts where boot ends, so a boot that went wrong says so here
-      // too when boot itself isn't being reported.
       checks: [
         added.check,
         ...(wanted.includes("boot") ? [] : bootChecks.filter((check) => !check.ok)),

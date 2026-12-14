@@ -20,7 +20,6 @@ describe("clampWidget", () => {
     expect(clampWidget({ x: -80, y: -80 }, stage)).toEqual({ x: WIDGET_MARGIN, y: WIDGET_MARGIN });
     expect(clampWidget({ x: 400, y: 300 }, stage)).toEqual({ x: 400, y: 300 });
 
-    // A stage smaller than the margins doesn't invert them.
     const tiny = clampWidget({ x: 10, y: 10 }, { width: 20, height: 20 });
     expect(tiny.x).toBeGreaterThanOrEqual(0);
     expect(tiny.y).toBeGreaterThanOrEqual(0);
@@ -36,21 +35,13 @@ test("nearestCorner snaps to the corner it is in, and the exact centre to bottom
     "bottom-left",
     "top-right",
   ]);
-  // Bottom right is where it starts.
   expect(corner(500, 400)).toBe("bottom-right");
 });
 
 describe("isDrag", () => {
-  /**
-   * The widget is a button first. Without a threshold any jitter during a tap
-   * counts as a drag, which moves it and eats the click meant to open the
-   * tools.
-   */
   test("treats pointer travel during a tap as a click, not a drag", () => {
     const start = { x: 100, y: 100 };
 
-    // A real trackpad press slides several pixels; 5 and 6 broke the widget
-    // before this threshold.
     for (const point of [
       { x: 100, y: 100 },
       { x: 101, y: 100 },
@@ -73,11 +64,6 @@ describe("isDrag", () => {
 });
 
 describe("dragAnchor", () => {
-  /**
-   * The popover shares the widget's box and stays mounted while hidden, so
-   * anchoring the box at the pointer left the button a popover away from the
-   * hand.
-   */
   test("centres the button on the pointer", () => {
     const pointer = { x: 640, y: 400 };
     const anchor = dragAnchor(pointer);

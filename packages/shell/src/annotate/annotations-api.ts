@@ -45,7 +45,6 @@ export function addNote(
   return post<{ annotation: Annotation }>("/leglas/api/annotations", { anchor, note, title });
 }
 
-/** Rewords a note. Only the words go up; where it points is the half worth keeping. */
 export function updateNote(id: string, note: string): Promise<{ annotation: Annotation }> {
   return post<{ annotation: Annotation }>("/leglas/api/annotations/update", { id, note });
 }

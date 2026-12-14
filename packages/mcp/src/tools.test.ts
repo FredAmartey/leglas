@@ -51,15 +51,12 @@ function scratch(): string {
   return mkdtempSync(join(tmpdir(), "leglas-mcp-"));
 }
 
-/** A linked in-process pair: the same wire protocol a host speaks, no stdio. */
 async function connect(
   cwd: string,
   options: { touches?: { count: number }; project?: Project } = {},
 ): Promise<Client> {
   const server = new McpServer({ name: "leglas-test", version: "0.0.0" });
 
-  // A silent engagement so no test beats a real port; the recording one is for
-  // tests that check the wiring.
   const engagement = {
     touch: async () => {
       if (options.touches) options.touches.count += 1;
@@ -131,8 +128,6 @@ describe("the MCP face", () => {
   });
   test("share reaches the running Leglas through the CLI, and says so when there is none", async () => {
     const dir = scratch();
-    // A port that was free a moment ago: the project's record points at nothing
-    // and no other Leglas is asked.
     const closed = http.createServer();
     await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
     // SAFETY: `listen` completed on a TCP host, so `address` is an IP address and port.
@@ -166,19 +161,16 @@ describe("the MCP face", () => {
     const written = JSON.parse(readFileSync(join(dir, ".leglas/previews.json"), "utf8"));
     expect(written.previews[0].title).toBe("Aurora");
 
-    // A branch carries the warning about the missing devCommand.
     const branch = await call(client, "add", { title: "PR", url: "/", branch: "feature/hero" });
 
     expect(branch.envelope["branch"]).toBe("feature/hero");
     expect(String(branch.envelope["warning"])).toContain("devCommand");
 
-    // A file preview, for the greenfield case.
     const file = await call(client, "add", { title: "Sketch", file: ".leglas/pages/aurora.html" });
 
     expect(file.isError).toBe(false);
     expect(file.envelope["file"]).toBe(".leglas/pages/aurora.html");
 
-    // A failed add is marked as an error, with the CLI's message.
     const again = await call(client, "add", { title: "Aurora", url: "/?v-hero=again" });
 
     expect(again.isError).toBe(true);
@@ -207,7 +199,6 @@ describe("the MCP face", () => {
     expect(envelope["comparedWith"]).toContain("Dusk");
     expect(envelope["comparedWith"]).not.toContain("Aurora");
 
-    // With the CLI's message.
     const unknown = await call(client, "show", { title: "Nope" });
 
     expect(unknown.isError).toBe(true);
@@ -299,7 +290,6 @@ describe("the MCP face", () => {
     const touches = { count: 0 };
     const client = await connect(scratch(), { touches });
 
-    // A fresh project's queue is empty.
     const { envelope } = await call(client, "requests", {});
     expect(envelope["ok"]).toBe(true);
     expect(envelope["requests"]).toEqual([]);
@@ -307,13 +297,9 @@ describe("the MCP face", () => {
     await call(client, "list", {});
     await call(client, "requests", { clear: true });
 
-    // Only the queue tool signals engagement; browsing previews does not.
     expect(touches.count).toBe(2);
   });
 
-  // A booting server asks each agent CLI whether it is logged in. Stand-ins
-  // that answer "no" come first on PATH, so no real CLI runs; PATH goes back
-  // once each has been asked.
   const standIns = () => {
     const bin = scratch();
     const asked = join(bin, "asked.log");
@@ -339,7 +325,6 @@ describe("the MCP face", () => {
       );
   };
 
-  // These boot the bundle the package publishes.
   test.skipIf(process.platform === "win32")(
     "start boots the viewer, is idempotent, and shutdown stops it",
     async () => {
@@ -394,10 +379,6 @@ describe("the MCP face", () => {
   );
 });
 
-/**
- * An Agent Plugins client starts the server in the plugin's install directory.
- * These use a real client to check the tools follow the host to the project.
- */
 describe("a host that works somewhere other than the project", () => {
   async function connectWithRoots(
     cwd: string,
@@ -468,7 +449,6 @@ describe("the MCP face refuses what the command line refuses", () => {
     tool: string;
     args: { [key: string]: JsonValue };
     argv: string[];
-    /** The command line's message for this, as it shipped before the tools asked the rules. */
     error: string;
   }[] = [
     {
@@ -530,7 +510,6 @@ describe("the MCP face refuses what the command line refuses", () => {
     },
   ];
 
-  // No project to act on, so a refusal that comes back proves it ran before the tool looked for one.
   const nowhere: Project = { locate: async () => ({ ok: false, reason: UNRESOLVED_PROJECT }) };
 
   test.each(refusals)("$name, in the command line's words", async ({ tool, args, argv, error }) => {
@@ -553,7 +532,6 @@ describe("the MCP face refuses what the command line refuses", () => {
 });
 
 describe("what the tools tell a host about themselves", () => {
-  /** Every directory and file under a project, files by their bytes, so any write shows. */
   function snapshot(dir: string): Map<string, Buffer | "directory"> {
     const entries = new Map<string, Buffer | "directory">();
 
@@ -573,8 +551,6 @@ describe("what the tools tell a host about themselves", () => {
     return entries;
   }
 
-  // The spec reads a missing hint as the worst case: destructive and open to
-  // the internet. So each tool says what it does.
   test("each says whether it only reads and whether it reaches past this machine", async () => {
     const { tools } = await (await connect(scratch())).listTools();
 
@@ -591,7 +567,6 @@ describe("what the tools tell a host about themselves", () => {
     }
   });
 
-  /** A call each read-only tool can make in the project below. */
   const readCalls = new Map<string, { [key: string]: JsonValue }>([
     ["list", {}],
     ["link", { titles: ["Aurora"] }],
@@ -599,7 +574,6 @@ describe("what the tools tell a host about themselves", () => {
     ["explore", { surface: "hero", count: 3 }],
   ]);
 
-  // Against a Leglas that answers, so a tool's reads run all the way through.
   test("one that says it only reads leaves the project as it found it", async () => {
     const dir = scratch();
     const client = await connect(dir);
@@ -666,7 +640,6 @@ describe("what the tools tell a host about themselves", () => {
 
       expect(instructions).toBe(SERVER_INSTRUCTIONS);
       expect([...named].sort()).toEqual(tools.map((tool) => tool.name).sort());
-      // Claude Code cuts a server's instructions at 2048 characters (claude-code#81268).
       expect(instructions.length).toBeLessThanOrEqual(2048);
     } finally {
       await client.close();

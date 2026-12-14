@@ -27,8 +27,6 @@ describe("copyText", () => {
     expect(legacy).toHaveBeenCalledWith("url");
   });
 
-  // Over a LAN address the async clipboard is missing entirely, not present and
-  // failing.
   test("falls back when there is no async clipboard at all", async () => {
     await expect(copyText("url", { legacy: () => true })).resolves.toBe("copied");
   });

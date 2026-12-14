@@ -23,7 +23,6 @@ describe("loadPrefs", () => {
   test("starts in config order with nothing folded when nothing is saved", () => {
     expect(loadPrefs(null, previews).order).toEqual(["Original", "Wave", "Aurora"]);
     expect(loadPrefs(null, previews).collapsedFamilies).toEqual([]);
-    // Nor in a save from before families.
     expect(loadPrefs(stored({ order: [] }), previews).collapsedFamilies).toEqual([]);
   });
 
@@ -79,8 +78,6 @@ describe("loadPrefs", () => {
   });
 
   test("shows the app's dev overlays and the tools widget, and builds nothing, until asked", () => {
-    // The badge belongs to the user's app; hiding it unasked makes the preview
-    // differ from their dev server.
     expect(loadPrefs(null, previews).showDevOverlays).toBe(true);
     expect(loadPrefs(stored({ showDevOverlays: false }), previews).showDevOverlays).toBe(false);
     expect(loadPrefs(null, previews).showWidget).toBe(true);
@@ -130,8 +127,6 @@ describe("deleteDirections", () => {
 
 test("railOrder keeps the saved order, drops titles gone since and appends new ones", () => {
   expect(railOrder([], ["A", "B"])).toEqual(["A", "B"]);
-  // An agent registers directions while the interface is open; a saved order
-  // from before must not hide their rows.
   expect(railOrder(["B", "A"], ["A", "B", "New"])).toEqual(["B", "A", "New"]);
   expect(railOrder(["B", "Gone", "A"], ["A", "B"])).toEqual(["B", "A"]);
 });

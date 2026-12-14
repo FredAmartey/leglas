@@ -1,59 +1,32 @@
 import type { UpdateStatus } from "../types.js";
 
-/**
- * What the update panel says, from the server's status and the interface's side
- * of a restart. Once the server restarts, the interface is alone with a port
- * that stops answering, so waiting, reloading and giving up live here as
- * `Wait`.
- */
-
-/** How long the interface waits for a restarted Leglas before giving up on it. */
 export const RESTART_WAIT_MS = 90_000;
 
-/**
- * How long reads may keep failing during an install before the server counts as
- * gone. An install runs up to five minutes while the old server still answers,
- * so a read lost to a sleeping laptop or a flaky proxy mustn't start the short
- * countdown.
- */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 
-/** Where the changelog lives, for a Leglas with nothing newer to point at. */
 export const CHANGELOG_URL = "https://leglas.vercel.app/changelog/";
 
-/**
- * Carried across the reload in sessionStorage, so the restarted interface can
- * say the update landed.
- */
 export const UPDATED_KEY = "leglas:updated";
 
 export type Wait =
   | { status: "none" }
-  /** The server stopped answering after it said it was going. `until` is when to give up. */
   | { status: "waiting"; version: string; since: number; until: number }
-  /** Something answered on the port, and it is not the version that was installed. */
   | { status: "wrong"; version: string; got: string }
-  /** Nothing answered in time. */
   | { status: "lost"; version: string };
 
 export type UpdateView = {
   heading: string;
-  /** The release's title from the changelog, under the heading. */
   title: string | null;
   detail: string | null;
-  /** A quieter line under the detail: when it was checked, what version this is. */
   meta: string | null;
-  /** What the primary action will do, or why there is none. */
   note: string | null;
   link: { label: string; url: string } | null;
   spinner: boolean;
   warning: boolean;
   primary: { label: string; action: "check" | "install"; disabled: boolean } | null;
-  /** Whether to offer skipping the newest version. */
   skip: boolean;
 };
 
-/** A newer version that the person has not waved away. What the chip's dot means. */
 export function hasNews(status: UpdateStatus | null): boolean {
   return (
     status !== null &&
@@ -63,7 +36,6 @@ export function hasNews(status: UpdateStatus | null): boolean {
   );
 }
 
-/** The chip's tooltip: the version, or the news. */
 export function chipLabel(status: UpdateStatus | null): string {
   if (status === null) return "Leglas";
 
@@ -72,7 +44,6 @@ export function chipLabel(status: UpdateStatus | null): string {
     : `Leglas ${status.version}`;
 }
 
-/** "just now", "4 minutes ago", "3 hours ago", "yesterday", "5 days ago". */
 export function ago(iso: string, now: number): string {
   const elapsed = now - Date.parse(iso);
 
@@ -88,12 +59,10 @@ export function ago(iso: string, now: number): string {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-/** The install command with the version that will actually be installed in it. */
 export function pinnedCommand(command: string, version: string): string {
   return command.replace("@latest", `@${version}`);
 }
 
-/** The runner a Leglas started through a runner was started with. */
 export function runnerName(manager: UpdateStatus["install"]["manager"]): string {
   switch (manager) {
     case "pnpm":
@@ -107,7 +76,6 @@ export function runnerName(manager: UpdateStatus["install"]["manager"]): string 
   }
 }
 
-/** How to start Leglas again by hand, for when the restart did not come back. */
 export function startAgain(status: UpdateStatus | null): string {
   if (status === null) return "npx leglas";
 
@@ -121,7 +89,6 @@ export function startAgain(status: UpdateStatus | null): string {
   }
 }
 
-/** The restart's own view, whether the server said so or the interface is waiting for it. */
 function restarting(version: string): Partial<UpdateView> {
   return {
     heading: "Restarting Leglas",
@@ -130,7 +97,6 @@ function restarting(version: string): Partial<UpdateView> {
   };
 }
 
-/** What pressing Update will do, in one line, or why it cannot be pressed. */
 function updateNote(status: UpdateStatus, version: string): string | null {
   const { install } = status;
 

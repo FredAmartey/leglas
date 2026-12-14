@@ -1,24 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * What `leglas` and `leglas-mcp` promise to anyone who imports them. Both ship
- * `types`, so a changed signature breaks consumers even if nothing here fails
- * (#6 changed two that way). The snapshot beside this file is the promise, the
- * test compares the build with it, and publish.yml refuses a patch tag when it
- * moved.
- *
- * Reads the emitted `.d.ts`: TypeScript 7 has no compiler API in JavaScript,
- * and the declarations are what the tarball actually ships.
- */
-
-/** Entry modules, by the name a consumer types into `npm install`. */
 const ENTRIES = [
   ["leglas", "packages/cli"],
   ["leglas-mcp", "packages/mcp"],
 ] as const;
 
-/** Workspace packages are re-exported by name, and resolve to a sibling. */
 const WORKSPACE = {
   "@leglas/server": "packages/server",
 } as const;
@@ -29,10 +16,6 @@ function isWorkspace(specifier: string): specifier is keyof typeof WORKSPACE {
 
 export const SNAPSHOT = "api-surface.txt";
 
-/**
- * Declarations are build output, so this needs `pnpm build` first. The message
- * says so instead of reporting an empty surface.
- */
 function declarations(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -41,11 +24,6 @@ function declarations(path: string): string {
   }
 }
 
-/**
- * Blanks out everything but code, keeping each character's position. Depth
- * counting must skip comments and strings: `tsc` copies JSDoc verbatim, and one
- * unmatched bracket in prose would swallow a declaration without any error.
- */
 function maskNonCode(source: string): string {
   const masked = source.split("");
   let index = 0;
@@ -90,7 +68,6 @@ function maskNonCode(source: string): string {
         at += 1;
       }
 
-      // Blank the interior only; the quotes themselves are not brackets.
       blank(index + 1, at);
       index = at + 1;
       continue;
@@ -102,12 +79,6 @@ function maskNonCode(source: string): string {
   return masked.join("");
 }
 
-/**
- * Splits a `.d.ts` into its top-level declarations by name. Hand-rolled, since
- * compiler output is regular: one declaration per statement, balanced brackets,
- * no JSX. Decisions read the masked copy and lines come from the original, so
- * comments reach the snapshot without being counted.
- */
 export function topLevelDeclarations(source: string): Map<string, string> {
   const found = new Map<string, string>();
   const lines = source.split("\n");
@@ -122,9 +93,6 @@ export function topLevelDeclarations(source: string): Map<string, string> {
     const bare = code[index] ?? "";
 
     if (current === null) {
-      // `export declare function f(`, `export type T =`, `export interface I`,
-      // `export declare const C`, `export declare class X`. The name is the
-      // first identifier after the keywords that introduce a declaration.
       const start =
         /^export\s+(?:declare\s+)?(?:abstract\s+)?(?:function|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/.exec(
           bare,
@@ -143,7 +111,6 @@ export function topLevelDeclarations(source: string): Map<string, string> {
       if (character === "}" || character === ")" || character === "]") depth -= 1;
     }
 
-    // Balanced again and the statement has visibly ended.
     if (depth <= 0 && /[;}]\s*$/.test(bare.trimEnd())) {
       if (name !== null) found.set(name, current.join("\n").trim());
       depth = 0;
@@ -157,10 +124,6 @@ export function topLevelDeclarations(source: string): Map<string, string> {
 
 type Reexport = { names: string[]; from: string };
 
-/**
- * The entry `.d.ts` is only re-exports: take the names here, then each
- * declaration from the module that owns it.
- */
 function reexports(source: string): Reexport[] {
   const found: Reexport[] = [];
   const pattern = /export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
@@ -177,11 +140,6 @@ function reexports(source: string): Reexport[] {
   return found;
 }
 
-/**
- * Where a specifier's declarations live. Relative specifiers resolve beside the
- * file that named them, so the directory travels with the walk:
- * `@leglas/server`'s `./requests.js` means a file in its dist, not ours.
- */
 function moduleFile(root: string, from: string, specifier: string): string | null {
   if (specifier.startsWith(".")) {
     return join(from, `${specifier.replace(/^\.\//, "").replace(/\.js$/, "")}.d.ts`);
@@ -209,17 +167,8 @@ function parse(file: string): Parsed {
 }
 
 type Resolution =
-  | { kind: "found"; text: string }
-  /** The chain leaves this repository, so there is nothing further to read. */
-  | { kind: "external"; from: string }
-  | { kind: "missing" };
+  { kind: "found"; text: string } | { kind: "external"; from: string } | { kind: "missing" };
 
-/**
- * Finds one name along the path it travels: the module the export names, then
- * wherever that re-exports it from. Not a flat index, where a local helper
- * reached first could shadow a public declaration of the same name and the
- * snapshot would describe the wrong type.
- */
 export function resolve(root: string, file: string, name: string, seen: Set<string>): Resolution {
   if (seen.has(file)) return { kind: "missing" };
   seen.add(file);
@@ -246,7 +195,6 @@ export function resolve(root: string, file: string, name: string, seen: Set<stri
   return { kind: "missing" };
 }
 
-/** Sorted by name, so reordering an export list isn't a diff. */
 export function publicSurface(root: string): string {
   const sections: string[] = [
     "# Public API surface",
@@ -269,18 +217,12 @@ export function publicSurface(root: string): string {
             return { name, text: `export ${name}; // from ${found.from}, not resolved` };
           }
 
-          /**
-           * Every file on the chain was ours and was read, so a missing name is
-           * a reader bug. Refused, since a silent gap here is a gap in the
-           * release gate.
-           */
           throw new Error(
             `${packageName} exports ${name}, but no module on the chain declares it. ` +
               "api-surface.ts failed to parse something.",
           );
         }),
       )
-      // By name, not text, so a changed signature doesn't move its entry.
       .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
     sections.push("", `## ${packageName}`, "", ...described.map((entry) => entry.text));
@@ -289,10 +231,6 @@ export function publicSurface(root: string): string {
   return `${sections.join("\n")}\n`;
 }
 
-/**
- * `pnpm api:update` writes the snapshot. The test imports the same function, so
- * writer and checker can't disagree.
- */
 if (import.meta.main) {
   const root = join(import.meta.dirname, "..");
   writeFileSync(join(root, SNAPSHOT), publicSurface(root));

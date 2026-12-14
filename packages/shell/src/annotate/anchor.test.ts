@@ -4,7 +4,6 @@ import { anchorFor, elementText, selectorFor, type ElementLike, type Rect } from
 
 type Spec = { tag: string; id?: string; className?: string; text?: string; children?: Spec[] };
 
-/** A tree the selector walk can climb, shaped like the DOM's own. */
 function tree(spec: Spec): ElementLike {
   const node: ElementLike = {
     children: [],
@@ -62,8 +61,6 @@ describe("selectorFor", () => {
     expect(selectorFor(find(root, "p", 3))).toBe("section:nth-of-type(2) > p:nth-of-type(1)");
   });
 
-  // The edit this tool is for is "add something above this". Child numbering
-  // shifts on that; type numbering doesn't.
   test("survives a sibling of another type being inserted above", () => {
     const before = tree({ children: [{ children: [{ tag: "p" }], tag: "main" }], tag: "body" });
 
@@ -75,8 +72,6 @@ describe("selectorFor", () => {
     expect(selectorFor(find(before, "p"))).toBe(selectorFor(find(after, "p")));
   });
 
-  // React's useId mints ids like `:r7:`, and a framework may mint a new one per
-  // render. Anchoring to one truncates the path that would have worked.
   test("stops at a stable id, which is shorter and stronger, and ignores one that cannot survive a reload", () => {
     const under = (id: string) =>
       selectorFor(
@@ -107,7 +102,6 @@ describe("selectorFor", () => {
 
 test("elementText collapses a source file's whitespace, caps a paragraph, and is empty for no words", () => {
   expect(elementText("  Made in\n   Ghana  ")).toBe("Made in Ghana");
-  // So one note cannot flood the brief.
   expect(elementText("x".repeat(200))).toHaveLength(80);
   expect(elementText("x".repeat(200)).endsWith("…")).toBe(true);
   expect(elementText(null)).toBe("");
@@ -137,8 +131,6 @@ describe("anchorFor", () => {
     });
   });
 
-  // The element may be a different size next time; a fraction survives that and
-  // a coordinate doesn't.
   test("keeps the pointed-at spot as a fraction of the element, inside its own box", () => {
     const spot = (rect: Rect, point: { x: number; y: number }) =>
       anchorFor(find(element, "div"), rect, 1440, point).spot;
@@ -146,9 +138,7 @@ describe("anchorFor", () => {
     const box = { height: 200, width: 400, x: 100, y: 100 };
 
     expect(spot(box, { x: 200, y: 150 })).toEqual({ x: 0.25, y: 0.25 });
-    // A point outside the element stays on its edge.
     expect(spot(box, { x: -50, y: 9999 })).toEqual({ x: 0, y: 1 });
-    // An element with no width to divide by: the middle.
     expect(spot({ height: 0, width: 0, x: 0, y: 0 }, { x: 10, y: 10 })).toEqual({ x: 0.5, y: 0.5 });
   });
 });

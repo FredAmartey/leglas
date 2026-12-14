@@ -28,8 +28,6 @@ describe("referenceText", () => {
     expect(reference().split("\n")[0]).toBe('Leglas direction "Warm"');
   });
 
-  // Commands address directions by config title, so a renamed row must carry
-  // both or the reference names something the CLI can't find.
   test("prints both names when the rail shows a different one, and points at the config title", () => {
     const renamed = reference({}, "Sunrise");
 
@@ -74,9 +72,6 @@ test("absoluteUrl resolves a root-relative preview against the shell's origin, a
   const shell = "http://localhost:4173";
 
   expect(absoluteUrl("/?v-hero=wave", shell)).toBe("http://localhost:4173/?v-hero=wave");
-  // A branch preview runs on its own port and a config may point at staging;
-  // concatenating an origin onto either goes nowhere.
   expect(absoluteUrl("http://localhost:5174/", shell)).toBe("http://localhost:5174/");
-  // The raw value rather than a throw.
   expect(absoluteUrl("not a url", "also not a url")).toBe("not a url");
 });

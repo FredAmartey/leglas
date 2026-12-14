@@ -52,7 +52,7 @@ export type UpdateStatus = {
   busy: boolean;
 };
 
-/** What the CLI spawns, including the bound port and --no-open. */
+/** What the CLI spawns, including the bound port and --no-open. @public */
 export type RestartCommand = { file: string; args: string[]; shell: boolean };
 
 export type UpdateService = {
@@ -72,7 +72,7 @@ export type UpdateService = {
   close(): Promise<void>;
 };
 
-/** What an install uses of its processes, so a test can hand it fake ones. */
+/** What an install uses of its processes, so a test can hand it fake ones. @public */
 type InstallSpawn = (
   command: string,
   args: readonly string[],
@@ -250,7 +250,6 @@ export function detectInstall(
         return installation("project", "yarn", root);
     }
 
-    // Berry removed global add. Without its project we cannot offer an install.
     return { kind: "source", manager: "yarn", command: null };
   }
 
@@ -269,8 +268,6 @@ export function detectInstall(
       return projectInstall(root, exists);
   }
 
-  // pnpm can resolve a dlx cache entry into its links store. A dependency
-  // linked from the current project was handled before this fallback.
   if (path.includes("/pnpm/") && /\/store\/[^/]+\/links\//.test(path) && manager === "pnpm")
     return installation("npx", "pnpm");
 
@@ -413,7 +410,6 @@ function readState(path: string | null): SavedUpdate {
   if (path === null) return empty;
 
   try {
-    // status() is synchronous, so its first caller should already see the cache.
     const value: unknown = JSON.parse(readFileSync(path, "utf8"));
 
     if (!isJsonRecord(value)) return empty;
@@ -490,13 +486,11 @@ async function writeState(path: string, state: SavedUpdate): Promise<void> {
     const existing = await lstat(path).catch(() => null);
 
     if (existing !== null && !existing.isFile()) return;
-    // Several servers can remember an update at once. Each owns its temporary.
     temporary = await mkdtemp(join(directory, ".update-"));
     const file = join(temporary, "update.json");
     await writeFile(file, `${JSON.stringify(state, null, 2)}\n`, "utf8");
     await rename(file, path);
   } catch {
-    // A check still worked when the disk could not remember it.
   } finally {
     if (temporary !== null) await rm(temporary, { recursive: true, force: true }).catch(() => {});
   }
@@ -562,9 +556,7 @@ async function releaseTitles(
         titles.set(entry.version, entry.title);
       }
     }
-  } catch {
-    // The version from npm is useful even when the changelog site is down.
-  }
+  } catch {}
 
   return titles;
 }
@@ -584,9 +576,6 @@ export function installerReason(stdout: string, stderr: string): string | null {
   const errors = lines(stderr);
   const output = lines(stdout);
 
-  // npm prints its error's fields one per line before the message (`error` in
-  // lib/utils/error-message.js), so the first npm line after them is the
-  // reason. Skipping only `code` reported "syscall mkdir" for EACCES.
   const npm = [...errors, ...output].find(
     (line) =>
       /^npm error\s+\S/.test(line) &&
@@ -614,8 +603,6 @@ function installVersion(
   },
 ): RunningInstaller {
   if (install.kind !== "global" && install.kind !== "project") throw new Error(CHECKOUT_NOTICE);
-  // Install keeps its public shape; the displayed command tells the two Yarn
-  // project dialects apart without parsing a shell command.
   const classic = install.command === commandParts("project", "yarn", "latest", true).join(" ");
   const parts = commandParts(install.kind, install.manager, version, classic);
   const command = parts.join(" ");
@@ -676,7 +663,6 @@ function installVersion(
     try {
       if (child.pid === undefined) child.kill("SIGKILL");
       else if (deps.platform === "win32") {
-        // taskkill reaches the manager's descendants, including lifecycle scripts.
         const killer = deps.spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
           stdio: "ignore",
           shell: false,
@@ -684,9 +670,7 @@ function installVersion(
 
         killer.once("error", () => child.kill("SIGKILL"));
       } else deps.kill(-child.pid, "SIGKILL");
-    } catch {
-      // The process may have exited just before its close event is delivered.
-    }
+    } catch {}
   };
 
   const timer = setTimeout(() => {
@@ -711,8 +695,6 @@ function installVersion(
 
     if (child.pid === undefined) onGone();
   });
-  // close comes after the last stdout and stderr bytes, unlike exit, and pnpm's
-  // reason is on stdout.
   child.once("close", (code: number | null) => {
     const reason = installerReason(stdout, stderr);
     finish(
@@ -728,7 +710,7 @@ function installVersion(
 
 export function createUpdateService(input: {
   version: string;
-  /** Real path of the running bin.js, with symlinks resolved. */
+  /** Real path of the running bin.js, with symlinks resolved. @public */
   entry: string;
   argv: readonly string[];
   cwd: string;
@@ -750,7 +732,6 @@ export function createUpdateService(input: {
   const platform = deps.platform ?? process.platform;
   const execPath = deps.execPath ?? process.execPath;
   const log = deps.log ?? console.log;
-  // Registry selection belongs here; proxy handling stays the runtime's business.
   const registry = (env.npm_config_registry || REGISTRY).replace(/\/+$/, "");
   const argv = [...input.argv];
 
@@ -786,9 +767,7 @@ export function createUpdateService(input: {
     for (const listener of listeners) {
       try {
         listener();
-      } catch {
-        // An observer cannot turn a successful check or install into a failure.
-      }
+      } catch {}
     }
   };
 
@@ -813,7 +792,6 @@ export function createUpdateService(input: {
   const persist = (): Promise<void> => {
     if (statePath === null) return Promise.resolve();
     writing = writing.then(async () => {
-      // Another Leglas may have checked or skipped since this one started.
       const merged = mergeState(state, readState(statePath));
       change(merged);
       await writeState(statePath, merged);
@@ -886,7 +864,7 @@ export function createUpdateService(input: {
         if (age >= 0 && age < DAY_MS) return Promise.resolve(status());
       }
 
-      // A concurrent check must not hide an install and allow a second one.
+      // SAFETY: A concurrent check cannot hide a running install and admit a second one.
       if (!inFlight()) change({ phase: { status: "checking" } });
       checking = (async () => {
         try {
@@ -942,7 +920,6 @@ export function createUpdateService(input: {
       const version = state.latest!.version;
       const handoff = restart;
       change({ phase: { status: "installing", version } });
-      // The route must answer before a fast runner handoff can close its socket.
       pending = setImmediate(() => {
         pending = null;
         void performUpdate(version, handoff);
@@ -987,7 +964,6 @@ export function createUpdateService(input: {
       resume?.();
       listeners.clear();
       installer?.stop();
-      // Do not await the handoff here: the handoff itself closes this server.
       closing = installer?.gone ?? Promise.resolve();
 
       return closing;

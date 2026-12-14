@@ -9,11 +9,6 @@ const DARK =
 const LIGHT =
   "rounded-md bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-800 transition-[background-color,transform] duration-150 hover:bg-neutral-200 active:scale-[0.96] disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none";
 
-/**
- * How far the build has got: what it's doing, from its own stream, and how long
- * it's taken against the usual. The clock ticks here so each second redraws
- * only this line.
- */
 function Progress({ slot }: { slot: GenerationSlot }) {
   const [clock, setClock] = useState(() => Date.now());
 
@@ -23,7 +18,6 @@ function Progress({ slot }: { slot: GenerationSlot }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  // While checking, a step can only be a fix run's; otherwise the page is being opened.
   const doing = slot.activity ?? (slot.state === "checking" ? "opening the page" : "starting");
 
   return (
@@ -37,11 +31,6 @@ function Progress({ slot }: { slot: GenerationSlot }) {
   );
 }
 
-/**
- * What the stage shows for a direction that isn't ready, since its placeholder
- * renders nothing and a blank page would look broken. White like the other
- * stage overlays, saying what the direction is meant to be.
- */
 export function GenerationCover({
   acting,
   name,
@@ -50,7 +39,6 @@ export function GenerationCover({
   onStop,
   slot,
 }: {
-  /** A button's request is on its way to the server. */
   acting: boolean;
   name: string;
   onReplace: () => void;

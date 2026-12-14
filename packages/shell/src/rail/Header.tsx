@@ -11,10 +11,6 @@ import { UpdatePanel } from "../update/UpdatePanel.js";
 import { chipLabel, hasNews } from "../update/update.js";
 import { useUpdate } from "../update/useUpdate.js";
 
-/**
- * The version, quietly beside the name. It brightens with a dot when a newer
- * Leglas exists and opens the one place to install it.
- */
 function VersionChip({
   buttonRef,
   news,
@@ -57,11 +53,6 @@ function VersionChip({
   );
 }
 
-/**
- * The top of the rail: name, version and update status, sharing, and folding
- * the rail away. Share and update each keep their own panel and reads here,
- * since nothing else asks about them.
- */
 export function RailHeader({
   active,
   briefing,
@@ -75,25 +66,20 @@ export function RailHeader({
   viewing,
 }: {
   active: string;
-  /** The composer is taking a brief for new directions. */
   briefing: boolean;
-  /** The right-hand pane while two are on the stage, so a share can carry both. */
   compare: string | null;
   displayName: (title: string) => string;
   notify: (toast: Omit<Toast, "id">) => void;
-  /** Opens the composer's brief; null while building directions is switched off. */
   onBuild: (() => void) | null;
   onCollapse: () => void;
   prefs: Prefs;
   previews: Preview[];
-  /** Somebody else's rail: no sharing of it, and no version that is not theirs. */
   viewing: boolean;
 }) {
   const [shareOpen, setShareOpen] = useState(false);
   const closeShare = useCallback(() => setShareOpen(false), []);
   const shareButtonRef = useRef<HTMLButtonElement | null>(null);
   const shareState = useShare(!viewing);
-  /** Which Leglas this is and whether a newer one exists; the chip by the wordmark. */
   const [updateOpen, setUpdateOpen] = useState(false);
   const closeUpdate = useCallback(() => setUpdateOpen(false), []);
   const updateButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -102,13 +88,9 @@ export function RailHeader({
 
   return (
     <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#232328] bg-[#1E1E22] px-2.5 py-2.5">
-      {/* The product names itself here, not in the list below; the search
-          field and every command already say "directions". */}
       <span className="flex min-w-0 items-center gap-2">
         <Mark size={28} />
         <Wordmark height={18} />
-        {/* A viewer sees the sharer's Leglas, not their own, so they get no
-            version chip. */}
         {!viewing && updates.status !== null && (
           <VersionChip
             buttonRef={updateButtonRef}
@@ -138,8 +120,6 @@ export function RailHeader({
             </button>
           </Tip>
         )}
-        {/* Sharing sits with the rail it shares. While live, the control
-            wears the light's dot, so a possible viewer is a glance away. */}
         {!viewing && (
           <Tip
             label={

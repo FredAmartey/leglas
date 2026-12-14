@@ -40,7 +40,7 @@ export type ClassifyChange = {
   kind: "change" | "rewrite";
 };
 
-/** How far a viewer may reach into the dev server behind a share. */
+/** How far a viewer may reach into the dev server behind a share. @public */
 export type ShareReach = "open" | "listed";
 
 export type ShareTunnel = "cloudflared" | "ngrok" | "none";
@@ -122,10 +122,6 @@ function parsePort(flag: string, raw: string): { port: number } | { error: strin
   return { port };
 }
 
-/**
- * Hand-rolled: five flags, and an unknown flag must be an error, which most
- * argument libraries get wrong by default.
- */
 function parseNew(rest: string[]): ParseResult {
   let surface: string | undefined;
   let print = false;
@@ -263,11 +259,6 @@ function parseAdd(rest: string[]): ParseResult {
   return { kind: "add", preview, json };
 }
 
-/**
- * Each file is tagged with intent: --change creates a file or mounts a branch
- * point in one, --rewrite alters what an existing file renders. The routing
- * rules need that and only the author knows it.
- */
 function parseClassify(rest: string[]): ParseResult {
   const changes: ClassifyChange[] = [];
   let json = false;
@@ -308,11 +299,6 @@ function parseClassify(rest: string[]): ParseResult {
   return { kind: "classify", changes, json };
 }
 
-/**
- * The agent command is one quoted argument so Leglas is the only thing that
- * splits it. Loose trailing words would reach watch with the prompt's quoting
- * already eaten by the shell.
- */
 function parseWatch(rest: string[]): ParseResult {
   let run: string | undefined;
   let port: number | undefined;
@@ -359,10 +345,6 @@ function parseWatch(rest: string[]): ParseResult {
   return { kind: "watch", run, port, json };
 }
 
-/**
- * No titles shares the rail, one shares a direction and two compare them, the
- * second on the right. `--stop` takes nothing that would start a share.
- */
 function parseShare(rest: string[]): ParseResult {
   const titles: string[] = [];
   let reach: ShareReach = DEFAULT_SHARE_REACH;
@@ -465,7 +447,6 @@ function parseShare(rest: string[]): ParseResult {
   return { kind: "share", titles, reach, tunnel, stop, rotate, revoke, port, json };
 }
 
-/** Titles like `share`: none for the rail, one direction, or a pair. */
 function parseLink(rest: string[]): ParseResult {
   const titles: string[] = [];
   let port: number | null = null;
@@ -510,8 +491,6 @@ function parseLink(rest: string[]): ParseResult {
 export function parseArgs(argv: string[]): ParseResult {
   const [command] = argv;
 
-  // Answered before any command reads its own arguments, so no command can
-  // forget --help.
   if (
     command !== undefined &&
     !command.startsWith("-") &&
@@ -698,7 +677,6 @@ export function parseArgs(argv: string[]): ParseResult {
       };
     }
 
-    // Variations have their direction to go on, so only a new set needs a brief.
     if (build && brief === null && basedOn === null) {
       return {
         kind: "error",
@@ -757,9 +735,6 @@ export function parseArgs(argv: string[]): ParseResult {
     return { kind: "list", json: rest.includes("--json") };
   }
 
-  // No "variant" alias: a variant is a version of a direction here, so `leglas
-  // variant "Aurora"` would read as "the variant of Aurora" while meaning "show
-  // me Aurora".
   if (argv[0] === "show") {
     const rest = argv.slice(1);
     let title: string | undefined;

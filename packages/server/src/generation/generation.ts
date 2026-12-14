@@ -55,6 +55,7 @@ export const MAX_DIRECTIONS = 6;
 /**
  * The longest a build may run. Measured medium-effort builds took 36 to 68 s,
  * so five minutes means something went wrong.
+ * @public
  */
 export const BUILD_DEADLINE_MS = 5 * 60_000;
 
@@ -64,10 +65,8 @@ const FIX_DEADLINE_MS = 3 * 60_000;
 
 const KILL_GRACE_MS = 5000;
 
-/** How long a render check waits before looking again at a page another direction broke. */
 const RECHECK_MS = 1500;
 
-/** Failures that say nothing about the other directions: each draft fails its own way. */
 const OWN_FAILURES: ReadonlySet<string> = new Set([
   "broken",
   "not-written",
@@ -75,10 +74,8 @@ const OWN_FAILURES: ReadonlySet<string> = new Set([
   "unexpected",
 ]);
 
-/** Why a second set is refused while one is being built. */
 const BUSY = "A set of directions is already being built. Wait for it, or stop it first.";
 
-/** Jobs kept for the interface after they finish. */
 const KEPT_JOBS = 5;
 
 export type SlotState = "building" | "checking" | "ready" | "failed" | "stopped";
@@ -136,7 +133,7 @@ export type GenerationJob = {
 
 export type GenerationAgent = "claude" | "codex";
 
-/** The direction a set varies, as the rail has it: its title, its key in the switch and its idea. */
+/** The direction a set varies, as the rail has it: its title, its key in the switch and its idea. @public */
 export type GenerationBase = { title: string; key: string; idea: string };
 
 export type GenerationRequest = {
@@ -193,19 +190,16 @@ export type Generations = {
 
 type Outcome = { code: number | null; lines: string[]; error: string | null; timedOut: boolean };
 
-/** Per build attempt: the kept files as read, and every other file it edited. */
 type Guard = { kept: Map<string, string>; strays: Set<string>; paused?: string };
 
 const guardKey = (slot: GenerationSlot, attempt: number): string => `${slot.key}#${attempt}`;
 
-/** "a", "a and b", "a, b and c". */
 function listed(items: readonly string[]): string {
   return items.length <= 1
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/** The failure shown for a build that strayed. */
 function strayMessage(
   paths: readonly string[],
   restored: readonly string[],
@@ -225,7 +219,6 @@ function strayMessage(
   return `The build edited ${listed(paths)}, ${which}, so Leglas stopped it${back}${check}`;
 }
 
-/** Who runs a set's work, and how Leglas talks to them. The CLI is named as the agent is. */
 type Profile = {
   id: GenerationAgent;
   name: string;
@@ -264,14 +257,12 @@ function builderArgs(live: Live, prompt: string) {
   return args;
 }
 
-/** A build's CLI arguments with the prompt left out: the model and effort show there. */
 function argsOf(live: Live): string[] {
   const mark = "\u0000prompt";
 
   return builderArgs(live, mark).map((arg) => (arg === mark ? "<prompt>" : arg));
 }
 
-/** A run of the agent CLI. `stop` resolves once the process is gone, escalating to SIGKILL if it lingers. */
 type Run = { done: Promise<Outcome>; stop(): Promise<void> };
 
 function wait(milliseconds: number): Promise<void> {
@@ -289,15 +280,11 @@ type Live = {
   switchPath: string;
   facts: string | null;
   stack: string;
-  /** The attempt each slot's work currently belongs to; see `begin`. */
   attempts: Map<string, number>;
   base: GenerationBase | null;
   agent: Profile;
-  /** By `slot#attempt`. */
   guards: Map<string, Guard>;
-  /** Work still running after the call that started it answered; see `detach`. */
   pending: Set<Promise<void>>;
-  /** What this set's record holds so far, or null when records are off. */
   recovered?: boolean;
   record: SetRecord | null;
 };
@@ -310,7 +297,7 @@ export function surfaceSlug(surface: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** What a rail direction gives a set of variations: the key its address picks in the surface's switch, or null when it picks none. */
+/** What a rail direction gives a set of variations: the key its address picks in the surface's switch, or null when it picks none. @public */
 export function baseOf(
   preview: Pick<Preview, "title" | "url" | "note">,
   surface: string,
@@ -360,17 +347,11 @@ async function stackOf(cwd: string, switchPath: string): Promise<string> {
   return `an app with ${react}${typescript}`;
 }
 
-/**
- * What a generated direction carries on the rail after its job is gone: the
- * brief it came from, which the row's card shows, and its surface as a tag,
- * so it sits with the directions made by hand for the same place.
- */
 function provenance(job: GenerationJob): Pick<AddInput, "askedFor" | "basedOn" | "tags"> {
   const words = job.surface.replace(/-/g, " ");
 
   return {
     askedFor: job.brief === "" ? undefined : job.brief,
-    // Variations sit under the direction they vary, as any family does on the rail.
     basedOn: job.basedOn ?? undefined,
     tags: [words.charAt(0).toUpperCase() + words.slice(1)],
   };
@@ -396,7 +377,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const lives: Live[] = [];
   let closed = false;
 
-  /** One set at a time: its builds share the switch file and the machine. */
   const busy = (): boolean =>
     lives.some((live) => live.job.state === "planning" || live.job.state === "building");
 
@@ -456,7 +436,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       });
   };
 
-  /** Brings the record up to date with the job and writes it. A slot's state belongs to its latest attempt. */
   const saveRecord = (live: Live): void => {
     const { job, record } = live;
 
@@ -481,14 +460,12 @@ export function createGenerations(deps: GenerationDeps): Generations {
     records.save(record);
   };
 
-  /** Something the person did to a set, logged beside its record, with the record brought up to date. */
   const noted = (live: Live, kind: RecordEvent["kind"], direction: string | null): void => {
     if (live.record === null) return;
     records.event(live.record.id, { at: now(), kind, direction });
     saveRecord(live);
   };
 
-  /** A render check's report on the attempt that asked for it, and its picture beside the record. */
   const rendered = (
     live: Live,
     slot: GenerationSlot,
@@ -505,7 +482,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
     records.picture(live.record.id, record.picture, report.frame);
   };
 
-  // Registration rewrites one file; queued, two writers can never lose each other's entries.
+  // SAFETY: Registration must serialize writers to the same file.
   let registry: Promise<unknown> = Promise.resolve();
 
   const serially = <T>(task: () => Promise<T>): Promise<T> => {
@@ -527,7 +504,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     let child: RunnerChild | null = null;
 
     const done = new Promise<Outcome>((resolve) => {
-      // Work that was already on its way when Leglas closed ends here, before any process starts.
       if (closed) {
         resolve({ code: null, lines, error: "Leglas is closing.", timedOut });
 
@@ -594,7 +570,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       child.once("close", (code) => {
         clearTimeout(deadline);
 
-        // The last line may lack a newline.
         flushOutput();
         flushErrors();
 
@@ -632,7 +607,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const settle = (live: Live): void => {
     const { job } = live;
 
-    // A checking slot's step is its fix run's, which `check` clears itself.
     for (const slot of job.slots) {
       if (slot.state !== "building" && slot.state !== "checking") {
         slot.activity = null;
@@ -655,30 +629,23 @@ export function createGenerations(deps: GenerationDeps): Generations {
     job.endedAt = now();
   };
 
-  // A retry also restores before it starts. It must not race a late write
-  // from the attempt it superseded.
-  const restoring = new WeakMap<GenerationSlot, Promise<void>>();
+  // SAFETY: A retry must wait for writes from the previous attempt.
+  const pendingRestoreBySlot = new WeakMap<GenerationSlot, Promise<void>>();
 
   const protectedSlots = new WeakSet<GenerationSlot>();
 
   const restore = (slot: GenerationSlot): Promise<void> => {
     if (protectedSlots.has(slot)) return Promise.resolve();
 
-    const write = Promise.resolve(restoring.get(slot))
+    const write = Promise.resolve(pendingRestoreBySlot.get(slot))
       .then(() => writeFile(join(deps.cwd, slot.file), placeholderSource(pascal(slot.key)), "utf8"))
       .catch(() => {});
 
-    restoring.set(slot, write);
+    pendingRestoreBySlot.set(slot, write);
 
     return write;
   };
 
-  /**
-   * Every piece of work on a slot holds the attempt it started under. A stop,
-   * retry or replace starts a new one, and older work finds out at its next
-   * step and leaves the slot alone. A state string can't do this: a retry sets
-   * "building" again, which is what stale work expects to see.
-   */
   const begin = (live: Live, slot: GenerationSlot): number => {
     const attempt = (live.attempts.get(slot.key) ?? 0) + 1;
     delete slot.draft;
@@ -691,16 +658,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const owns = (live: Live, slot: GenerationSlot, attempt: number): boolean =>
     live.attempts.get(slot.key) === attempt;
 
-  /** `work`, with any error it ends in handed to `onError` as a message. */
   const guarded = (work: Promise<void>, onError: (message: string) => void): Promise<void> =>
     work.catch((error) => onError(error instanceof Error ? error.message : String(error)));
 
-  /**
-   * Keep work that carries on after the call that started it has answered.
-   * A stop or close waits for it, since a write cut off by the process
-   * exiting leaves a file half-written, and its error goes to `onError`
-   * instead of taking the server down.
-   */
   const detach = (live: Live, work: Promise<void>, onError: (message: string) => void): void => {
     const kept = guarded(work, onError);
 
@@ -708,23 +668,16 @@ export function createGenerations(deps: GenerationDeps): Generations {
     void kept.then(() => live.pending.delete(kept));
   };
 
-  /** Wait for everything a job has detached, including work detached meanwhile. */
   const drain = async (live: Live): Promise<void> => {
     while (live.pending.size > 0) await Promise.all(live.pending);
   };
 
-  /**
-   * Take a slot back from its run: the process is gone before the
-   * placeholder returns, so nothing it writes on the way out survives, and
-   * the run stays registered until then so no retry can start beside it.
-   */
   const release = async (live: Live, slot: GenerationSlot): Promise<void> => {
     const running = live.runs.get(slot.key);
 
     if (running) await running.stop();
     await restore(slot);
 
-    // A retry accepted meanwhile has its own run, which must stay stoppable.
     if (running !== undefined && live.runs.get(slot.key) === running) live.runs.delete(slot.key);
   };
 
@@ -732,13 +685,10 @@ export function createGenerations(deps: GenerationDeps): Generations {
     slot.state = "failed";
     slot.failure = failure;
     slot.endedAt = now();
-    // The switch imports every direction, so a draft left not compiling would break the others' pages.
     detach(live, restore(slot), () => {});
 
     if (OWN_FAILURES.has(failure.code)) return;
 
-    // A local check can still succeed while the provider is down. Block
-    // automatic fixes for this attempt only, leaving manual retries available.
     const same = live.job.slots.filter((other) => other.failure?.code === failure.code).length;
 
     if (same >= 2) {
@@ -765,7 +715,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     }
   };
 
-  /** An error nothing planned for, in work on a slot: the slot shows it, if the slot is still that work's. */
   const lost = (live: Live, slot: GenerationSlot, attempt: number, message: string): void => {
     if (!owns(live, slot, attempt)) return;
     fail(live, slot, { code: "unexpected", message });
@@ -774,10 +723,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     saveRecord(live);
   };
 
-  /**
-   * Restores the kept files an attempt strayed into and returns its failure,
-   * and whether every one went back, or null. Runs even if the attempt lost its slot.
-   */
   const strayed = async (
     live: Live,
     slot: GenerationSlot,
@@ -790,7 +735,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     const restored: string[] = [];
     const named: string[] = [];
 
-    // Never restore over a direction that is still building, in any set.
     const building = new Set(
       lives.flatMap((other) =>
         other.job.slots.flatMap((each) =>
@@ -815,7 +759,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       (back ? restored : named).push(path);
     }
 
-    // Unblocks sibling page checks.
     guard.strays.clear();
 
     return {
@@ -824,7 +767,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     };
   };
 
-  /** Kept files strayed into but not yet restored, in every set, with their restore content. */
   const pendingStrays = (except?: GenerationSlot): Map<string, string> => {
     const pending = new Map<string, string>();
 
@@ -841,10 +783,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     return pending;
   };
 
-  /**
-   * The switch, its directions and their imports, one level deep. A set's first builds share the
-   * plan's read; retries read fresh, so a newer set's switch is never reverted.
-   */
   const keptFiles = async (
     live: Live,
     own: ReadonlySet<string> = new Set(live.job.slots.map((slot) => normalize(slot.file))),
@@ -852,7 +790,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     const switchPath = live.switchPath;
     const pending = pendingStrays();
 
-    // A file mid-restore is read as it will be.
     const read = async (path: string): Promise<string | null> =>
       pending.get(normalize(path)) ??
       (await readFile(join(deps.cwd, path), "utf8").catch(() => null));
@@ -878,7 +815,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       if (path === null || body === null) continue;
 
-      // from, side-effect and dynamic imports; aliases like `@/copy` aren't followed.
       for (const match of body.matchAll(/(?:from\s+|import\s*\(?\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
         await keep(await componentFile(deps.cwd, path, match[1] ?? ""));
       }
@@ -887,11 +823,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
     return kept;
   };
 
-  /** A run's own stream says what it is doing; only a change is worth a nudge, and only while the attempt holds the slot. */
   const follow =
     (live: Live, slot: GenerationSlot, attempt: number) =>
     (line: string): void => {
-      // Note every stray, even after a stop; the first one stops the run.
       const guard = live.guards.get(guardKey(slot, attempt));
 
       for (const path of editedFiles(live.agent.id, line, deps.cwd)) {
@@ -915,11 +849,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const build = async (live: Live, slot: GenerationSlot, attempt: number): Promise<void> => {
     const concept = live.concepts.get(slot.key);
 
-    // Stopped or replaced between being accepted and starting: the newer attempt stands.
     if (concept === undefined || !owns(live, slot, attempt)) return;
     slot.state = "building";
 
-    // A retry or a new idea stamped its start when it was asked for; the wait for its plan counts.
     if (slot.startedAt === null) slot.startedAt = now();
     slot.endedAt = null;
     slot.failure = null;
@@ -930,7 +862,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     const key = guardKey(slot, attempt);
 
-    // First attempts already carry the plan's guard.
     if (!live.guards.has(key))
       live.guards.set(key, { kept: await keptFiles(live), strays: new Set() });
 
@@ -942,8 +873,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     }
   };
 
-  // Watch saves, not tool announcements. The latter can arrive before the
-  // bytes, and an editor can replace the file by renaming over it.
   const watchDraft = (live: Live, slot: GenerationSlot, attempt: number) => {
     const path = join(deps.cwd, slot.file);
     let active = true;
@@ -968,8 +897,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
         const report = await deps.render(slot.title).catch(() => null);
 
         if (!report || report.errors.length || !current() || dirty) continue;
-        // This document now receives the project's own hot updates. The
-        // final check and any repair still run independently after exit.
         close();
         slot.draft = true;
         changed();
@@ -1055,7 +982,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     saveRecord(live);
     const outside = await strayed(live, slot, attempt);
 
-    // A stop or a newer attempt took the slot over while this run was ending.
     if (!owns(live, slot, attempt)) return;
 
     if (live.runs.get(slot.key) === building) live.runs.delete(slot.key);
@@ -1078,7 +1004,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
         message: "The build finished without writing its file.",
       });
     } else {
-      // The build's last step is over; until a fix run says otherwise, the page is being opened.
       slot.state = "checking";
       slot.activity = null;
       changed();
@@ -1090,13 +1015,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     saveRecord(live);
   };
 
-  /**
-   * The direction's own errors and layout findings on its page, or null once
-   * the slot is no longer this attempt's. The switch imports every direction,
-   * so a file another build is still writing breaks every page; while the
-   * errors name only such a file, the check waits for it instead of blaming
-   * this one.
-   */
   const ownReport = async (
     live: Live,
     slot: GenerationSlot,
@@ -1112,7 +1030,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       const errors = report?.errors ?? [];
       const names = (file: string): boolean => errors.some((error) => error.includes(file));
 
-      // Wait out another build's pending restore.
       const pending = [...pendingStrays(slot).keys()];
 
       const waiting =
@@ -1137,13 +1054,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     }
   };
 
-  /**
-   * Render the direction before calling it ready. One measured build in six
-   * wrote broken JSX first; a page that reports errors or shows text that
-   * collides or is cut off gets one fix run carrying what was found. Still
-   * broken means failed, never a broken direction presented as done; text
-   * the fix left colliding is kept on the slot, since the design still works.
-   */
   const check = async (live: Live, slot: GenerationSlot, attempt: number): Promise<void> => {
     let report = await ownReport(live, slot, attempt);
 
@@ -1154,8 +1064,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       const repairs = report.errors.length > 0;
       const found = report.layout;
 
-      // A fix for layout alone starts from a page that works: if it goes
-      // wrong, that page is put back rather than the placeholder.
       const working = repairs
         ? null
         : await readFile(join(deps.cwd, slot.file), "utf8").catch(() => null);
@@ -1248,11 +1156,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
         }
       }
 
-      // A fix for layout alone that leaves more text in trouble than it found made it worse.
       const worse = failure === null && !repairs && report.layout.length > found.length;
 
       if (failure !== null || worse) {
-        // An edit elsewhere that could not be put back is the person's to see.
         if (working !== null && outside?.putBack !== false) {
           const restored = await writeFile(join(deps.cwd, slot.file), working, "utf8").then(
             () => true,
@@ -1354,21 +1260,19 @@ export function createGenerations(deps: GenerationDeps): Generations {
     const keys = new Set(existing);
     const titles = new Set(await deps.titles());
     const folder = dirname(live.switchPath);
-    // Slots join the job only once they are on the rail, so whoever reads the job never sees a direction the rail lacks.
     const slots: GenerationSlot[] = [];
 
     const extension = live.switchPath.endsWith(".jsx") ? "jsx" : "tsx";
 
-    // A key is free only when neither the switch nor the folder has it: a
-    // switch kept with the person's components sits beside files that are
-    // not directions, and a placeholder must never replace one of them.
-    const taken = async (key: string): Promise<boolean> =>
+    // SAFETY: A placeholder cannot overwrite a sibling component outside the switch.
+    const directionOrFileExists = async (key: string): Promise<boolean> =>
       keys.has(key) || (await isFile(join(deps.cwd, folder, `${key}.${extension}`)));
 
     for (const concept of concepts) {
       let key = `${slug}-${concept.key}`;
 
-      for (let suffix = 2; await taken(key); suffix += 1) key = `${slug}-${concept.key}-${suffix}`;
+      for (let suffix = 2; await directionOrFileExists(key); suffix += 1)
+        key = `${slug}-${concept.key}-${suffix}`;
       keys.add(key);
       const title = freeTitle(concept.title, titles);
 
@@ -1406,10 +1310,8 @@ export function createGenerations(deps: GenerationDeps): Generations {
       "utf8",
     );
 
-    // Read now: first attempts must begin without an await.
     const kept = await keptFiles(live, new Set(slots.map((slot) => normalize(slot.file))));
 
-    // One at a time: registration rewrites one file, and parallel writers would lose entries.
     for (const slot of slots) {
       await serially(() =>
         deps.register({
@@ -1431,7 +1333,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       }));
     }
 
-    // Stopped while the slots were going on the rail: they are there as placeholders, so the job lists them, stopped.
     if (job.state !== "planning") {
       for (const slot of slots) {
         slot.state = "stopped";
@@ -1448,7 +1349,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     job.plannedAt = now();
     changed();
 
-    // Each slot's first attempt starts as it joins the job, with no wait between, so any later stop outranks it.
     const builds = job.slots.map((slot) => {
       const attempt = begin(live, slot);
       live.guards.set(guardKey(slot, attempt), { kept, strays: new Set() });
@@ -1483,7 +1383,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       changed();
       noted(live, "stop", null);
       await live.plan?.stop();
-      // Past its run, planning may still be writing the slots: stopped means those writes are done.
       await drain(live);
 
       return true;
@@ -1505,7 +1404,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
     changed();
 
     if (targets.length > 0) noted(live, "stop", key ?? null);
-    // A half-written file never stays on the rail.
     await Promise.all(targets.map((slot) => release(live, slot)));
 
     return targets.length > 0;
@@ -1587,7 +1485,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       const agent = request.agent.agent;
 
-      // The two agents whose runs Leglas can restrict and hold to a deadline.
       if (agent !== "claude" && agent !== "codex") {
         return {
           ok: false,
@@ -1605,7 +1502,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       const brief = request.brief.trim();
       const base = request.basedOn ?? null;
 
-      // A variation has its direction to go on; a new set has only the brief.
       if (brief === "" && base === null)
         return { ok: false, error: "Describe what the directions are for." };
       const slug = surfaceSlug(request.surface);
@@ -1632,7 +1528,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
         };
       }
 
-      // A direction that failed or was stopped holds its placeholder again: nothing to vary.
       const unbuilt =
         base === null
           ? undefined
@@ -1683,12 +1578,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       if (recording) await records.prune();
 
-      // The kept set that built the direction this set varies, looked up after
-      // the prune so a set let go isn't brought back by its event.
       const baseSet =
         base === null || !recording ? null : await setOfKey(deps.cwd, base.key).catch(() => null);
 
-      // Checked again: another request may have started a set during the awaits above.
       if (busy()) return { ok: false, error: BUSY };
 
       lives.push(live);
@@ -1748,7 +1640,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       const live = find(id);
       const slot = live?.job.slots.find((candidate) => candidate.key === key);
 
-      // Once Leglas is closing, nothing new may start writing: close has stopped waiting.
       if (
         closed ||
         live === undefined ||
@@ -1758,7 +1649,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
       )
         return false;
 
-      // Accepted means building from this moment, so the job never reads as stopped after a yes.
       const attempt = begin(live, slot);
       slot.state = "building";
       slot.startedAt = now();
@@ -1864,7 +1754,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
             ...provenance(live.job),
           });
         });
-        // The rail shows the new concept from here on, so the slot does too, whoever holds it now.
         live.concepts.set(slot.key, { ...concept, title });
         slot.title = title;
         slot.idea = concept.idea;
@@ -1884,8 +1773,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     async close() {
       closed = true;
-      // Closing stops everything the way a stop does, then waits for work
-      // still writing, so the process never exits halfway through a file.
       await Promise.race([
         Promise.all(
           lives.map(async (live) => {
@@ -1895,7 +1782,6 @@ export function createGenerations(deps: GenerationDeps): Generations {
         ),
         wait(KILL_GRACE_MS * 2 + 1000),
       ]);
-      // The last state of each record, before the process goes.
       await Promise.race([records.flush(), wait(KILL_GRACE_MS)]);
     },
   };

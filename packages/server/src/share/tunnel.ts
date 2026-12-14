@@ -36,7 +36,7 @@ export type RunningTunnel = {
   settle(): void;
 };
 
-/** What the tunnel uses of its process, so a test can hand it a fake one. */
+/** What the tunnel uses of its process, so a test can hand it a fake one. @public */
 type TunnelChild = Pick<ChildProcess, "stdout" | "stderr" | "once" | "kill">;
 
 export type TunnelDeps = {
@@ -53,7 +53,6 @@ const PROBE_DEADLINE_MS = 30_000;
 
 const PROBE_INTERVAL_MS = 1500;
 
-/** Past the deadline the link is asked less often, from this interval doubling to the cap. */
 const SLOW_PROBE_INTERVAL_MS = 4000;
 
 const SLOW_PROBE_CAP_MS = 30_000;
@@ -64,13 +63,6 @@ const STOP_LIMIT_MS = STOP_GRACE_MS + 2000;
 
 const PROBE_TIMEOUT_MS = 3000;
 
-/**
- * Asks the link whether it answers, resolving the name itself. The system
- * resolver caches a quick tunnel's early miss, so `fetch` kept getting "no such
- * host" long after `dig` had the address (for a whole five-minute share, on a
- * Mac). This resolver asks the nameservers directly and forgets misses; the
- * request goes to the address with the name kept for TLS and Host.
- */
 async function askLink(resolver: Resolver, url: string, entryPath: string): Promise<boolean> {
   let target: URL;
 
@@ -80,8 +72,6 @@ async function askLink(resolver: Resolver, url: string, entryPath: string): Prom
     return false;
   }
 
-  // The direct ask first, since it forgets misses; the system lookup second,
-  // since a VPN or scoped resolver may be the only thing that knows the name.
   let address: string | undefined;
 
   try {
@@ -121,7 +111,7 @@ async function askLink(resolver: Resolver, url: string, entryPath: string): Prom
   });
 }
 
-/** A detached server sees the same augmented PATH its agent processes use. */
+/** A detached server sees the same augmented PATH its agent processes use. @public */
 export async function detectTunnels(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<TunnelProviderId[]> {
@@ -149,12 +139,13 @@ function withOutput(sentence: string, output: string): string {
  * Starts one provider and reduces its output to the small state the interface
  * acts on. Vendor output is evidence appended to our message, never the
  * message.
+ * @public
  */
 export function startTunnel(
   options: {
     provider: TunnelProviderId;
     port: number;
-    /** Path the probe requests, `/leglas/s/<token>`. */
+    /** Path the probe requests, `/leglas/s/<token>`. @public */
     entryPath: string;
     onState: (state: TunnelState) => void;
   },
@@ -164,8 +155,6 @@ export function startTunnel(
   const now = deps.now ?? Date.now;
   const urlDeadlineMs = deps.urlDeadlineMs ?? URL_DEADLINE_MS;
   const probeDeadlineMs = deps.probeDeadlineMs ?? PROBE_DEADLINE_MS;
-  // One resolver for the tunnel's life, talking to the configured nameservers
-  // directly.
   const resolver = deps.probe === undefined ? new Resolver() : null;
 
   const probe =
@@ -260,9 +249,6 @@ export function startTunnel(
 
     report({ status: "starting", provider: options.provider, url });
 
-    // The deadline changes the wording, not the verdict. Probing continues more
-    // slowly until it answers; calling it failed would send someone to start a
-    // new tunnel with the same wait.
     later(() => {
       if (terminal || stopping || url === null) return;
       report({ status: "starting", provider: options.provider, url, slow: true });
@@ -311,8 +297,6 @@ export function startTunnel(
     if (url !== null || trimmed === "") return;
 
     if (options.provider === "cloudflared") {
-      // Never the API host, which a failed quick-tunnel request names in its
-      // error.
       const found = /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/.exec(trimmed)?.[0];
 
       if (found !== undefined) beginProbe(found);
@@ -331,9 +315,7 @@ export function startTunnel(
           : null;
 
       if (candidate !== null) beginProbe(candidate);
-    } catch {
-      // ngrok's structured line may arrive in a later chunk.
-    }
+    } catch {}
   };
 
   const read = (stream: "stdout" | "stderr", chunk: Buffer | string): void => {
@@ -427,9 +409,7 @@ export function startTunnel(
 
           try {
             child.kill("SIGKILL");
-          } catch {
-            // The final deadline below still releases the caller.
-          }
+          } catch {}
         }, STOP_GRACE_MS);
         later(done, STOP_LIMIT_MS);
       });

@@ -11,7 +11,6 @@ import {
 } from "./agent-api.js";
 import type { JsonValue } from "../json.js";
 
-/** Answers every call with `body`, and records each one less its abort signal. */
 function serve(body: JsonValue = { ok: true }, status = 200) {
   const calls: { input: string; init: RequestInit }[] = [];
 

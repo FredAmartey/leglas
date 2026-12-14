@@ -13,7 +13,6 @@ const rewrite = (path: string, overrides: Partial<DeclaredChange> = {}): Declare
   change(path, { kind: "rewrite", ...overrides });
 
 describe("classifyDirection", () => {
-  // Where each declared change set lives; the reasons are checked below.
   test.each([
     [
       "new files beside what exists stay in-app",

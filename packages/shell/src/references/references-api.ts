@@ -8,12 +8,6 @@ const browserFetch: ReferenceFetcher = (input, init) => fetch(input, init);
 
 export type UploadedReference = { id: string; file: string };
 
-/**
- * Hands one image to Leglas, which keeps it under `.leglas/references/` until a
- * request claims it. The body is the file itself, not multipart: its type in
- * content-type, its name in our own header. The server identifies it from the
- * bytes, so nothing here is trusted.
- */
 export async function uploadReference(
   file: Blob & { name?: string },
   fetcher: ReferenceFetcher = browserFetch,

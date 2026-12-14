@@ -20,7 +20,6 @@ import {
 
 import { type JsonRecord } from "../json.js";
 
-/** The idle timer a test fires by hand, once the pool has armed it. */
 type IdleTimer = { idle: (() => void) | null };
 
 describe("findBrowser", () => {
@@ -32,13 +31,11 @@ describe("findBrowser", () => {
 
   const macShell = `${playwrightMac}/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
 
-  /** Only these paths exist. */
   const only =
     (...paths: string[]) =>
     (path: string) =>
       paths.includes(path);
 
-  /** A cache folder whose name ends `folder` holds `entries`; every other folder is empty. */
   const cached =
     (folder: string, ...entries: string[]) =>
     (dir: string) =>
@@ -127,9 +124,6 @@ describe("findBrowser", () => {
       },
       "/home/u/.cache/puppeteer/chrome/125/chrome-linux64/chrome",
     ],
-    // The layout Playwright ships now. Looking for Chromium.app found nothing
-    // on a current install, so a machine with no desktop browser got no
-    // capture.
     [
       "the Chrome for Testing the tools actually install today",
       {
@@ -142,7 +136,6 @@ describe("findBrowser", () => {
       },
       `${playwrightMac}/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`,
     ],
-    // Often the only Chromium in a container.
     [
       "Playwright's headless shell",
       {
@@ -163,8 +156,6 @@ describe("findBrowser", () => {
       },
       "/home/u/.cache/puppeteer/chrome-headless-shell/130/chrome-headless-shell-linux64/chrome-headless-shell",
     ],
-    // Both builds present: the newer wins, and "1240" must not sort below "999"
-    // as strings would.
     [
       "the newest of several cached builds",
       {
@@ -176,8 +167,6 @@ describe("findBrowser", () => {
       },
       `${playwrightLinux}/chromium-1240/chrome-linux64/chrome`,
     ],
-    // Same engine and picture at a fraction of the weight, so the shell wins
-    // when present.
     [
       "a headless shell before a desktop browser",
       {
@@ -205,9 +194,6 @@ describe("findBrowser", () => {
       null,
     ],
   ])("finds %s", (_name, search, expected) => {
-    // Linux in an empty environment, with nothing installed or on PATH, unless
-    // a row says otherwise. A row that names no cache reads the real disk, where
-    // these homes don't exist: a folder that can't be read holds no browser.
     expect(
       findBrowser({ env: {}, platform: "linux", home: "/home/u", onPath: () => null, ...search }),
     ).toBe(expected);
@@ -288,7 +274,6 @@ function launchHarness() {
   return { process, socket };
 }
 
-/** Launches over a fake process and socket. */
 const launchOver = (
   process: ReturnType<typeof fakeProcess>,
   socket: CdpSocket,
@@ -408,15 +393,12 @@ describe("launchBrowser", () => {
     await expect(
       browser.withPage((page) => page.send("Runtime.evaluate", { expression: "wait" })),
     ).rejects.toThrow("browser went away");
-    // The process is still there, and the pool must not hand this out again.
     expect(browser.closed).toBe(true);
     harness.process.emit("close", 1, null);
     await browser.close();
   });
 
   test("a command that never comes back retires the browser rather than the command", async () => {
-    // An open but silent socket left the pool trusting the browser, so every
-    // queued capture paid its own full timeout.
     const harness = launchHarness();
     harness.socket.onSend = (message) => {
       const id = required(message.id);
@@ -426,7 +408,6 @@ describe("launchBrowser", () => {
       } else if (message.method === "Target.attachToTarget") {
         queueMicrotask(() => harness.socket.answer({ id, result: { sessionId: "session" } }));
       }
-      // Everything else is swallowed: the socket is alive and silent.
     };
 
     const browser = await launchOver(harness.process, harness.socket, { commandTimeoutMs: 10 });
@@ -434,7 +415,6 @@ describe("launchBrowser", () => {
     await expect(
       browser.withPage((page) => page.send("Runtime.evaluate", { expression: "wait" })),
     ).rejects.toThrow("did not answer");
-    // The browser now reports itself unusable, so the pool retires it.
     expect(browser.closed).toBe(true);
     harness.process.emit("close", 1, null);
     await browser.close();
@@ -449,8 +429,6 @@ describe("launchBrowser", () => {
   });
 
   test("a startup failure carries its exit code and what the browser itself said", async () => {
-    // "The browser did not start" alone says nothing on someone else's machine;
-    // the browser's own words say why.
     const process = fakeProcess(false);
     queueMicrotask(() => {
       process.stderr.write("Failed to move to new namespace\n");
@@ -554,10 +532,6 @@ describe("createBrowserPool", () => {
   });
 
   test("holds the browser open while other work is still outstanding", async () => {
-    // The idle timer was armed by whichever call finished last, so in-flight
-    // work lost the browser. Against a real browser, six concurrent captures
-    // with a short idle window went one fulfilled and five rejected before
-    // this, six fulfilled after.
     const later: IdleTimer = { idle: null };
     const launched = fakeBrowser();
 
@@ -591,21 +565,16 @@ describe("createBrowserPool", () => {
 
     await expect(browser?.withPage(async () => "quick")).resolves.toBe("quick");
 
-    // One call has finished and another has not, so nothing may be armed.
     expect(later.idle).toBeNull();
     expect(launched.closes).toBe(0);
 
     release();
     await expect(outstanding).resolves.toBe("slow");
-    // With the last one done, the timer may arm and the browser may retire.
     expect(later.idle).not.toBeNull();
     await pool.close();
   });
 
   test("closing while a launch is still in flight closes what the launch returns", async () => {
-    // The pool reads `closed` synchronously before awaiting, so a close
-    // mid-launch is honoured by the launch's own continuation, not by close().
-    // Subtle enough to pin.
     const launched = fakeBrowser();
     let finishLaunch!: () => void;
 
@@ -628,9 +597,7 @@ describe("createBrowserPool", () => {
 
     await expect(acquiring).resolves.toBeNull();
     await closing;
-    // The browser that arrived after the close is not left running.
     await vi.waitFor(() => expect(launched.closes).toBe(1));
-    // And the pool stays closed rather than launching another.
     expect(await pool.acquire()).toBeNull();
   });
 
@@ -658,10 +625,8 @@ describe("createBrowserPool", () => {
 describe("reapOrphanedBrowsers", () => {
   const record = (fields: JsonRecord) => JSON.stringify(fields);
   const now = 1_000_000;
-  /** A profile old enough that the grace period for a pending record is over. */
   const old = now - 600_000;
 
-  /** How many browsers a sweep closed, and every directory it removed. */
   const reap = async (over: Partial<Parameters<typeof reapOrphanedBrowsers>[0]>) => {
     const removed: string[] = [];
 
@@ -702,13 +667,7 @@ describe("reapOrphanedBrowsers", () => {
   };
 
   test("closes an orphan through the endpoint only its own browser answers", async () => {
-    // A force-quit, crashed or terminal-closed Leglas never runs its shutdown,
-    // so its browser is reparented to init and holds its memory for good (114MB
-    // over two processes on macOS).
     //
-    // Closed over the debugging endpoint, not by pid. The URL carries a token
-    // that browser minted, so only it accepts it. A pid can be reused between
-    // proving whose it is and signalling it.
     const live = socket();
 
     const { reaped, removed } = await reap({
@@ -730,8 +689,6 @@ describe("reapOrphanedBrowsers", () => {
   });
 
   test("leaves a browser alone while its Leglas is still running", async () => {
-    // Two Leglas instances on one machine is ordinary; reaping by directory
-    // name alone would close the other's browser mid-capture.
     const { reaped, removed } = await reap({
       list: async () => ["leglas-browser-live"],
       read: async () => record({ owner: 777, browser: 9002, ws: "ws://127.0.0.1:51001/x" }),
@@ -756,9 +713,6 @@ describe("reapOrphanedBrowsers", () => {
   });
 
   test.each([
-    // The owner record is written before spawning, but a directory can be seen
-    // between being made and being filled. Treating that as an orphan let one
-    // Leglas delete another's profile mid-launch.
     ["spares a profile whose record has not been written yet", now - 1_000, []],
     [
       "clears a long-abandoned profile that never got a record",
@@ -778,8 +732,6 @@ describe("reapOrphanedBrowsers", () => {
   });
 
   test("never signals a process id, whatever the record says", async () => {
-    // No path here reaches a kill, so a recycled pid can't be signalled. A dead
-    // endpoint is where a fallback would be tempting, so both cases run.
     const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
 
     try {
@@ -804,8 +756,6 @@ describe("reapOrphanedBrowsers", () => {
   });
 
   test("leaves another user's profile alone", async () => {
-    // On Linux the temp directory is shared by every account. Another user's
-    // profile isn't ours to close or read.
     const { reaped, removed } = await reap({
       list: async () => ["leglas-browser-someone-else"],
       read: async () => {

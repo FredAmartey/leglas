@@ -2,7 +2,6 @@ import { ancestry } from "./lineage/lineage.js";
 import type { Prefs } from "./prefs.js";
 import type { Preview } from "./types.js";
 
-/** What a link from `leglas link` asks the stage to show: one direction, or a pair. */
 export type InterfaceLink = { direction: string; compare: string | null };
 
 export function readLink(search: string): InterfaceLink | null {
@@ -18,7 +17,6 @@ export function readLink(search: string): InterfaceLink | null {
   };
 }
 
-/** The address without the link, so a reload opens the rail as it always does. */
 export function withoutLink(href: string): string {
   const url = new URL(href);
   url.searchParams.delete("direction");
@@ -31,15 +29,9 @@ export type OpenedLink = {
   prefs: Prefs;
   direction: string | null;
   compare: string | null;
-  /** Titles the link named that this rail has no direction for. */
   missing: string[];
 };
 
-/**
- * Follows a link on this rail. A linked direction someone took off the list,
- * or folded into its family, comes back, since the link asked to see it; one
- * deleted here counts as missing, like one that never existed.
- */
 export function openLink(
   link: InterfaceLink,
   prefs: Prefs,
@@ -50,7 +42,6 @@ export function openLink(
     !prefs.deleted.includes(title) &&
     previews.some((preview) => preview.title === title);
 
-  // What the rail has goes on the stage, so a pair missing its first shows the second.
   const [direction = null, compare = null] = [link.direction, link.compare].filter(known);
   const shown = new Set([direction, compare].filter((title): title is string => title !== null));
 

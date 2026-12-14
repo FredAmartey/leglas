@@ -56,7 +56,6 @@ function isChannelEvent(value: unknown): value is ChannelEvent {
   );
 }
 
-/** A connected pair with the client capturing channel notifications. */
 async function connect(
   project: Project,
   pollMs: number,
@@ -87,14 +86,8 @@ async function connect(
   return { events };
 }
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
-/**
- * Bounds a hang, not latency. Watch events and reachability probes arrive when
- * the OS gets to them, and a suite that fails a slow machine teaches people to
- * rerun until it passes.
- */
 const until = async (condition: () => boolean): Promise<void> => {
   const deadline = Date.now() + EVENTUALLY_MS;
 
@@ -106,11 +99,8 @@ const until = async (condition: () => boolean): Promise<void> => {
 
 describe("channelEvent", () => {
   test("meta keys are identifier-safe, which the channel contract requires", () => {
-    // The host silently drops keys with hyphens, so a renamed key would vanish
-    // without an error.
     const keys = Object.keys(channelEvent(request("x", "queued")).meta);
 
-    // So the loop below can't pass on an empty list.
     expect(keys).toEqual(expect.arrayContaining(["direction", "request_id"]));
 
     for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9_]+$/);
@@ -137,15 +127,11 @@ describe("startChannel", () => {
       meta: { direction: "Aurora", request_id: "first" },
     });
 
-    // Later polls see the same queue and push nothing new.
     await new Promise((tick) => setTimeout(tick, 80));
     expect(events).toHaveLength(1);
   });
 
   test("overlapping polls never double-emit a request", async () => {
-    // The gated read lets several ticks pile up on one backlog. Without the
-    // guard a second poll emits from the live queue while the first walks its
-    // stale copy, and a request goes out twice.
     const cwd = scratch();
     const backlog = [request("a", "queued"), request("b", "queued")];
     writeQueue(cwd, backlog);
@@ -169,7 +155,6 @@ describe("startChannel", () => {
   });
 
   test("stays quiet when there is no project to poll", async () => {
-    // Nothing to read and nothing coming, so the queue is never touched.
     let reads = 0;
 
     const { events } = await connect(

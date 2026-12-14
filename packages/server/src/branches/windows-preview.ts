@@ -2,9 +2,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 
-// The shell can exit before its server. Give each preview a job whose only
-// handle belongs to this helper. Joining before starting cmd closes the race
-// where a fast launcher spawns a child before we can assign it to the job.
 const helper = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -94,8 +91,6 @@ public static class PreviewJob {
 exit ([PreviewJob]::Run())
 `;
 
-// No command crosses the pipe until the job is live. If PowerShell is
-// unavailable or policy blocks Add-Type, the caller can launch normally once.
 export async function startWindowsPreview(command: string, cwd: string, signal: AbortSignal) {
   const child = spawn(
     join(

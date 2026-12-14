@@ -6,14 +6,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createProxyHandler, startProxyServer } from "./proxy.js";
 
-/** How long a wait may take before it is a hang rather than a slow machine. */
 const EVENTUALLY_MS = 15_000;
 
-/**
- * Node detaches an upgraded socket from its server, so neither close() nor
- * closeAllConnections() reaps it and close() hangs. A server that accepts
- * upgrades has to track its sockets.
- */
 function shutdown(server: http.Server, sockets: Set<net.Socket>): Promise<void> {
   return new Promise((done) => {
     for (const socket of sockets) socket.destroy();
@@ -33,7 +27,6 @@ function trackSockets(server: http.Server): Set<net.Socket> {
   return sockets;
 }
 
-/** A stand-in dev server, so proxy behaviour is tested against real HTTP. */
 function startOrigin(): Promise<{ port: number; close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     if (req.url === "/redirect-absolute") {
@@ -86,7 +79,6 @@ function startOrigin(): Promise<{ port: number; close: () => Promise<void> }> {
         slowClosed[slot] = true;
       });
 
-      // Held open on purpose: the test is about who ends it.
       return;
     }
 
@@ -102,7 +94,6 @@ function startOrigin(): Promise<{ port: number; close: () => Promise<void> }> {
 
   const sockets = trackSockets(server);
 
-  // Stands in for a dev server's live-reload socket.
   server.on("upgrade", (req, socket) => {
     socket.write(
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
@@ -120,7 +111,6 @@ function startOrigin(): Promise<{ port: number; close: () => Promise<void> }> {
   });
 }
 
-/** One entry per /slow request, flipped to true when the origin sees it close. */
 const slowClosed: boolean[] = [];
 
 function startProxy(targetPort: number): Promise<{ port: number; close: () => Promise<void> }> {
@@ -158,12 +148,6 @@ afterAll(async () => {
 });
 
 describe("proxy", () => {
-  /**
-   * A branch's dev server binds `localhost`, which is `::1` on macOS, so its
-   * origin is `http://[::1]:PORT`. `URL.hostname` keeps the brackets, which a
-   * Host header wants and a socket can't use: `getaddrinfo` answers ENOTFOUND
-   * for `[::1]`. Every branch preview 502'd on this.
-   */
   test("reaches a target that is an IPv6 literal", async () => {
     const upstream = http.createServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/plain" });
@@ -302,9 +286,6 @@ describe("proxy", () => {
   });
 
   test("lets go of the upstream request when the browser gives up", async () => {
-    // The browser drops requests constantly (a pane unmounting, a scan frame
-    // moving on, an abandoned navigation), and each must release its pooled
-    // socket rather than run to completion upstream.
     await new Promise<void>((resolve, reject) => {
       const socket = net.connect(proxy.port, "127.0.0.1", () => {
         socket.write(`GET /slow HTTP/1.1\r\nHost: 127.0.0.1:${proxy.port}\r\n\r\n`);

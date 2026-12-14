@@ -8,9 +8,10 @@ import type { Project } from "./project.js";
  * events into the open session. Other hosts ignore the capability and drop the
  * events, and the queue file stays the record that the requests tool and leglas
  * watch drain.
+ * @public
  */
 
-/** Channel events queue into the session; the host reads this to know what they are. */
+/** Channel events queue into the session; the host reads this to know what they are. @public */
 export const CHANNEL_INSTRUCTIONS =
   'Change requests from the Leglas interface arrive as <channel source="leglas"> events, ' +
   "each carrying an agent-ready prompt. Before acting on one, collect the queue with the " +
@@ -18,7 +19,7 @@ export const CHANNEL_INSTRUCTIONS =
   "prompt describes and pass clear to the requests tool once it is done. These events are " +
   "one-way; no reply is expected.";
 
-/** Merged into the server's capabilities; presence is what registers the listener. */
+/** Merged into the server's capabilities; presence is what registers the listener. @public */
 export const CHANNEL_CAPABILITY = { "claude/channel": {} };
 
 export const CHANNEL_POLL_MS = 2000;
@@ -28,6 +29,7 @@ export type ChannelEvent = { content: string; meta: Record<string, string> };
 /**
  * One request as one event. The content is the composed prompt, already written
  * for an agent with no context; meta ties the event back to the queue.
+ * @public
  */
 export function channelEvent(request: PendingRequest): ChannelEvent {
   return {
@@ -40,6 +42,7 @@ export function channelEvent(request: PendingRequest): ChannelEvent {
  * Still queued and not yet pushed. A picked-up request is skipped so two agents
  * never get the same change. A backlog from before this process started emits
  * once, on purpose.
+ * @public
  */
 export function unpushed(
   requests: readonly PendingRequest[],
@@ -54,6 +57,7 @@ export type Channel = { stop(): void };
  * Start only after the server connects: a notification before the transport
  * exists throws. Emit failures are swallowed, since the queue file still holds
  * the request.
+ * @public
  */
 export function startChannel(
   server: McpServer,
@@ -69,9 +73,6 @@ export function startChannel(
   let busy = false;
 
   const poll = async (): Promise<void> => {
-    // The interval doesn't wait for the last run, so without this two polls
-    // read the queue before either records a push and send the same request
-    // twice.
     if (busy) return;
     busy = true;
 
@@ -83,12 +84,9 @@ export function startChannel(
   };
 
   const push = async (): Promise<void> => {
-    // The first poll waits here for the host to initialize, so the queue is the
-    // project's and not the start directory's.
     const located = await options.project.locate();
 
     if (!located.ok) {
-      // Settled for the life of the process, so there is no queue coming.
       clearInterval(timer);
 
       return;
@@ -104,10 +102,7 @@ export function startChannel(
           method: "notifications/claude/channel",
           params: channelEvent(request),
         });
-      } catch {
-        // Not connected, or the host refused. The request stays queued; only
-        // the push is lost.
-      }
+      } catch {}
     }
   };
 

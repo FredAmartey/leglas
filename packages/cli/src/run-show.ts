@@ -17,7 +17,6 @@ type Screenshot = {
   viewport: number;
   errors: string[];
   hydration: { framework: string; message: string } | null;
-  /** True when the page was taller than the frame and the PNG stops short. */
   cut: boolean;
 };
 
@@ -40,7 +39,6 @@ function hasCaptureError(value: unknown): value is { error: string } {
   );
 }
 
-/** Captures need a file and dimensions before the optional diagnostics matter. */
 function hasCaptureSize(value: unknown): value is CaptureResponse {
   return (
     typeof value === "object" &&
@@ -67,16 +65,13 @@ function isHydration(value: unknown): value is NonNullable<Screenshot["hydration
   );
 }
 
-/**
- * Longer than the server's deadline plus a cold browser launch, so a stalled
- * capture is reported.
- */
 const CAPTURE_WAIT_MS = 30_000;
 
 /**
  * Everything about one direction, for whoever was handed its reference block.
  * Addressed by config title, like every other command, so a renamed direction
  * is still reachable.
+ * @public
  */
 export async function runShow(
   options: {
@@ -98,7 +93,6 @@ export async function runShow(
     ...local.previews,
   ];
 
-  // The caller may hold the rail's name rather than the config's.
   const resolved = resolveOrExplain(
     options.title,
     previews.map((preview) => preview.title),

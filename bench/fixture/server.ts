@@ -1,19 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/**
- * The app the journeys compare: one page with its directions behind `?v-hero=`,
- * the way a real app keeps variants behind a query parameter. No dependencies
- * and no clock, so every run serves the same bytes.
- *
- * Each direction paints its title at the same spot, and the page notes when
- * that title has painted. That note is the marker the runner looks for.
- *
- * `node server.ts --port <n>` listens on n, or on a free port for 0, and prints
- * `listening <port>` once it does: the `{port}` form a `devCommand` needs when
- * a branch direction joins the fixture.
- */
-
 type Direction = { title: string; ground: string; lede: string };
 
 const BASELINE: Direction = {

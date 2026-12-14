@@ -4,7 +4,7 @@ import { isBoolean, isString, isJsonRecord, type JsonValue } from "../json.js";
 
 export const DEFAULT_DEV_SERVER = "http://localhost:3000";
 
-/** Enough to install a fresh checkout with the package manager most repos use. */
+/** Enough to install a fresh checkout with the package manager most repos use. @public */
 export const DEFAULT_INSTALL_COMMAND = "npm install";
 
 export type Preview = {
@@ -67,7 +67,6 @@ export type NormalizeOptions = {
   requireDevCommand?: boolean;
 };
 
-/** Zero-config: with no file, preview the app root and let the user add the rest live. */
 const IMPLICIT_PREVIEW = { title: "App", url: "/" };
 
 function isValidOrigin(value: string): boolean {
@@ -80,10 +79,6 @@ function isValidOrigin(value: string): boolean {
   }
 }
 
-/**
- * Branch names become directories under .leglas/worktrees, so anything that
- * could climb out or read as a flag is refused.
- */
 function isSafeBranch(value: string): boolean {
   if (value === "" || value.startsWith("-")) return false;
 
@@ -92,16 +87,10 @@ function isSafeBranch(value: string): boolean {
   return /^[A-Za-z0-9._/-]+$/.test(value);
 }
 
-/**
- * Root-relative (proxied, same-origin with the shell) or absolute (loaded
- * directly, under the target's frame policy). A bare "pricing" would resolve
- * unpredictably.
- */
 function isValidPreviewUrl(value: string): boolean {
   return value.startsWith("/") || isValidOrigin(value);
 }
 
-/** Served from inside the project, so absolute or climbing paths are refused. */
 function isSafePreviewFile(value: string): boolean {
   if (value === "" || value.startsWith("/") || value.startsWith("\\")) return false;
 
@@ -114,6 +103,7 @@ function isSafePreviewFile(value: string): boolean {
  * Validates and fills in a raw config. Collects every problem so one run fixes
  * the whole file, and returns a null config if anything is wrong so nobody
  * half-uses it.
+ * @public
  */
 export function normalizeConfig(
   raw: JsonValue | undefined,
@@ -166,8 +156,6 @@ export function normalizeConfig(
     }
 
     if (file !== undefined) {
-      // A file preview's url is assigned at boot; declaring one too would give
-      // it two sources.
       if (!isString(file) || !isSafePreviewFile(file)) {
         errors.push(
           `${at} has an unusable file ${JSON.stringify(file)}; use a path inside the project, like "directions/hero.html".`,
@@ -246,7 +234,6 @@ export function normalizeConfig(
     );
   }
 
-  // A branch preview cannot be served without knowing how to start the app.
   if (
     requireDevCommand &&
     previews.some((preview) => preview.branch !== undefined) &&

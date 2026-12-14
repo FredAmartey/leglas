@@ -47,7 +47,6 @@ function job(state: GenerationJob["state"], slots: GenerationSlot[], extra = {})
 test("a direction's surface is the v- parameter its address carries, listed once in order", () => {
   expect(surfaceOf("/?v-hero=table")).toBe("hero");
   expect(surfaceOf("/pricing?ref=nav&v-pricing-page=a")).toBe("pricing-page");
-  // An address that is not on a switch has none.
   expect(surfaceOf("/")).toBeNull();
   expect(surfaceOf("/?utm_source=x")).toBeNull();
   expect(surfaceOf("/?v-=x")).toBeNull();
@@ -63,7 +62,6 @@ test("a newer set's slot speaks for a title both sets have, and a row is a slot'
 
   expect(slotsByTitle([first, second]).get("Ledger")?.job.id).toBe("gen-2");
 
-  // The row's address must carry the slot's key on the set's surface.
   const view = { job: first, slot: slot("Ledger", "failed") };
 
   expect(isSlotOf("/?v-hero=hero-ledger", view)).toBe(true);
@@ -88,14 +86,12 @@ test("the card above the composer says what is planned, how the build goes and h
     text: "Building 1 hero direction",
   });
 
-  // The time a finished set took.
   expect(
     card("done", [slot("Ledger", "ready"), slot("Steam", "ready"), slot("Timer", "ready")], {
       endedAt: 83_400,
     }),
   ).toEqual({ tone: "done", text: "3 hero directions ready in 82 s" });
 
-  // The directions that failed or were stopped, by name, and no count of zero.
   expect(
     card("done", [slot("Ledger", "ready"), slot("Steam", "ready"), slot("Pantry", "failed")]),
   ).toEqual({ tone: "failed", text: "2 of 3 ready. Pantry failed" });
@@ -119,17 +115,14 @@ test("the card above the composer says what is planned, how the build goes and h
     text: "Pantry failed",
   });
 
-  // The server's sentence when planning failed.
   expect(card("failed", [], { error: "Planning took too long, so Leglas stopped it." })).toEqual({
     tone: "failed",
     text: "Planning took too long, so Leglas stopped it.",
   });
-  // Stopped, whether it had directions yet or not.
   const stopped = { tone: "stopped", text: "Stopped the hero directions" };
   expect(card("stopped", [])).toEqual(stopped);
   expect(card("stopped", [slot("Ledger", "stopped"), slot("Steam", "stopped")])).toEqual(stopped);
 
-  // A set of variations is called what it is, from planning to its end.
   const like = { basedOn: "Table" };
   expect(card("planning", [], like).text).toBe("Planning 3 variations of Table…");
   expect(card("building", [slot("Ledger", "building")], like).text).toBe(
@@ -143,7 +136,6 @@ test("the card above the composer says what is planned, how the build goes and h
 });
 
 describe("a set built again in part", () => {
-  // Ledger built with the set; Pantry failed and was tried again ten minutes later.
   const retried = () =>
     job(
       "done",
@@ -157,7 +149,6 @@ describe("a set built again in part", () => {
   test("runs from its latest retry, not from when the set began", () => {
     expect(runStartedAt(retried())).toBe(640_000);
     expect(runStartedAt(job("planning", [], { plannedAt: null }))).toBe(1_000);
-    // Stopped before its plan landed, then tried again: no plan time, so the start is a retry.
     expect(
       runStartedAt(
         job("building", [{ ...slot("Ledger", "building"), startedAt: 900_000 }], {

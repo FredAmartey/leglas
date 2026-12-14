@@ -11,15 +11,12 @@ import {
 
 describe("renderedSignature", () => {
   test("different words, or the same words in a different structure, disagree", () => {
-    // Both long enough to be signed, so a null cannot pass for a difference.
     const words = ["Ship design faster", "Choose a plan today"].map((text) =>
       renderedSignature(text, ["H1"]),
     );
 
     expect(words).not.toContain(null);
     expect(words[0]).not.toBe(words[1]);
-    // Two directions can say the same thing and look nothing alike, which is
-    // why they're compared.
     expect(renderedSignature("Ship design faster", ["SECTION", "H1"])).not.toBe(
       renderedSignature("Ship design faster", ["ARTICLE", "FIGURE", "H1"]),
     );
@@ -29,7 +26,6 @@ describe("renderedSignature", () => {
     expect(renderedSignature("Ship design   faster\n\n  Get started", ["H1"])).toBe(
       renderedSignature("Ship design faster\nGet started", ["H1"]),
     );
-    // A text-transform is styling, not content. Long enough to be signed at all.
     const shouted = renderedSignature("SHIP DESIGN FASTER", ["H1"]);
     expect(shouted).not.toBeNull();
     expect(shouted).toBe(renderedSignature("Ship design faster", ["H1"]));
@@ -38,8 +34,6 @@ describe("renderedSignature", () => {
   test("says nothing about a page that drew nothing yet", () => {
     expect(renderedSignature("", [])).toBeNull();
     expect(renderedSignature("   ", ["DIV"])).toBeNull();
-    // A single-page app before hydration: a root div and no text. Comparing
-    // these would call every direction identical.
     expect(renderedSignature("", ["DIV", "SCRIPT"])).toBeNull();
   });
 });
@@ -70,9 +64,6 @@ describe("paint in the signature", () => {
   const TAGS = ["MAIN", "DIV", "H1", "P", "BUTTON"];
 
   test("colour variants of one direction are different pages", () => {
-    // Four deliberate variants share every word and element and differ only in
-    // paint; calling them duplicates told the user their variant set was a
-    // mistake.
     const dawn = renderedSignature(TEXT, TAGS, [
       "rgba(0,0,0,0);linear-gradient(#0E1B3A,#F2A65A);#fff",
     ]);
@@ -123,13 +114,11 @@ describe("paint in the signature", () => {
 });
 
 describe("visualSample", () => {
-  /** An element as the sampler reads it, with the animation-name and transform its style reports. */
   interface FakeElement extends Sampled<FakeElement> {
     animation: string;
     transform: string;
   }
 
-  /** A body and one child, which `moving` catches at some frame of an animation. */
   const fakeTree = (
     childLeft: number,
     path = "M0 0L10 10",
@@ -208,9 +197,6 @@ describe("visualSample", () => {
     expect(quantiseCssPixel(10.01)).not.toBe(quantiseCssPixel(10.49));
   });
 
-  // Per visualSample, a running animation's name is kept and its frame isn't,
-  // so one page loaded twice still agrees. Per quantiseCssPixel, boxes are read
-  // to the half pixel, so rasterisation noise isn't a difference.
   test("one design read twice still agrees, mid-animation and through sub-pixel noise", () => {
     const signature = (body: FakeElement) =>
       renderedSignature(
@@ -220,7 +206,6 @@ describe("visualSample", () => {
         visualSample(body, styleOf),
       );
 
-    // A slide caught at two frames: the transform has moved, and the box with it.
     const early = fakeTree(20, "M0 0L10 10", {
       animation: "slide",
       transform: "matrix(1, 0, 0, 1, 4, 0)",
@@ -233,7 +218,6 @@ describe("visualSample", () => {
 
     expect(signature(late)).toBe(signature(early));
 
-    // A still layout, rasterised a fraction of a pixel apart.
     expect(signature(fakeTree(20.19))).toBe(signature(fakeTree(20.01)));
   });
 });
@@ -254,10 +238,6 @@ describe("paintSample", () => {
   const styleOf = (element: Node) => element.paint;
 
   test("descends single-child wrappers to find the page surface, past a script beside them", () => {
-    // body > #root > main: the gradient sits on main, two levels down. Vite
-    // injects its module script into body, so body has two children in every
-    // app it serves; counting the script stopped the descent at body, whose
-    // colour is the same for every direction.
     const body = node("transparent", [
       node("", [], "SCRIPT"),
       node("transparent", [node("#0E1B3A")]),
@@ -290,8 +270,6 @@ describe("paintSample", () => {
 
 describe("signature size", () => {
   test("the signature is a digest, not the sample it was read from", () => {
-    // A visual sample is hundreds of elements at a couple of kilobytes each,
-    // too much to keep one per direction for the page's life.
     const visual = Array.from(
       { length: 720 },
       (_, index) => `DIV{rect:${index},${index * 2},1280,64;${"display:block;".repeat(120)}}`,

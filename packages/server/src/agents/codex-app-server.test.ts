@@ -10,7 +10,6 @@ import { isString, type JsonRecord } from "../json.js";
 
 type Message = JsonRecord;
 
-/** Results the fake sends back by method, the moment it reads the request. */
 type Replies = Record<string, () => JsonRecord>;
 
 class FakeProcess {
@@ -73,10 +72,6 @@ class FakeProcess {
     this.stdout.write(`${JSON.stringify(message)}\n`);
   }
 
-  /**
-   * A reply sent from inside the read lands before any timer can fire; one sent
-   * after polling doesn't.
-   */
   private answer(message: Message): void {
     const { method } = message;
 
@@ -113,7 +108,6 @@ function byMethod(process: FakeProcess, method: string): Message[] {
   return process.messages.filter((message) => message.method === method);
 }
 
-/** Waits for request `index` of `method`, answers it with `result` and returns it. */
 async function answer(
   process: FakeProcess,
   method: string,
@@ -142,9 +136,6 @@ async function initialize(requestTimeoutMs = 30_000, closeOnSigterm = true) {
 
 describe("Codex app-server transport", () => {
   test("a release outlasts a warm queued behind an earlier reset", async () => {
-    // warm() and release() aren't awaited, so a warm queued behind a reset
-    // could install a process after a later release returned, leaving Codex
-    // resident beside the chosen vendor. The last call wins.
     const { server, spawned } = await initialize();
 
     const first = server.release();
@@ -157,7 +148,6 @@ describe("Codex app-server transport", () => {
     expect(spawned.processes).toHaveLength(2);
     expect(spawned.processes[1]?.signals).toContain("SIGTERM");
 
-    // Released, not closed: a later ask still brings it up.
     const again = server.warm();
     await until(() => spawned.processes.length === 3);
     await answer(required(spawned.processes[2]), "initialize", {});
@@ -166,9 +156,6 @@ describe("Codex app-server transport", () => {
   });
 
   test("a warm asked for after a release began survives it", async () => {
-    // The reverse race: the idle clock fires as the composer takes focus. The
-    // release started first, but the warm is newer and its process serves the
-    // coming request.
     const { server, spawned } = await initialize();
 
     const release = server.release();
@@ -327,8 +314,6 @@ describe("Codex app-server transport", () => {
     await until(() => byMethod(process, "turn/start").length === 1);
     const turn = required(byMethod(process, "turn/start")[0]);
 
-    // Both lines arrive in one stdout batch, so the completion is handled
-    // before run() resolves and before the queue attaches its close listener.
     process.stdout.write(
       `${JSON.stringify({ id: turn.id, result: { turn: { id: "turn_quick" } } })}\n` +
         `${JSON.stringify({
@@ -362,10 +347,6 @@ describe("Codex app-server transport", () => {
   });
 
   test("terminates an ambiguously accepted turn before reporting its timeout", async () => {
-    // All requests share the one timeout, short enough here to expire. The fake
-    // answers the handshake and thread as it reads them, so only the turn can
-    // time out. It ignores SIGTERM, so the timeout must not be reported until
-    // Leglas escalates to SIGKILL.
     const spawned = harness(false, {
       initialize: () => ({ userAgent: "codex-test" }),
       "thread/start": () => ({ thread: { id: "th_timeout" } }),
@@ -373,8 +354,6 @@ describe("Codex app-server transport", () => {
 
     const server = createCodexAppServer("/project", spawned.spawn, 10);
 
-    // Caught from the start: the turn can time out before anything below runs,
-    // and an unawaited rejection is reported as unhandled.
     const reported = server
       .run({ prompt: "timeout", effort: null, sessionId: null, images: [] })
       .then(

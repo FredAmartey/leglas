@@ -10,11 +10,6 @@ import type { Quoted } from "../preview/framing.js";
 import type { BranchPreviewState } from "../types.js";
 import { isString } from "../json.js";
 
-/**
- * The Leglas mark in brand colours (the lockup's dark variant): the chrome's
- * one deliberate spot of hue, sized by height. Stroked with its own paints so
- * the string and shafts hold up at icon sizes.
- */
 export function Mark({ size = 18 }: { size?: number }) {
   return (
     <svg
@@ -104,7 +99,6 @@ export function Mark({ size = 18 }: { size?: number }) {
   );
 }
 
-/** The logo's wordmark, drawn rather than set, so it matches the readme and the tab. */
 export function Wordmark({ height = 16 }: { height?: number }) {
   return (
     <svg
@@ -134,14 +128,11 @@ export function Wordmark({ height = 16 }: { height?: number }) {
   );
 }
 
-/** Phosphor paths, 256 viewBox. */
 export const P = {
   copy: "M216,28H88A12,12,0,0,0,76,40V76H40A12,12,0,0,0,28,88V216a12,12,0,0,0,12,12H168a12,12,0,0,0,12-12V180h36a12,12,0,0,0,12-12V40A12,12,0,0,0,216,28ZM156,204H52V100H156Zm48-48H180V88a12,12,0,0,0-12-12H100V52H204Z",
   plus: "M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z",
   pencil:
     "M230.14,70.54,185.46,25.85a20,20,0,0,0-28.29,0L33.86,149.17A19.85,19.85,0,0,0,28,163.31V208a20,20,0,0,0,20,20H92.69a19.86,19.86,0,0,0,14.14-5.86L230.14,98.82a20,20,0,0,0,0-28.28ZM91,204H52V165l84-84,39,39ZM192,103,153,64l18.34-18.34,39,39Z",
-  // link-simple, not link: the diagonal chain clogs at 13px, where this still
-  // reads as two links.
   link: "M87.5,151.52l64-64a12,12,0,0,1,17,17l-64,64a12,12,0,0,1-17-17Zm131-114a60.08,60.08,0,0,0-84.87,0L103.51,67.61a12,12,0,0,0,17,17l30.07-30.06a36,36,0,0,1,50.93,50.92L171.4,135.52a12,12,0,1,0,17,17l30.08-30.06A60.09,60.09,0,0,0,218.45,37.55ZM135.52,171.4l-30.07,30.08a36,36,0,0,1-50.92-50.93l30.06-30.07a12,12,0,0,0-17-17L37.55,133.58a60,60,0,0,0,84.88,84.87l30.06-30.07a12,12,0,0,0-17-17Z",
   search:
     "M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z",
@@ -156,19 +147,12 @@ export const P = {
 export const ICON_BUTTON =
   "flex h-6 w-6 items-center justify-center rounded text-[#D1D5DB] hover:bg-[#2E2E2E] hover:text-white";
 
-/** A full-width row in a menu or a panel: a label on the left, its state on the right. */
 export const ROW_BUTTON =
   "flex h-7 w-full items-center justify-between gap-2 whitespace-nowrap rounded px-2 text-xs hover:bg-[#2E2E2E] hover:text-white disabled:cursor-not-allowed disabled:opacity-40";
 
-/** The one light button a panel gets: start sharing, update. */
 export const PRIMARY_BUTTON =
   "flex h-7 w-full items-center justify-center rounded-md bg-[#E8E8EA] text-xs font-medium text-[#1C1C20] transition-[background-color,transform] duration-150 hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
 
-/**
- * The track a settings row flips; the row button carries the switch role and
- * state. The off track is darker than the row's #2E2E2E hover so it stays
- * visible under the pointer.
- */
 export function Switch({ on }: { on: boolean }) {
   return (
     <span
@@ -186,14 +170,12 @@ export function Switch({ on }: { on: boolean }) {
   );
 }
 
-/** A share that is live: the light's Ember, breathing, so "live" reads as the rail does. */
 export function LiveDot({ className = "" }: { className?: string }) {
   return (
     <span aria-hidden className={`leglas-live-dot block size-1.5 rounded-full ${className}`} />
   );
 }
 
-/** The mark on the share control: an arrow leaving a tray. */
 export function ShareGlyph({ size = 14 }: { size?: number }) {
   return (
     <svg
@@ -214,7 +196,6 @@ export function ShareGlyph({ size = 14 }: { size?: number }) {
   );
 }
 
-/** The small spinner the status card and the share panel share. */
 export function Spinner({ size = 3 }: { size?: 3 | 3.5 }) {
   return (
     <span
@@ -226,7 +207,6 @@ export function Spinner({ size = 3 }: { size?: 3 | 3.5 }) {
   );
 }
 
-/** The amber triangle a failure wears, the same one everywhere it appears. */
 export function Warning({ size = 12 }: { size?: number }) {
   return (
     <svg
@@ -256,11 +236,6 @@ export function PIcon({ d, size = 13 }: { d: string; size?: number }) {
   );
 }
 
-/**
- * A dark bubble 8px off the control, with a 300ms first-hover delay and a 300ms
- * warm window so neighbouring controls answer instantly. Rises with a slight
- * overshoot; closes on activation.
- */
 let tipWarmUntil = 0;
 
 export function Tip({
@@ -272,21 +247,10 @@ export function Tip({
   children: React.ReactNode;
   label: React.ReactNode;
   side?: "right" | "top";
-  /**
-   * Wrap the label at a fixed width: a tip is a few words, but a card can be a
-   * sentence someone typed.
-   */
   wide?: boolean;
 }) {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const bubbleRef = useRef<HTMLSpanElement | null>(null);
-  /**
-   * Where the label mounts. `position: fixed` escapes scrolling and overflow
-   * but not a mask, filter or transform, which draw fixed children through
-   * themselves; the rail's edge mask hid a row's card that way. So the label
-   * mounts at the shell's root, which sets the typeface and clips nothing. A
-   * modal draws above the shell, so a control inside one keeps its label there.
-   */
   const layerRef = useRef<Element | null>(null);
   const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -299,22 +263,12 @@ export function Tip({
     y: number;
   } | null>(null);
 
-  /**
-   * Nudges the label back on screen once measured. From the anchor alone it
-   * lands off the top in a top corner and past the right edge bottom right,
-   * where the widget lives. Corrections run before paint and converge: a pass
-   * that changes nothing returns null. The label is a dependency because it can
-   * change while open ("Show 2 variants" becomes the wider "Fold the variants
-   * away").
-   */
   useLayoutEffect(() => {
     const bubble = bubbleRef.current;
     const control = anchorRef.current?.firstElementChild;
 
     if (!tip || tip.out || !bubble || !control) return;
 
-    // Layout size, not the painted rect: the label enters at scale(0.8), so a
-    // mid-animation rect under-corrects. Transforms don't affect offsetWidth.
     const corrected = placeTip(
       tip,
       { height: bubble.offsetHeight, width: bubble.offsetWidth },
@@ -410,13 +364,6 @@ export function Tip({
   );
 }
 
-/**
- * The name, editable in place. Same type and line height as the title, with a
- * ring instead of a border so the row keeps its height. The caller owns layout
- * and shows the error. Submit and blur both commit but differ on refusal: a
- * submitted name stays correctable in place, while someone who clicked away
- * isn't dragged back.
- */
 export function RenameForm({
   error,
   initial,
@@ -431,8 +378,6 @@ export function RenameForm({
   onCommit: (value: string, via: "blur" | "submit") => void;
 }) {
   const cancelled = useRef(false);
-  // A refused submit leaves the form up, so the guard it raised comes down
-  // again or the corrected name would never commit on blur.
   useEffect(() => {
     if (error) cancelled.current = false;
   });
@@ -479,14 +424,12 @@ const TOAST_DOT = {
   success: "bg-emerald-300",
 } as const;
 
-/** How long the leaving animation runs; the toast holds its slot until then. */
 const TOAST_OUT_MS = 140;
 
 function ToastItem({ onDismiss, toast }: { onDismiss: () => void; toast: Toast }) {
   const [out, setOut] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  /** What is left of the toast's time, so a pause resumes instead of restarting. */
   const remaining = useRef(toast.ttl);
   const outTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -496,8 +439,6 @@ function ToastItem({ onDismiss, toast }: { onDismiss: () => void; toast: Toast }
     outTimer.current = setTimeout(onDismiss, TOAST_OUT_MS);
   };
 
-  // A toast with an undo mustn't expire under the cursor reaching for it, so
-  // hover or focus pauses its clock.
   const paused = hovered || focused;
   useEffect(() => {
     if (out || paused || remaining.current === null) return;
@@ -521,7 +462,6 @@ function ToastItem({ onDismiss, toast }: { onDismiss: () => void; toast: Toast }
     [],
   );
 
-  // Lighter than the rail, so a toast reads as something that arrived.
   return (
     <li
       className={`pointer-events-auto flex items-start gap-2.5 rounded-lg border border-white/10 bg-[#2E2E2E] px-3 py-2.5 shadow-xl shadow-black/40 ${
@@ -583,11 +523,6 @@ function ToastItem({ onDismiss, toast }: { onDismiss: () => void; toast: Toast }
   );
 }
 
-/**
- * Outcomes, stacked at the foot of the rail, off the design being judged and
- * beside the rows whose actions raised them. Newest at the bottom. With the
- * rail collapsed, the stack sits just clear of it.
- */
 export function Toasts({
   bottom,
   left,
@@ -614,7 +549,6 @@ export function Toasts({
   );
 }
 
-/** Shaped like the page it resolves into, so the wait reads as loading rather than breakage. */
 export function SkeletonOverlay({ loaded }: { loaded: boolean }) {
   if (loaded) return null;
 
@@ -633,7 +567,6 @@ export function SkeletonOverlay({ loaded }: { loaded: boolean }) {
           <div className="h-[420px] w-60 justify-self-center rounded-[2.5rem] bg-neutral-200 max-[900px]:hidden" />
         </div>
       </div>
-      {/* One diagonal band sweeps the skeleton, a shimmer in place of a pulse. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden motion-reduce:hidden">
         <div
           className="absolute inset-0 -translate-x-full animate-[leglas-skeleton-sweep_1.6s_ease-in-out_infinite]"
@@ -651,11 +584,6 @@ export function SkeletonOverlay({ loaded }: { loaded: boolean }) {
   );
 }
 
-/**
- * Where a branch's design will be until its checkout runs. A branch preview is
- * a full checkout, install and server, done when it's opened rather than for
- * every branch at startup; this covers the seconds between.
- */
 export function BranchOverlay({
   branch,
   onStart,
@@ -669,8 +597,6 @@ export function BranchOverlay({
     return <ErrorOverlay onReload={onStart} reason={state.reason} />;
   }
 
-  // `ready` never gets here, since the pane renders the design instead;
-  // narrowing on it keeps this honest if that changes.
   const line =
     state.status === "starting"
       ? {
@@ -696,7 +622,6 @@ export function BranchOverlay({
   );
 }
 
-/** Shown when a preview never loads: a quiet title, the reason, one affordance. */
 export function ErrorOverlay({ onReload, reason }: { onReload: () => void; reason: string }) {
   return (
     <div
@@ -718,12 +643,7 @@ export function ErrorOverlay({ onReload, reason }: { onReload: () => void; reaso
   );
 }
 
-/**
- * Words a site sent, shown as sent. Lines may break between words, never inside
- * one, so "frame-ancestors" isn't split at its hyphen.
- */
 function Quote({ text }: { text: string }) {
-  // Keyed by where each word starts: unique and stable while the text is.
   const words: { word: string; at: number }[] = [];
   let at = 0;
 
@@ -754,12 +674,6 @@ function QuotedLine({ className, words }: { className: string; words: Quoted }) 
   );
 }
 
-/**
- * A page that answered and refused framing. Nothing to reload, so the first
- * action is opening it in its own tab. The second is for a wrong answer: Leglas
- * asks without cookies, and a page may frame for a signed-in visitor, so the
- * reader can uncover the frame and see.
- */
 export function RefusedOverlay({
   headline,
   hint,
@@ -808,12 +722,6 @@ export function RefusedOverlay({
   );
 }
 
-/**
- * The marks of the agents Leglas can run. Claude and Cursor are the official
- * paths from simple-icons; the Codex mark is the product's own, in its app
- * icon's blue (sampled from OpenAI's icon) with a white prompt. Custom commands
- * get no mark.
- */
 export function BrandMark({ id, size = 14 }: { id: string; size?: number }) {
   const gid = useId();
 
@@ -856,8 +764,6 @@ export function BrandMark({ id, size = 14 }: { id: string; size?: number }) {
   }
 
   if (id === "custom") {
-    // No vendor to borrow from: a terminal prompt in the text colour says "your
-    // command" without posing as a brand.
     return (
       <svg
         aria-hidden="true"

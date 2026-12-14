@@ -10,7 +10,7 @@ import { installShutdown } from "./shutdown.js";
 
 type HandoffDeps = Parameters<ReturnType<typeof createHandoff>["handOff"]>[2];
 
-/** Wire the long-running CLI instance to its updater and signal handlers. */
+/** Wire the long-running CLI instance to its updater and signal handlers. @public */
 export async function startViewer(
   options: RunOptions & { cwd: string },
   deps: {
@@ -21,7 +21,7 @@ export async function startViewer(
     createUpdateService?: typeof createUpdateService;
     run?: typeof run;
     installShutdown?: typeof installShutdown;
-    /** Where a restart spawns and how either shutdown ends the process. */
+    /** Where a restart spawns and how either shutdown ends the process. @public */
     handoff?: HandoffDeps;
   },
 ): Promise<void> {
@@ -29,9 +29,7 @@ export async function startViewer(
 
   try {
     entry = (deps.realpath ?? realpathSync)(entry);
-  } catch {
-    // A removed cache entry must not prevent startup from the unresolved path.
-  }
+  } catch {}
 
   const updates = (deps.createUpdateService ?? createUpdateService)({
     version: deps.version,

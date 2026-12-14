@@ -2,26 +2,10 @@ import { useEffect, useId, useRef } from "react";
 
 import type { Mark } from "./lineage.js";
 
-/**
- * The light in a traced lineage. A slow current of the mark's colours runs down
- * the line all the time, faint enough to read as the line being alive. Every
- * few seconds a surge follows: a soft brightening a couple of rows long,
- * gathering at the root, splitting where the tree splits (it's a band of
- * height, not a point) and fading past the last row. Marks bloom as it passes.
- *
- * Both run off one clock shared by every trail, so a new lineage under the
- * pointer crossfades in at the same colour and beat. It's a few gradient
- * attributes per frame, so it costs almost nothing and stops with the tab. With
- * reduced motion the current stands still and nothing else is drawn.
- */
-
-/** One full sweep of the current's colours, in pixels. */
 const CYCLE = 320;
 
-/** How fast the current drifts down the line, in pixels a second. */
 const DRIFT = 22;
 
-/** The surge's height, and how long it takes to pass, in pixels a second before easing. */
 const SURGE = 240;
 
 const PACE = 150;
@@ -30,28 +14,19 @@ const SURGE_MIN_MS = 2600;
 
 const SURGE_MAX_MS = 5200;
 
-/** The quiet between surges, during which only the current moves. */
 const BETWEEN_MS = 2200;
 
-/** How long a mark takes to settle after the surge has passed it. */
 const BLOOM_MS = 900;
 
-/** Fading in on arrival and out on leaving, so a change of lineage is a crossfade. */
 const FADE_MS = 420;
 
-/**
- * The current's colours for one sweep (first and last match so it repeats
- * seamlessly) and the bloom tint. Ember, chosen over sixteen others.
- */
 export const PALETTE = {
   current: ["#FB7185", "#FB923C", "#F9A8D4", "#E879F9", "#FB7185"],
   bloom: "#FECDD3",
 } as const;
 
-/** A shared clock, so every trail on the page moves to the same beat. */
 const T0 = typeof performance !== "undefined" ? performance.now() : 0;
 
-/** Where the surge is at a point of its run: gathers, moves, settles. */
 function pace(t: number): number {
   const bezier = (a: number, b: number, u: number) =>
     3 * a * u * (1 - u) ** 2 + 3 * b * u ** 2 * (1 - u) + u ** 3;
@@ -77,14 +52,10 @@ export function Trail({
   still = false,
   width,
 }: {
-  /** Every edge of the traced lineage, as one path of many subpaths, in the rail's coordinates. */
   d: string;
   height: number;
-  /** The lineage has changed; fade this light out rather than dropping it. */
   leaving?: boolean;
-  /** The marks the lineage runs through, for the bloom as the surge passes each one. */
   marks: readonly Mark[];
-  /** Less motion was asked for: the current stands still and nothing surges or blooms. */
   still?: boolean;
   width: number;
 }) {
@@ -108,8 +79,6 @@ export function Trail({
     const marks = latest.current;
     const top = Math.min(...marks.map((mark) => mark.y));
     const bottom = Math.max(...marks.map((mark) => mark.y));
-    // The surge gathers above the first mark and drains below the last, so it
-    // never switches on or off mid-line.
     const from = top - SURGE;
     const to = bottom + SURGE;
     const run = Math.min(SURGE_MAX_MS, Math.max(SURGE_MIN_MS, ((to - from) / PACE) * 1000));
@@ -119,18 +88,14 @@ export function Trail({
 
     const draw = (now: number) => {
       const t = Math.max(0, now - T0);
-      // The current: one repeating sweep, drifting down.
       const phase = (t / 1000) * DRIFT;
       flow.setAttribute("y1", `${phase % CYCLE}`);
       flow.setAttribute("y2", `${(phase % CYCLE) + CYCLE}`);
-      // The surge: a band of height moving down the lineage on the shared beat.
       const at = t % period;
       const inRun = at < run;
       const centre = from + (to - from) * (inRun ? pace(at / run) : 1);
       band.setAttribute("y1", `${centre - SURGE / 2}`);
       band.setAttribute("y2", `${centre + SURGE / 2}`);
-      // No hard edge in time either: it fades up as it gathers and down as it
-      // drains.
       const rise = Math.min(1, at / 500);
       const fall = Math.min(1, Math.max(0, (run - at) / 700));
       layer.setAttribute("opacity", `${inRun ? Math.min(rise, fall).toFixed(3) : "0"}`);

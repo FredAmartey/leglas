@@ -2,10 +2,6 @@ import { describe, expect, test } from "vitest";
 
 import { BADGE_CSS, NEXT_BADGE_CSS } from "./overlays.js";
 
-/**
- * An error overlay is the app saying it's broken; hiding one would let a stale
- * or blank preview pass as healthy.
- */
 const ERROR_SURFACES = [
   "vite-error-overlay",
   "nextjs-portal",
@@ -32,8 +28,6 @@ describe("BADGE_CSS", () => {
 
 describe("NEXT_BADGE_CSS", () => {
   test("targets only the dev tools indicator inside the portal, never the portal or its modal", () => {
-    // The portal hosts both the badge and the error modal, so only this child
-    // is hidden, never the host, and no wildcard reaches the modal.
     expect(NEXT_BADGE_CSS).toContain("#devtools-indicator");
     expect(NEXT_BADGE_CSS).not.toContain("nextjs-portal");
     expect(NEXT_BADGE_CSS).not.toContain("*");

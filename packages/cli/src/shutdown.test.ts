@@ -20,8 +20,6 @@ function target() {
 
 describe("installShutdown", () => {
   test("handles every signal a terminal routinely sends, SIGHUP included", () => {
-    // SIGHUP is what closing the terminal sends. Unhandled, Node exits without
-    // the shutdown and orphans the capture browser.
     expect(SHUTDOWN_SIGNALS).toContain("SIGHUP");
 
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -36,8 +34,6 @@ describe("installShutdown", () => {
   });
 
   test("a second signal does not start a second shutdown", async () => {
-    // A second Ctrl-C, or SIGHUP chasing SIGTERM as the terminal tears down.
-    // Stopping twice would close a browser mid-close.
     const stop = vi.fn(async () => {});
     const listening = target();
     const shutdown = installShutdown(stop, listening);

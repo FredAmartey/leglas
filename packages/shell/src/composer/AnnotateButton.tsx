@@ -1,16 +1,11 @@
 import { Tip } from "../ui/kit.js";
 
-/**
- * The non-keystroke way into annotating, and the count that says pins remain
- * after leaving the mode.
- */
 export function AnnotateButton({
   annotating,
   count,
   onToggle,
 }: {
   annotating: boolean;
-  /** Notes on the active direction that have not been sent yet. */
   count: number;
   onToggle: () => void;
 }) {
