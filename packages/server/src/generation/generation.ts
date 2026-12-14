@@ -678,6 +678,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
     if (running) await running.stop();
     await restore(slot);
 
+    // SAFETY: Late cleanup from the previous attempt must leave the retry stoppable.
     if (running !== undefined && live.runs.get(slot.key) === running) live.runs.delete(slot.key);
   };
 

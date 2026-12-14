@@ -953,7 +953,6 @@ describe("the ceiling on viewer traffic", () => {
   });
 
   test("sheds a request that waited out its budget", async () => {
-    //
     let arrived = 0;
 
     const share = await shareWith(

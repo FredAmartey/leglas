@@ -856,6 +856,7 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
         continue;
       }
 
+      // SAFETY: A link may have been revoked while the request was waiting.
       if (!share.grants.has(grantId)) {
         refuse(next.req, next.res, "revoke");
         continue;
@@ -1186,6 +1187,7 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
       }
 
       if (stops !== stopsAtStart) {
+        // SAFETY: A stop during startup must close the newly bound listener.
         await new Promise<void>((resolve) => server.close(() => resolve()));
 
         return { ok: false, status: 409, error: "Sharing was stopped while it was starting." };

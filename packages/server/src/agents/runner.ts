@@ -394,6 +394,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     lines: readonly string[],
   ): Promise<void> => {
     await markFailed(options.cwd, request.id, failure).catch(() => {});
+    // SAFETY: The queue write must finish before readers see the failure in memory.
     failed.add(request.id);
 
     if (failure.code === "cancelled") {
@@ -433,6 +434,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       spawned: false,
     };
 
+    // SAFETY: Stop must work during startup, before a child process exists.
     active = current;
     activeAgent = resolved.agent;
 
@@ -506,6 +508,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       try {
         child = persistent !== null ? await startPersistent() : spawnAgent();
       } catch (error) {
+        // SAFETY: Falling back after a silence timeout could repeat the same request.
         if (current.silenced) return silent();
 
         if (current.cancelled || stopped || controller.signal.aborted) return cancelled();
@@ -683,7 +686,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
 
       let failure = verdict();
 
-      //
       if (
         !(outcome.ok && outcome.code === 0) &&
         resolved.resumed &&
@@ -834,6 +836,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
   const cancel = (id?: string): boolean => {
     if (active === null || active.cancelled || active.silenced) return false;
 
+    // SAFETY: A delayed stop must never cancel the next request.
     if (id !== undefined && active.requestId !== id) return false;
     const current = active;
     current.cancelled = true;

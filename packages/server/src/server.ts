@@ -1456,7 +1456,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 200, { framable: true });
         }
 
-        //
         const embedder = `http://${req.headers.host ?? "localhost"}${LEGLAS_PREFIX}/`;
 
         sendJson(res, 200, await checkFraming(preview.url, embedder));

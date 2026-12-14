@@ -333,7 +333,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       throw new Error(`The page did not load: the app answered HTTP ${documentStatus}.`);
     }
 
-    //
     const until = Date.now() + 2_000;
     let waitedForScript: number | null = null;
 
@@ -367,7 +366,6 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
       waitedForScript = latestScript;
     }
 
-    //
     await bounded(
       page.send("Runtime.evaluate", {
         expression: `(async () => {

@@ -1531,7 +1531,6 @@ export function Shell({
   };
 
   const [health, setHealth] = useState<HealthState>(INITIAL_HEALTH);
-  //
   const appPanes = new Set(previews.filter(needsDevServer).map((preview) => preview.title));
   const needsApp = appPanes.size > 0;
 
@@ -1851,7 +1850,6 @@ export function Shell({
     return () => document.removeEventListener("visibilitychange", onChange);
   }, []);
 
-  //
   const scanIdentities = new Map(
     previews.map((preview) => [preview.title, paneIdentityFor(preview.title)]),
   );

@@ -59,6 +59,7 @@ async function logDecision(cwd: string, logDir: string, input: LogInput, work: s
   const first = composeEntry(input);
   const captures = [];
 
+  // SAFETY: Do not publish the decision until all files are ready.
   for (const picture of first.pictures) {
     const source = join(cwd, picture.from);
 

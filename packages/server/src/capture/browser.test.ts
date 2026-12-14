@@ -667,7 +667,6 @@ describe("reapOrphanedBrowsers", () => {
   };
 
   test("closes an orphan through the endpoint only its own browser answers", async () => {
-    //
     const live = socket();
 
     const { reaped, removed } = await reap({

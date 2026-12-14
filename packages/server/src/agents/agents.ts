@@ -168,7 +168,6 @@ export const KNOWN_AGENTS = {
       _effort: AgentEffort | null = null,
       _images: readonly string[] = [],
     ): string[] => ["-p", prompt, "--trust"],
-    //
     resumeArgs: (
       sessionId: string,
       prompt: string,

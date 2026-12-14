@@ -177,6 +177,7 @@ let writing: Promise<unknown> = Promise.resolve();
 
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
   const next = writing.then(work, work);
+  // SAFETY: One failed edit must not prevent later notes from being saved.
   writing = next.then(
     () => undefined,
     () => undefined,

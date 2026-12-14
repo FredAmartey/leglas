@@ -52,7 +52,6 @@ export function App() {
         return readJson<ConfigPayload>(response);
       });
 
-    //
     const stop = startPoll(
       (signal) =>
         read(signal)
