@@ -39,7 +39,7 @@ path a change request takes from the interface to an agent and back.
 
 ## Comments in code
 
-See [Engineering decisions](docs/engineering-decisions.md) for the constraints behind these checks, the code they affect and the tests to run.
+See [Engineering decisions](ENGINEERING.md) for the constraints behind these checks, the code they affect and the tests to run.
 
 Use names, types and tests to explain new code. `pnpm lint` rejects new
 prose comments. Keep legal notices, required tool directives, type annotations
