@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   MAX_W,
@@ -12,6 +12,7 @@ import {
 } from "./prefs.js";
 import { ancestry, lineageRail, reorderAmongSiblings, widestLane } from "./lineage/lineage.js";
 import { railInsets } from "./lineage/Gutter.js";
+import { searchDirections, rankedFamilies } from "./rail/match-directions.js";
 import { copyText } from "./ui/clipboard.js";
 import { resolveKey } from "./keymap.js";
 import { checkName } from "./naming.js";
@@ -42,6 +43,8 @@ export type ShellStateProps = {
   onLocalDeleted?: (() => void) | undefined;
   previews: readonly Preview[];
   project: string;
+  onCommands?: (() => void) | undefined;
+  onPair?: (() => void) | undefined;
   /** Invoked by the compare shortcut; the split itself lives in the shell. */
   onToggleSplit?: (() => void) | undefined;
   /** Invoked by the help shortcut; the overlay lives in the shell. */
@@ -67,6 +70,8 @@ export function useShellState({
   onLocalDeleted,
   previews,
   project,
+  onCommands,
+  onPair,
   onToggleSplit,
   onToggleHelp,
   onToggleTools,
@@ -116,6 +121,8 @@ export function useShellState({
   const nested = typeof window !== "undefined" && window.self !== window.top;
   const [mounted, setMounted] = useState<readonly string[]>(() => [start.active]);
   const [query, setQueryRaw] = useState("");
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
   /**
    * Folds made during a search, scoped to it. Starting empty lets a fresh query
    * reveal folded variants, and folding here leaves the saved preference alone:
@@ -126,6 +133,7 @@ export function useShellState({
   const setQuery = (value: string) => {
     // A new query is a new search; folds made against the old one are stale.
     setSearchFolded((current) => (current.length ? [] : current));
+    setCursor(null);
     setQueryRaw(value);
   };
 
@@ -250,18 +258,12 @@ export function useShellState({
     }).catch(() => {});
   };
 
-  const matches = (title: string) => {
-    if (!query.trim()) return true;
-    const needle = query.toLowerCase();
-    const preview = byTitle.get(title);
+  const hits = useMemo(
+    () => (query.trim() ? searchDirections(previews, prefs.renames, query) : null),
+    [previews, prefs.renames, query],
+  );
 
-    return (
-      displayName(title).toLowerCase().includes(needle) ||
-      title.toLowerCase().includes(needle) ||
-      (preview?.note ?? "").toLowerCase().includes(needle) ||
-      (preview?.tags ?? []).some((tag) => tag.toLowerCase().includes(needle))
-    );
-  };
+  const matches = (title: string) => !hits || hits.has(title);
 
   const pendingRemoval = new Set(unregistered?.previews === previews ? unregistered.titles : []);
   const deleted = new Set(prefs.deleted);
@@ -285,7 +287,7 @@ export function useShellState({
   // match reveals a folded variant and the fold control works on what's shown.
   // Computed from visible titles, so hiding a direction promotes its variants
   // to roots.
-  const searching = query.trim() !== "";
+  const searching = hits !== null;
   const foldedNow = searching ? searchFolded : prefs.collapsedFamilies;
 
   const basedOnMap = new Map(
@@ -294,7 +296,9 @@ export function useShellState({
     ),
   );
 
-  const showing = ordered.filter((title) => !prefs.hidden.includes(title) && matches(title));
+  const available = ordered.filter((title) => !prefs.hidden.includes(title));
+  const showing = available.filter(matches);
+  const parents = rankedFamilies(showing, basedOnMap, hits);
 
   const {
     rows,
@@ -302,11 +306,14 @@ export function useShellState({
     parents: railParents,
     children: railChildren,
     roots: railRoots,
-  } = lineageRail(showing, basedOnMap, new Set([...foldedNow, ...dragFolded]));
+  } = lineageRail(showing, parents, new Set([...foldedNow, ...dragFolded]));
+
+  const searchTarget =
+    searching && searchFocused ? (cursor && rows.includes(cursor) ? cursor : rows[0]) : undefined;
 
   // Card starts are measured with every family open, so neither a fold nor a
   // drag's folding moves a card sideways.
-  const insets = railInsets(lineageRail(showing, basedOnMap, new Set()).meta);
+  const insets = railInsets(lineageRail(showing, parents, new Set()).meta);
 
   /** Move a direction among its siblings; see reorderAmongSiblings. */
   const reorderAmong = (title: string, before: string | null, siblings: readonly string[]) =>
@@ -341,7 +348,7 @@ export function useShellState({
   const parentOf = (title: string) => byTitle.get(title)?.basedOn ?? null;
 
   /** Rows that would show if the search were cleared, for the empty state. */
-  const visibleCount = ordered.filter((title) => !prefs.hidden.includes(title)).length;
+  const visibleCount = available.length;
 
   /**
    * Puts a removed direction back in its own slot (removal leaves order alone),
@@ -541,7 +548,10 @@ export function useShellState({
       // nothing.
       if (viewer !== undefined && (action.kind === "request" || action.kind === "note")) return;
 
-      if (action.kind === "search" || action.kind === "request") {
+      if (action.kind === "commands") {
+        event.preventDefault();
+        onCommands?.();
+      } else if (action.kind === "search" || action.kind === "request") {
         event.preventDefault();
         setPrefs((current) => (current.collapsed ? { ...current, collapsed: false } : current));
         // Both fields live in the rail, and a collapsed rail is inert and
@@ -549,6 +559,8 @@ export function useShellState({
         // commits wide again. A timer would race that and may not run in a
         // background window.
         setFocusing({ target: action.kind, nonce: focusNonce.current++ });
+      } else if (action.kind === "pair") {
+        if (!event.repeat && !event.isComposing) onPair?.();
       } else if (action.kind === "split") {
         event.preventDefault();
         onToggleSplit?.();
@@ -615,6 +627,8 @@ export function useShellState({
   }, [
     active,
     rows.join("|"),
+    onCommands,
+    onPair,
     onToggleSplit,
     onToggleHelp,
     onToggleTools,
@@ -685,6 +699,12 @@ export function useShellState({
   const copyLink = (title: string) => copy(title, "link");
   const copyReference = (title: string) => copy(title, "reference");
 
+  // Each memoized button needs the latest handlers after a rename or reorder.
+  const ownerActions = useRef({ copyLink, copyReference, hide, startRename });
+  useLayoutEffect(() => {
+    ownerActions.current = { copyLink, copyReference, hide, startRename };
+  });
+
   // Pointer capture keeps moves routed to the handle even over the preview
   // iframe, a separate document that swallows pointer events.
   const onHandlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -725,6 +745,7 @@ export function useShellState({
 
   return {
     active,
+    available,
     /** The right pane a link asked for when the shell loaded, or null. */
     linkedCompare: start.compare,
     ancestryOf,
@@ -745,9 +766,14 @@ export function useShellState({
     localTitles: pendingRemoval.size === 0 ? localTitles : [],
     markLoaded,
     matches,
+    searchDetail: (title: string) => hits?.get(title)?.detail,
+    searchTarget,
+    setCursor,
+    setSearchFocused,
     nested,
     notify,
     onHandlePointerDown,
+    ownerActions,
     panes,
     prefs,
     railChildren,

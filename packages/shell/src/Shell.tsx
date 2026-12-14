@@ -57,6 +57,7 @@ import { useShellState } from "./useShellState.js";
 import { readLink } from "./link.js";
 import { provenanceLine, provenanceOf } from "./lineage/provenance.js";
 import { AnnotateLayer } from "./annotate/AnnotateLayer.js";
+import { useChangeDraft } from "./agents/useChangeDraft.js";
 import { ReferenceStrip } from "./references/ReferenceStrip.js";
 import { uploadReference } from "./references/references-api.js";
 import {
@@ -122,6 +123,7 @@ import {
   slotsByTitle,
   surfaceOf,
   type GenerationJob,
+  type GenerationSlot,
   type SlotView,
 } from "./generation/generation.js";
 import { useGeneration } from "./generation/useGeneration.js";
@@ -129,15 +131,20 @@ import { AnnotateButton } from "./composer/AnnotateButton.js";
 import { AttachButton } from "./composer/AttachButton.js";
 import { ModeChip } from "./composer/ModeChip.js";
 import { SendButton } from "./composer/SendButton.js";
+import "./stage/build-surface.css";
+import { BuildStatus } from "./stage/BuildStatus.js";
 import { Pane } from "./stage/Pane.js";
 import { EndSessionDialog, useSessionCheck } from "./stage/EndSessionDialog.js";
+import { Commands, type Command } from "./stage/Commands.js";
 import { ToolsPopover } from "./stage/ToolsPopover.js";
 import { FONTS } from "./ui/fonts.js";
 import { HelpOverlay } from "./HelpOverlay.js";
 import { DeleteDirectionsDialog } from "./rail/DeleteDirectionsDialog.js";
 import type { Drag, DragMeta } from "./rail/drag.js";
 import { RailHeader } from "./rail/Header.js";
+import { FirstComparison } from "./rail/FirstComparison.js";
 import { RailRow, type RowSlot } from "./rail/Row.js";
+import { SwapSides } from "./stage/SwapSides.js";
 import { Search } from "./rail/Search.js";
 import { ViewerBanner } from "./share/ViewerBanner.js";
 import { isString } from "./json.js";
@@ -226,7 +233,12 @@ export function Shell({
 }) {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const requestRef = useRef<HTMLTextAreaElement | null>(null);
+  const pairRef = useRef<(() => void) | null>(null);
+  const onPair = useCallback(() => pairRef.current?.(), []);
   const splitRef = useRef<(() => void) | null>(null);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [held, setHeld] = useState<readonly [string, string] | null>(null);
+  const onCommands = useCallback(() => setCommandsOpen(true), []);
   const [helpOpen, setHelpOpen] = useState(false);
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt | null>(null);
   const [mcpConnectOpen, setMcpConnectOpen] = useState(false);
@@ -250,6 +262,8 @@ export function Shell({
     onLocalDeleted,
     previews,
     project,
+    onCommands,
+    onPair,
     onToggleSplit,
     onToggleHelp,
     onToggleTools,
@@ -258,7 +272,8 @@ export function Shell({
     onToggleNote: viewer === undefined ? onToggleNote : undefined,
     // While the keymap is showing it's the subject, not a way to drive what's
     // behind it. ? still closes it.
-    suspended: helpOpen || deletePrompt !== null || mcpConnectOpen || session.check !== null,
+    suspended:
+      commandsOpen || helpOpen || deletePrompt !== null || mcpConnectOpen || session.check !== null,
     viewer: viewer === undefined ? undefined : { layout: viewer.layout },
     link,
   });
@@ -491,14 +506,8 @@ export function Shell({
   // still does the work, since it knows the codebase. It sits under the rail,
   // where the highlighted row above it is the direction it means, not in the
   // tools popover among preferences.
-  const [intent, setIntent] = useState("");
-  /**
-   * Whether the next change forks or rewrites. Variant every session, not
-   * remembered: only one of the two can be undone, so a fresh window starts
-   * safe. The chip by send shows which is armed.
-   */
-  const [mode, setMode] = useState<"variant" | "replace">("variant");
-  const [sending, setSending] = useState(false);
+  const draft = useChangeDraft(project, st.previewFor(st.active), viewing);
+  const { intent, setIntent, mode, setMode, references, setReferences, sending } = draft;
 
   // The composer's second use: taking a brief to build a set. Its own draft, so
   // switching never loses either text.
@@ -521,9 +530,18 @@ export function Shell({
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set());
   /** The ending of a set the person dismissed; a later ending of the same set shows again. */
   const [dismissedEnding, setDismissedEnding] = useState<string | null>(null);
-  /** A set shown whole on the stage, and the direction that was there when it opened. */
-  const [grid, setGrid] = useState<{ job: string; from: string } | null>(null);
-  const { jobs, noteJob } = useGeneration(buildEnabled);
+
+  // A local submit owns the canvas until the user leaves, even if the request
+  // hasn't returned its job id yet. Background jobs never take the stage.
+  const [grid, setGrid] = useState<{ job: string | null; from: string; live?: boolean } | null>(
+    null,
+  );
+
+  const showBuildStatus =
+    buildEnabled ||
+    (!viewing && previews.some((p) => p.local && p.note && p.url.startsWith("/?v-")));
+
+  const { jobs, noteJob } = useGeneration(showBuildStatus);
   const slotViews = useMemo(() => slotsByTitle(jobs), [jobs]);
   // A retry or new idea can restart an older set; the running one leads, and
   // with nothing running the card shows whichever ended last.
@@ -588,26 +606,59 @@ export function Shell({
     return view !== undefined && isSlotOf(st.urlFor(title), view) ? view : undefined;
   };
 
-  // A set shown whole, one cell per ready direction. It lasts while the
-  // direction on stage when it opened stays there: picking any row ends it.
+  // Picking another direction leaves the set, even while the plan is in flight.
   // Cleared during render, since every stage change passes through here.
   if (grid !== null && grid.from !== st.active) setGrid(null);
 
-  /** A set's finished directions that are still on the rail: what showing it whole shows. */
-  const shownWhole = (job: GenerationJob | undefined): string[] =>
-    job === undefined
-      ? []
-      : job.slots.flatMap((slot) =>
-          slot.state === "ready" && slotFor(slot.title) !== undefined ? [slot.title] : [],
-        );
+  const onRail = (slot: GenerationSlot) =>
+    slotFor(slot.title)?.slot === slot && st.available.includes(slot.title);
 
   const gridSet =
     grid !== null && grid.from === st.active ? jobs.find((job) => job.id === grid.job) : undefined;
 
-  const gridTitles = shownWhole(gridSet);
-  const cardWhole = shownWhole(cardJob ?? undefined);
+  const hasPage = (slot: GenerationSlot) =>
+    slot.state === "ready" ||
+    (slot.draft === true && (slot.state === "building" || slot.state === "checking"));
 
-  const gridding = gridTitles.length >= 2;
+  const titlesFor = (job: GenerationJob, live = false) =>
+    job.slots.flatMap((slot) =>
+      (live ? hasPage(slot) || slot.writing : slot.state === "ready") && onRail(slot)
+        ? [slot.title]
+        : [],
+    );
+
+  const [errored, setErrored] = useState<Record<string, boolean>>({});
+  const [reloadTick, setReloadTick] = useState<Record<string, number>>({});
+
+  const previousMounted = useRef(new Map<string, string>());
+
+  const paneIdentityFor = (title: string) => {
+    const view = showBuildStatus ? slotFor(title) : undefined;
+    const identity = previewIdentity(title, st.urlFor(title), reloadTick[title] ?? 0);
+
+    // Re-arm the frame watcher when a placeholder gives way to a real document.
+    return view && !hasPage(view.slot) ? `pending:${identity}` : identity;
+  };
+
+  const paneLoaded = (title: string) => {
+    const identity = paneIdentityFor(title);
+
+    return previousMounted.current.get(title) === identity && st.isLoaded(title, identity);
+  };
+
+  // A draft passed the server check, but its local frame still has to paint.
+  // Load it off stage so the previous page stays in place until then.
+  const incoming = gridSet ? titlesFor(gridSet, grid?.live) : [];
+
+  const gridTitles = incoming.filter(
+    (title) =>
+      slotFor(title)?.slot.writing ||
+      !slotFor(title)?.slot.draft ||
+      errored[title] ||
+      paneLoaded(title),
+  );
+
+  const gridding = gridTitles.length >= (grid?.live ? 1 : 2);
 
   // Variations need a direction on a surface with a file to start from, so one
   // being built or failed has nothing to offer. With a set shown whole, its
@@ -636,6 +687,64 @@ export function Shell({
       onRetry: () => actOnGeneration(key, mark, () => retryDirection(job.id, slot.key)),
       onStop: () => actOnGeneration(key, mark, () => stopGeneration(job.id, slot.key)),
     };
+  };
+
+  const generationAction = (job: GenerationJob) => {
+    const showing = gridding && gridSet?.id === job.id;
+
+    if (showing && grid?.live) return { label: "Back", run: () => setGrid(null) };
+
+    if (isRunning(job) && !showing && titlesFor(job, true).length > 0) {
+      return {
+        label: "View build",
+        run: () => setGrid({ job: job.id, from: st.active, live: true }),
+      };
+    }
+
+    const cardWhole = titlesFor(job);
+    const first = cardWhole[0];
+
+    if (cardWhole.length >= 2) {
+      return {
+        label: showing ? "Show one" : `Compare all ${cardWhole.length}`,
+        pressed: showing,
+        run: () => setGrid(showing ? null : { from: st.active, job: job.id }),
+      };
+    }
+
+    if (first !== undefined && (gridding || first !== st.active)) {
+      return {
+        label: `Open ${st.displayName(first)}`,
+        run: () => {
+          setGrid(null);
+          st.setActive(first);
+        },
+      };
+    }
+
+    if (
+      !isRunning(job) &&
+      job.slots.length === 0 &&
+      !briefing &&
+      !starting &&
+      brief === "" &&
+      surfaces.includes(job.surface) &&
+      (job.basedOn === null || (job.basedOn === likeTitle && activeSurface === job.surface))
+    ) {
+      return {
+        label: "Edit brief",
+        run: () => {
+          setBrief(job.brief);
+          setBriefCount(job.count);
+          setPickedSurface(job.surface);
+          setBriefLike(job.basedOn !== null);
+          setBriefOpen(true);
+          window.requestAnimationFrame(() => requestRef.current?.focus());
+        },
+      };
+    }
+
+    return null;
   };
 
   const rowSlot = (title: string): RowSlot | null => {
@@ -732,6 +841,7 @@ export function Shell({
 
     if ((value === "" && briefBase === null) || buildSurface === null || starting) return;
     setStarting(true);
+    setGrid({ job: null, from: st.active, live: true });
     void startGeneration({
       surface: buildSurface,
       brief: value,
@@ -740,18 +850,20 @@ export function Shell({
     })
       .then((job) => {
         noteJob(job);
+        setGrid((current) => (current?.job === null ? { ...current, job: job.id } : current));
         setBrief("");
         setBriefOpen(false);
         setDismissedEnding(null);
       })
-      .catch((error) =>
+      .catch((error) => {
+        setGrid((current) => (current?.job === null ? null : current));
         st.notify({
           kind: "generation",
           message: error instanceof Error ? error.message : String(error),
           tone: "danger",
           ttl: TOAST_TTL.action,
-        }),
-      )
+        });
+      })
       .finally(() => setStarting(false));
   };
 
@@ -760,7 +872,6 @@ export function Shell({
    * only names ids and the strip shows which landed. File objects wait in a
    * ref, so a failed draft can retry with its bytes.
    */
-  const [references, setReferences] = useState<ReferenceDraft[]>([]);
   const referenceFiles = useRef(new Map<string, File>());
   const referenceInputRef = useRef<HTMLInputElement | null>(null);
   // A drag is counted in and out, not flagged: entering a child fires leave on
@@ -768,7 +879,7 @@ export function Shell({
   const [dropping, setDropping] = useState(false);
   const dropDepth = useRef(0);
 
-  const uploadReferenceDraft = useCallback((key: string, file: File) => {
+  const uploadReferenceDraft = (key: string, file: File) => {
     referenceFiles.current.set(key, file);
     setReferences((current) =>
       current.map((draft) =>
@@ -788,7 +899,7 @@ export function Shell({
           ),
         ),
       );
-  }, []);
+  };
 
   const attachReferences = (files: readonly File[]) => {
     if (st.active === null || sending) return;
@@ -820,6 +931,7 @@ export function Shell({
   };
 
   const removeReference = (key: string) => {
+    if (sending) return;
     referenceFiles.current.delete(key);
     const leaving = references.find((draft) => draft.key === key);
 
@@ -833,11 +945,12 @@ export function Shell({
     if (file !== undefined) uploadReferenceDraft(key, file);
   };
 
-  const clearReferences = () => {
-    referenceFiles.current.clear();
+  const releaseReferences = () => {
+    for (const image of references) {
+      referenceFiles.current.delete(image.key);
 
-    for (const draft of references) URL.revokeObjectURL(draft.url);
-    setReferences([]);
+      if (image.url) URL.revokeObjectURL(image.url);
+    }
   };
 
   const [pickingAgent, setPickingAgent] = useState<string | null>(null);
@@ -869,6 +982,13 @@ export function Shell({
   // One white/6% panel behind the hovered row that eases between rows. The
   // active row has its own surface, so this is hover only.
   const listRef = useRef<HTMLUListElement | null>(null);
+  const searchIndex = st.searchTarget === undefined ? -1 : st.rows.indexOf(st.searchTarget);
+  useLayoutEffect(() => {
+    if (searchIndex < 0) return;
+    listRef.current
+      ?.querySelector<HTMLElement>("[data-search-target]")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [searchIndex, st.searchTarget]);
   const [glow, setGlow] = useState({ height: 0, left: 0, on: false, top: 0 });
 
   // The glow covers the card, which starts past the lineage gutter, not the
@@ -1285,7 +1405,6 @@ export function Shell({
   // own hover states.
   const busy = st.resizing || dragging || widgetDragging;
 
-  const [errored, setErrored] = useState<Record<string, boolean>>({});
   /** Absolute-URL pages that refused to be framed, by title. */
   const [refused, setRefused] = useState<Record<string, FrameRefusal>>({});
   /**
@@ -1293,8 +1412,6 @@ export function Shell({
    * cookies, so this overrules it, for the session only.
    */
   const framesAnyway = useRef(new Set<string>());
-  const [reloadTick, setReloadTick] = useState<Record<string, number>>({});
-
   // Flipping shows a difference over time; a split shows it at once, for the
   // last two contenders. A comparison share opens as the comparison: the
   // sharer's pair side by side.
@@ -1320,34 +1437,119 @@ export function Shell({
     }
   }
 
-  const previousRef = useRef<string | null>(null);
-  useEffect(() => {
-    // Cleanup runs just before the next change, so this holds the previously
-    // viewed direction.
-    return () => {
-      previousRef.current = st.active;
-    };
-  }, [st.active]);
+  const [continuity] = useState(
+    () => !viewing && window.localStorage.getItem("leglas:continuity") !== "off",
+  );
 
-  splitRef.current = () => {
-    if (!split && compare !== null) setComparePin(compare);
+  const [visit, setVisit] = useState<{ active: string; previous: string | null }>({
+    active: st.active,
+    previous: null,
+  });
 
-    if (compare !== null || split) setSplit((current) => !current);
-  };
+  if (visit.active !== st.active) setVisit({ active: st.active, previous: visit.active });
+
+  if (held && (!st.available.includes(held[0]) || !st.available.includes(held[1]))) setHeld(null);
 
   const compare = nextCompare({
     active: st.active,
-    previous: previousRef.current,
+    previous: visit.previous,
     pinned: comparePin,
     parent: st.parentOf(st.active),
-    rows: st.rows,
+    rows: st.available,
   });
 
-  const visible = gridding ? gridTitles : paneTitles({ active: st.active, compare, split });
+  const compareWith = (title: string) => {
+    setGrid(null);
+    setComparePin(title);
+    setSplit(true);
+  };
+
+  const focusPane = (title: string) => {
+    const partner = title === st.active ? compare : st.active;
+    setVisit({ active: title, previous: partner });
+    st.setActive(title);
+    setComparePin(partner);
+    setSplit(false);
+  };
+
+  const showPair = (left: string, right: string) => {
+    st.setActive(left);
+    compareWith(right);
+    setWidgetOpen(false);
+  };
+
+  const swapSides =
+    continuity && split && !gridding && compare !== null
+      ? () => showPair(compare, st.active)
+      : null;
+
+  const toggleHold = () => {
+    setWidgetOpen(false);
+
+    if (held) {
+      setHeld(null);
+      setVisit({ active: st.active, previous: null });
+      st.notify({
+        kind: "pair",
+        message: "Comparison released",
+        tone: "info",
+        ttl: TOAST_TTL.plain,
+      });
+    } else if (compare !== null) {
+      setHeld([st.active, compare]);
+      st.notify({
+        kind: "pair",
+        message: `Holding ${st.displayName(st.active)} and ${st.displayName(compare)}`,
+        tone: "info",
+        ttl: TOAST_TTL.plain,
+      });
+    }
+  };
+
+  const returnToPair =
+    continuity && held && (!swapSides || held[0] !== st.active || held[1] !== compare)
+      ? () => showPair(...held)
+      : null;
+
+  useLayoutEffect(() => {
+    splitRef.current = () => {
+      if (split) focusPane(st.active);
+      else if (compare !== null) compareWith(compare);
+    };
+
+    pairRef.current = held ? returnToPair : swapSides ? toggleHold : null;
+  });
+
+  const pairActions: Command[] = [];
+
+  if (swapSides) pairActions.push({ label: "Swap sides", run: swapSides });
+
+  if (returnToPair)
+    pairActions.push({ label: "Return to held pair", detail: "H", run: returnToPair });
+
+  if (held) pairActions.push({ label: "Release comparison pair", run: toggleHold });
+  else if (swapSides)
+    pairActions.push({ label: "Hold comparison pair", detail: "H", run: toggleHold });
+
+  const previousPanes = paneTitles({ active: st.active, compare, split });
+  const visible = gridding ? gridTitles : previousPanes;
+
+  const solo =
+    grid?.live && gridSet?.count === 1 && gridSet.slots[0]?.state === "ready"
+      ? gridTitles[0]
+      : undefined;
+
+  if (solo !== undefined) {
+    setGrid(null);
+    setSplit(false);
+    st.setActive(solo);
+  }
+
   const gridLayout = gridding ? setLayout(visible.length) : { columns: visible.length, rows: 1 };
+
   // Escape leaves a set shown whole, unless something nearer the key took it.
   useEffect(() => {
-    if (!gridding) return;
+    if (grid === null) return;
 
     const leave = (event: KeyboardEvent) => {
       // A popover, modal or focused field takes Escape first, whichever
@@ -1355,7 +1557,7 @@ export function Shell({
       const nearer =
         document.activeElement instanceof Element &&
         document.activeElement.closest(
-          'dialog[open], [role="dialog"], [role="alertdialog"], input, textarea',
+          'dialog[open], [role="dialog"], [role="alertdialog"], input, textarea:not([disabled])',
         ) !== null;
 
       if (event.key === "Escape" && !event.defaultPrevented && !nearer) setGrid(null);
@@ -1364,32 +1566,52 @@ export function Shell({
     window.addEventListener("keydown", leave);
 
     return () => window.removeEventListener("keydown", leave);
-  }, [gridding]);
+  }, [grid]);
 
   /** Where each direction on the stage sits, left to right. */
   const stagePlace = new Map(visible.map((title, index) => [title, index]));
   const splitting = visible.length > 1;
-  // Only the visible stage stays alive. An exported app can carry a full client
-  // runtime, so keeping every opened direction multiplies memory and network
-  // for nothing visible.
-  const mounted = visible;
-  const previousMounted = useRef(new Map<string, string>());
+  // Only an explicit hold may load another page. A quick switch can reuse
+  // one local preview that was already here, never a changed or removed one.
+  const last = visit.previous;
+  const wanted = new Set(visible);
 
-  const paneIdentityFor = (title: string) =>
-    previewIdentity(title, st.urlFor(title), reloadTick[title] ?? 0);
+  if (!viewing) {
+    if (grid?.live) for (const title of incoming) wanted.add(title);
 
-  const paneLoaded = (title: string) => {
-    const identity = paneIdentityFor(title);
+    if (gridding && grid?.live) {
+      for (const title of previousPanes) {
+        if (previousMounted.current.get(title) === paneIdentityFor(title)) wanted.add(title);
+      }
+    }
 
-    return previousMounted.current.get(title) === identity && st.isLoaded(title, identity);
-  };
+    if (held) for (const title of held) wanted.add(title);
+
+    if (
+      continuity &&
+      !st.nested &&
+      !splitting &&
+      !held &&
+      last !== null &&
+      st.available.includes(last) &&
+      st.urlFor(last).startsWith("/") &&
+      previousMounted.current.get(last) === paneIdentityFor(last)
+    )
+      wanted.add(last);
+  }
+
+  // Moving an iframe in the DOM reloads it. Append newcomers and let CSS
+  // order position the two panes even when their sides are reversed.
+  const mounted = [...new Set([...previousMounted.current.keys(), ...wanted])].filter((title) =>
+    wanted.has(title),
+  );
 
   /**
    * A branch pane on stage asks for its branch to start. Opening it is the
    * trigger, so nothing checks out until someone looks. Asking again mid-start
    * is free, since the server joins the start in flight.
    */
-  const branchesOnStage = mounted
+  const branchesOnStage = visible
     .filter((title) => st.branchState(title)?.status === "idle")
     .join("\u0001");
 
@@ -2219,7 +2441,17 @@ export function Shell({
     setScans((current) => forgetScans(current, changingTitles));
   }, [changingTitlesKey]);
 
-  const visibleReady = mounted.every((title) => paneLoaded(title));
+  const navigation = JSON.stringify(visible);
+  const [quiet, setQuiet] = useState({ navigation, ready: true });
+
+  if (quiet.navigation !== navigation) setQuiet({ navigation, ready: false });
+  useEffect(() => {
+    if (quiet.ready) return;
+    const timer = window.setTimeout(() => setQuiet({ navigation, ready: true }), 350);
+
+    return () => window.clearTimeout(timer);
+  }, [navigation, quiet.ready]);
+  const visibleReady = quiet.ready && visible.every((title) => paneLoaded(title));
   const scansForDisplay = changingTitles.length > 0 ? forgetScans(scans, changingTitles) : scans;
   const signatures = scanSignatures(previews, scansForDisplay);
   const twins = twinsOf(signatures);
@@ -2473,6 +2705,50 @@ export function Shell({
     window.open(st.urlFor(title), "_blank", "noopener,noreferrer");
   };
 
+  const canCompare = (title: string) => {
+    const view = showBuildStatus ? slotFor(title) : undefined;
+
+    return title !== st.active && (view === undefined || view.slot.state === "ready");
+  };
+
+  const firstApp =
+    previews.length <= 2 && previews.find((preview) => preview.url === "/" && !preview.branch);
+
+  const firstPair =
+    firstApp &&
+    previews.length === 2 &&
+    previews.some(
+      (preview) => preview.local && preview.title !== firstApp.title && !preview.branch,
+    );
+
+  const offerDraft =
+    previews.length === 1 &&
+    mode === "variant" &&
+    !intent &&
+    !sending &&
+    !references.length &&
+    !activeNotes.length &&
+    card === null;
+
+  const offerPair = firstPair && compare !== null && !errored[compare] && canCompare(compare);
+
+  const showFirstComparison =
+    firstApp &&
+    continuity &&
+    !viewing &&
+    (offerDraft || offerPair) &&
+    !gridding &&
+    !splitting &&
+    !briefing &&
+    !annotating &&
+    !st.query &&
+    !st.renaming &&
+    !dragging &&
+    health.reachable &&
+    !errored[st.active] &&
+    st.rows.length === previews.length &&
+    (activeSlot === undefined || activeSlot.slot.state === "ready");
+
   // One picker, in the composer's toolbar or beside the brief's reason when it asks for another agent.
   const agentPicker = (
     <AgentPicker
@@ -2541,7 +2817,17 @@ export function Shell({
 
           {viewer !== undefined && <ViewerBanner scope={viewer.scope} />}
 
-          <Search cap={SEARCH_CAP} inputRef={searchRef} onQuery={st.setQuery} query={st.query} />
+          <Search
+            cap={SEARCH_CAP}
+            inputRef={searchRef}
+            onCompare={continuity ? compareWith : null}
+            canCompare={canCompare}
+            st={st}
+            onPick={(title) => {
+              setGrid(null);
+              st.setActive(title);
+            }}
+          />
 
           {warnings.length > 0 && (
             <section
@@ -2578,6 +2864,10 @@ export function Shell({
               maskImage: RAIL_FADE,
             }}
           >
+            {/* Every Compare button shares the second half of its accessible name. */}
+            <span id="compare-target" hidden>
+              with {st.displayName(st.active)}
+            </span>
             <ul
               className="relative flex flex-col gap-1"
               data-traced={traced ?? ""}
@@ -2609,6 +2899,7 @@ export function Shell({
                   gutter={gutter}
                   index={index}
                   insets={insets}
+                  isActive={gridding && grid?.live ? stagePlace.has(title) : title === st.active}
                   key={title}
                   lit={litSegments?.get(title)}
                   onEnter={(row) => {
@@ -2621,17 +2912,8 @@ export function Shell({
                   onPick={() => setGrid(null)}
                   onPointerDown={onRowPointerDown(title, index)}
                   onToggleCompare={() => {
-                    // Comparing two is a different view from the set shown whole.
-                    setGrid(null);
-
-                    if (splitting && !gridding && title === compare) {
-                      setSplit(false);
-
-                      return;
-                    }
-
-                    setComparePin(title);
-                    setSplit(true);
+                    if (splitting && !gridding && title === compare) focusPane(st.active);
+                    else compareWith(title);
                   }}
                   same={twins[title]}
                   scanning={scanning === title}
@@ -2640,7 +2922,7 @@ export function Shell({
                   tint={tint}
                   title={title}
                   viewing={viewing}
-                  slot={buildEnabled ? rowSlot(title) : null}
+                  slot={showBuildStatus ? rowSlot(title) : null}
                   working={workingTitles.has(title)}
                 />
               ))}
@@ -2669,19 +2951,22 @@ export function Shell({
               )}
             </ul>
 
+            {showFirstComparison && (
+              <FirstComparison
+                onCompare={offerPair && compare !== null ? () => compareWith(compare) : null}
+                onDraft={(text) => {
+                  setIntent(text);
+                  requestRef.current?.focus();
+                }}
+              />
+            )}
+
             {st.rows.length === 0 && (
               <div className="px-3 py-2">
                 {st.query.trim() ? (
-                  <>
-                    <p className="text-xs text-[#9CA3AF]">Nothing matches “{st.query}”.</p>
-                    <button
-                      className="mt-1 rounded text-xs text-[#84848C] underline underline-offset-2 transition-colors hover:text-[#D1D5DB]"
-                      onClick={() => st.setQuery("")}
-                      type="button"
-                    >
-                      Clear search
-                    </button>
-                  </>
+                  <p className="text-xs leading-relaxed text-[#B5B5BD]">
+                    No matching directions. Try a name, tag or part of a note.
+                  </p>
                 ) : (
                   <p className="text-xs leading-snug text-[#9CA3AF]">
                     {viewing
@@ -2772,20 +3057,18 @@ export function Shell({
                   cardJob.endedAt !== null &&
                   Date.now() - cardJob.endedAt < CARD_KEEP_MS)) && (
                 <GenerationCard
-                  compare={
-                    cardWhole.length >= 2
-                      ? {
-                          count: cardWhole.length,
-                          toggle: () =>
-                            setGrid(
-                              gridding && gridSet?.id === cardJob.id
-                                ? null
-                                : { from: st.active, job: cardJob.id },
-                            ),
-                        }
-                      : null
-                  }
-                  comparing={gridding && gridSet?.id === cardJob.id}
+                  action={generationAction(cardJob)}
+                  issues={cardJob.slots.flatMap((slot) =>
+                    (slot.state === "failed" || slot.state === "stopped") && onRail(slot)
+                      ? [
+                          {
+                            slot,
+                            name: st.displayName(slot.title),
+                            ...slotActions({ job: cardJob, slot }),
+                          },
+                        ]
+                      : [],
+                  )}
                   job={cardJob}
                   onDismiss={() => setDismissedEnding(endingOf(cardJob))}
                   onStop={() =>
@@ -2868,10 +3151,15 @@ export function Shell({
                   if (splitting && compare !== null && compare !== title) body.compare = compare;
 
                   if (attached.length > 0) body.references = attached;
-                  setSending(true);
+
+                  const submission = draft.begin(
+                    JSON.stringify([mode, body.compare, activeNotes.map((note) => note.id).sort()]),
+                  );
+
+                  if (!submission) return;
                   void fetch("/leglas/api/request", {
                     method: "POST",
-                    headers: { "content-type": "application/json" },
+                    headers: { "content-type": "application/json", "idempotency-key": submission },
                     body: JSON.stringify(body),
                   })
                     .then((response) =>
@@ -2879,6 +3167,8 @@ export function Shell({
                         ok: boolean;
                         prompt?: string;
                         duplicate?: boolean;
+                        queued?: boolean;
+                        replayed?: boolean;
                         error?: string;
                       }>(response),
                     )
@@ -2887,7 +3177,7 @@ export function Shell({
                       // waiting. The field keeps them so they can be reworded;
                       // anything else still queues.
                       if (result.duplicate === true) {
-                        setSending(false);
+                        draft.finish(submission, false);
                         st.notify({
                           kind: "request",
                           message: `That exact change to ${name} is already queued.`,
@@ -2902,7 +3192,7 @@ export function Shell({
                       // composer was open) keeps the words and thumbnails; the
                       // reason says what to do.
                       if (!result.ok && isString(result.error)) {
-                        setSending(false);
+                        draft.finish(submission, false);
                         st.notify({
                           kind: "request",
                           message: result.error,
@@ -2913,14 +3203,51 @@ export function Shell({
                         return;
                       }
 
-                      if (!result.ok || !result.prompt) throw new Error("refused");
-                      setIntent("");
-                      clearReferences();
-                      // The send is done once the queue has it; the clipboard
-                      // mustn't hold the field. A browser stuck on a permission
-                      // prompt never settles its write, and waiting on it once
-                      // disabled the composer for good.
-                      setSending(false);
+                      if (!result.ok) throw new Error("refused");
+
+                      if (result.replayed) {
+                        draft.finish(submission, true);
+                        releaseReferences();
+                        bumpRequests();
+                        st.notify({
+                          kind: "request",
+                          message: `Leglas already received the change to ${name}.`,
+                          tone: "success",
+                          ttl: TOAST_TTL.plain,
+                        });
+
+                        return;
+                      }
+
+                      if (!result.prompt) throw new Error("missing prompt");
+
+                      if (result.queued === false) {
+                        draft.finish(submission, false);
+                        const message = `Could not queue the change to ${name}. Your draft is still here.`;
+                        st.notify({
+                          kind: "request",
+                          message,
+                          tone: "danger",
+                          ttl: TOAST_TTL.action,
+                        });
+                        void copyText(result.prompt).then((outcome) =>
+                          st.notify({
+                            kind: "request",
+                            message,
+                            note:
+                              outcome === "copied"
+                                ? "Prompt copied."
+                                : "Check the project folder permissions and try again.",
+                            tone: "danger",
+                            ttl: TOAST_TTL.action,
+                          }),
+                        );
+
+                        return;
+                      }
+
+                      draft.finish(submission, true);
+                      releaseReferences();
                       bumpRequests();
                       st.notify({
                         kind: "request",
@@ -2946,10 +3273,10 @@ export function Shell({
                       });
                     })
                     .catch(() => {
-                      setSending(false);
+                      draft.finish(submission, false);
                       st.notify({
                         kind: "request",
-                        message: `That request never reached Leglas. ${name} is unchanged.`,
+                        message: `Couldn’t confirm the change to ${name}. Retry this draft to check safely.`,
                         tone: "danger",
                         ttl: TOAST_TTL.action,
                       });
@@ -3058,11 +3385,68 @@ export function Shell({
                       </span>
                     </div>
                   ) : (
-                    <ReferenceStrip
-                      drafts={references}
-                      onRemove={removeReference}
-                      onRetry={retryReference}
-                    />
+                    <>
+                      {(intent ||
+                        references.length > 0 ||
+                        activeNotes.length > 0 ||
+                        draft.unsaved) &&
+                        !gridding &&
+                        st.active && (
+                          <div className="flex items-center gap-2 px-2.5 pt-2 text-[11px]">
+                            <span className="min-w-0 flex-1 truncate text-[#B5B5BD]">
+                              {sending ? "Sending to" : "For"}{" "}
+                              <strong className="font-medium text-[#E8EAED]">
+                                {st.displayName(st.active)}
+                              </strong>
+                            </span>
+                            {(intent || references.length > 0) &&
+                              st.rows.some((title) => title !== st.active) && (
+                                <select
+                                  aria-label="Move draft"
+                                  className="max-w-28 cursor-pointer rounded bg-transparent text-[#B5B5BD] hover:text-white disabled:opacity-50"
+                                  value=""
+                                  disabled={
+                                    sending ||
+                                    references.some((image) => image.status === "uploading")
+                                  }
+                                  onChange={(event) => {
+                                    const target = event.currentTarget.value;
+
+                                    if (!draft.move(st.previewFor(target))) return;
+                                    st.setActive(target);
+                                    requestRef.current?.focus();
+                                  }}
+                                >
+                                  <option value="" disabled>
+                                    Move draft
+                                  </option>
+                                  {st.rows
+                                    .filter((title) => title !== st.active)
+                                    .map((title) => {
+                                      const busy = draft.occupied(st.previewFor(title));
+
+                                      return (
+                                        <option key={title} value={title} disabled={busy}>
+                                          {st.displayName(title)}
+                                          {busy ? " (has draft)" : ""}
+                                        </option>
+                                      );
+                                    })}
+                                </select>
+                              )}
+                          </div>
+                        )}
+                      {draft.unsaved && (
+                        <p role="alert" className="px-2.5 pt-1 text-xs text-amber-300">
+                          Browser storage unavailable. Copy your draft before reloading.
+                        </p>
+                      )}
+                      <ReferenceStrip
+                        drafts={references}
+                        onRemove={removeReference}
+                        onRetry={retryReference}
+                      />
+                    </>
                   )}
                   {/* Enter sends, Shift+Enter breaks the line, as every chat
                       composer has taught. */}
@@ -3075,7 +3459,9 @@ export function Shell({
                             ? `Describe the new directions for ${briefAgentName} to build`
                             : `Describe the new ${briefSurface} directions for ${briefAgentName} to build`
                         : gridding
-                          ? "Open one of the directions to ask for a change"
+                          ? grid?.live
+                            ? "Open a finished direction to make changes"
+                            : "Open one of the directions to ask for a change"
                           : st.active
                             ? `Ask your agent to change the ${st.displayName(st.active)} direction`
                             : "Ask your agent to change a direction"
@@ -3104,7 +3490,11 @@ export function Shell({
                         return;
                       }
 
-                      if (event.key === "Enter" && !event.shiftKey) {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
                         event.preventDefault();
                         event.currentTarget.form?.requestSubmit();
                       }
@@ -3127,7 +3517,9 @@ export function Shell({
                             ? "Pick a direction on the surface first"
                             : "What should they explore?"
                         : gridding
-                          ? "Open one of them to ask for a change"
+                          ? grid?.live
+                            ? "Open a finished direction to make changes"
+                            : "Open one of them to ask for a change"
                           : st.active === null
                             ? "No direction to change yet"
                             : dropping
@@ -3218,10 +3610,7 @@ export function Shell({
                 askedFor={provenanceOf(st.previewFor(st.active))?.askedFor ?? null}
                 chain={activeChain}
                 displayName={st.displayName}
-                onCompare={(title) => {
-                  setComparePin(title);
-                  setSplit(true);
-                }}
+                onCompare={compareWith}
                 onGo={st.setActive}
                 onRail={(title) => st.rows.includes(title)}
                 onTrace={traceFromCrumb}
@@ -3311,7 +3700,7 @@ export function Shell({
       </span>
 
       <div
-        className={`relative min-w-0 flex-1 ${
+        className={`group/stage relative min-w-0 flex-1 ${
           gridding ? "grid gap-px bg-[#232328]" : splitting ? "flex" : "overflow-auto"
         }`}
         ref={attachStage}
@@ -3344,15 +3733,14 @@ export function Shell({
             boxHeight={boxHeight}
             boxWidth={boxWidth}
             cover={(() => {
-              const view = buildEnabled ? slotFor(title) : undefined;
+              const view = showBuildStatus ? slotFor(title) : undefined;
 
-              if (view === undefined || view.slot.state === "ready") return null;
+              if (view === undefined || hasPage(view.slot) || view.slot.writing) return null;
               const actions = slotActions(view);
 
               return (
                 <GenerationCover
                   acting={actions.acting}
-                  agent={agentName(view.job.agent)}
                   name={st.displayName(title)}
                   onReplace={actions.onReplace}
                   onRetry={actions.onRetry}
@@ -3372,6 +3760,8 @@ export function Shell({
             identity={paneIdentityFor(title)}
             key={title}
             loaded={paneLoaded(title)}
+            slot={showBuildStatus ? slotFor(title)?.slot : undefined}
+            reveal={gridding && grid?.live === true && stagePlace.has(title)}
             name={st.displayName(title)}
             onError={() => setErrored((current) => ({ ...current, [title]: true }))}
             onReady={(identity, frame) => markPreviewReady(title, identity, frame)}
@@ -3387,9 +3777,12 @@ export function Shell({
               gridding
                 ? () => {
                     setGrid(null);
+                    setSplit(false);
                     st.setActive(title);
                   }
-                : null
+                : continuity && splitting && scaling
+                  ? () => focusPane(title)
+                  : null
             }
             order={stagePlace.get(title) ?? -1}
             paneScale={paneScale}
@@ -3405,8 +3798,18 @@ export function Shell({
           />
         ))}
 
+        {grid?.live &&
+          grid.from === st.active &&
+          !gridding &&
+          (starting || (gridSet && isRunning(gridSet))) && (
+            <div className="build-surface is-planning">
+              <BuildStatus phase={gridSet?.state === "building" ? "Building" : "Planning"} />
+            </div>
+          )}
+        {swapSides && <SwapSides boxHeight={scaling ? boxHeight : null} onSwap={swapSides} />}
+
         <div
-          className={`absolute z-50 flex gap-2 ${
+          className={`absolute z-50 flex gap-2 ${widgetOpen ? "" : "pointer-events-none"} ${
             widgetDrag
               ? "flex-col items-start"
               : {
@@ -3443,11 +3846,16 @@ export function Shell({
                     void session.start();
                   }
             }
+            onCommands={() => {
+              setWidgetOpen(false);
+              setCommandsOpen(true);
+            }}
             onShortcuts={() => {
               setWidgetOpen(false);
               setHelpOpen(true);
             }}
             open={widgetOpen}
+            pairActions={continuity ? pairActions : []}
             parked={widgetDrag !== null}
             popoverRef={popoverRef}
             prefs={st.prefs}
@@ -3466,7 +3874,7 @@ export function Shell({
                 aria-expanded={widgetOpen}
                 aria-haspopup="dialog"
                 aria-label="Leglas tools"
-                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#1C1C20] shadow-lg transition-[border-color,transform] duration-150 hover:scale-[1.04] hover:border-white/20 active:scale-[0.95] motion-reduce:transform-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
+                className="pointer-events-auto relative flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#1C1C20] shadow-lg transition-[border-color,transform] duration-150 hover:scale-[1.04] hover:border-white/20 active:scale-[0.95] motion-reduce:transform-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100"
                 onClick={() => {
                   if (widgetClickSuppressed.current) {
                     widgetClickSuppressed.current = false;
@@ -3519,7 +3927,40 @@ export function Shell({
         />
       )}
 
-      {helpOpen ? <HelpOverlay mac={IS_MAC} onClose={closeHelp} viewer={viewing} /> : null}
+      {commandsOpen && (
+        <Commands
+          close={() => setCommandsOpen(false)}
+          owner={!viewing}
+          commands={[
+            ...(compare !== null
+              ? [
+                  {
+                    label: split ? "Show one direction" : "Compare side by side",
+                    detail: "C",
+                    run: onToggleSplit,
+                  },
+                ]
+              : []),
+            ...pairActions,
+            ...(!viewing && !held && !swapSides && compare !== null
+              ? [{ label: "Hold comparison pair", run: toggleHold }]
+              : []),
+            { label: "Keyboard shortcuts", detail: "?", run: onToggleHelp },
+            { label: "Preview settings", detail: "T", run: onToggleTools },
+            ...st.rows.map((title) => ({
+              label: "Open " + st.displayName(title),
+              detail: "Direction",
+              run: () => {
+                setGrid(null);
+                st.setActive(title);
+              },
+            })),
+          ]}
+        />
+      )}
+      {helpOpen ? (
+        <HelpOverlay continuity={continuity} mac={IS_MAC} onClose={closeHelp} viewer={viewing} />
+      ) : null}
       {session.check !== null && (
         <EndSessionDialog
           check={session.check}

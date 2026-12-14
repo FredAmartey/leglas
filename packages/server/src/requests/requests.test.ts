@@ -255,6 +255,7 @@ describe("composeRequest, as a variant", () => {
     expect(target).toBeNull();
     expect(prompt).toContain("Find what renders it first.");
     expect(prompt).toContain("Copy its source rather than editing it");
+    expect(prompt).toMatch(/no switch.*separate (?:route|URL)/i);
     expect(prompt).toContain('--based-on "Current"');
   });
 });

@@ -26,7 +26,7 @@ export { planKeep } from "./keep.js";
 
 export { runInit } from "./run-init.js";
 
-export { runKeep } from "./run-keep.js";
+export { runKeep, runRestore } from "./run-keep.js";
 
 export { runNew } from "./run-new.js";
 

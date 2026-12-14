@@ -5,6 +5,8 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { runNew } from "./run-new.js";
+import { addLocal } from "./test-helpers.js";
 import { detectFramework, planNew, surfaceSlug, type Write } from "./new.js";
 
 const nextPkg = JSON.stringify({ dependencies: { next: "16.2.0", react: "19.0.0" } });
@@ -262,4 +264,28 @@ describe("planNew", () => {
     expect(instructions).toContain(".leglas/variants/hero/switch");
     expect(instructions.toLowerCase()).toContain("import");
   });
+});
+
+test("printed suggestions register beside Current and an existing experiment", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "leglas-onboard-"));
+  writeFileSync(
+    join(cwd, "leglas.config.json"),
+    JSON.stringify({ previews: [{ title: "Current", url: "/" }] }),
+  );
+  await addLocal(cwd, "--title", "Hero A", "--url", "/prior");
+  const lines: string[] = [];
+  await runNew(
+    { surface: "hero", json: false, print: false, cwd },
+    { log: (line) => lines.push(line) },
+  );
+
+  const suggestions = lines.flatMap((line) => {
+    const match = /add --title "([^"]+)" --url "([^"]+)"/.exec(line);
+
+    return match ? [match] : [];
+  });
+
+  expect(suggestions.length).toBe(2);
+
+  for (const match of suggestions) await addLocal(cwd, "--title", match[1]!, "--url", match[2]!);
 });

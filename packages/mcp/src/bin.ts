@@ -55,6 +55,10 @@ transport.onclose = () => {
   void shutdown();
 };
 
+process.stdin.once("end", shutdown);
+
+process.stdin.once("close", shutdown);
+
 await server.connect(transport);
 
 // Only after connect: a notification with no transport throws.

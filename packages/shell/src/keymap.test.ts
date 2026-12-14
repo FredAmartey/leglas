@@ -85,6 +85,18 @@ describe("resolveKey", () => {
     const skip = ["Esc", "⌘Cmd+K", "Ctrl+K"];
 
     for (const cap of advertised.filter((cap) => !skip.includes(cap))) {
+      if (cap.endsWith("+Shift+P")) {
+        expect(
+          resolveKey({
+            key: "P",
+            shiftKey: true,
+            ctrlKey: cap.startsWith("Ctrl"),
+            metaKey: cap.startsWith("⌘"),
+          }),
+        ).toEqual({ kind: "commands" });
+        continue;
+      }
+
       const key = cap === "↑" ? "ArrowUp" : cap === "↓" ? "ArrowDown" : cap;
       expect(resolveKey({ key })).not.toBeNull();
     }

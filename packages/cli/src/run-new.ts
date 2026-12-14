@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { loadConfig, readLocalPreviews } from "@leglas/server";
 import { planNew } from "./new.js";
 
 export type NewDeps = { log(line: string): void };
@@ -65,6 +66,25 @@ export async function runNew(
 
   if (plan.writes.length === 0) {
     return fail(`Nothing to scaffold for ${JSON.stringify(options.surface)}.`);
+  }
+
+  const [shared, local] = await Promise.all([
+    loadConfig(options.cwd),
+    readLocalPreviews(options.cwd),
+  ]);
+
+  if (local.errors.length || shared.errors.length)
+    return fail([...local.errors, ...shared.errors].join(" "));
+
+  const taken = new Set(
+    [...(shared.config?.previews ?? []), ...local.previews].map((p) => p.title),
+  );
+
+  for (const preview of plan.previews) {
+    const stem = preview.title;
+
+    for (let n = 2; taken.has(preview.title); n++) preview.title = stem + " " + n;
+    taken.add(preview.title);
   }
 
   if (options.print) {

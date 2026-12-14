@@ -203,9 +203,9 @@ function ShareSetup({
           detail={
             seeded === 0
               ? "Open a direction first, so Leglas knows what it loads"
-              : `These pages and the ${seeded} files they loaded`
+              : `These pages and the ${seeded} ${seeded === 1 ? "file" : "files"} they loaded`
           }
-          disabled={seeded === 0}
+          disabled={seeded === 0 && reach !== "listed"}
           onPick={() => onReach("listed")}
           title="Only what you shared"
         />
@@ -289,6 +289,15 @@ function GrantRow({
   return (
     <li className="group relative flex h-8 items-center gap-2 rounded-md px-2 transition-colors hover:bg-white/[0.04]">
       <span className="min-w-0 flex-1 truncate text-xs text-[#D1D5DB]">{label}</span>
+      <a
+        className="text-xs text-[#D1D5DB] underline underline-offset-2 hover:text-white group-hover:mr-20 group-has-[button:focus-visible]:mr-20"
+        href={grant.localUrl}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={"Preview as guest · " + label}
+      >
+        Guest preview
+      </a>
       {/* The state gives way to the actions, so a row stays one line. Every
           link shares the host, so the address is said once above the list. */}
       <span
@@ -706,6 +715,7 @@ export function SharePanel({
    * opened.
    */
   const [seed, setSeed] = useState<string[]>([]);
+  const [stageSeed, setStageSeed] = useState<string[]>([]);
   const railTitles = useMemo(() => railShare(prefs, previews).request.titles, [prefs, previews]);
   useEffect(() => {
     if (!open) return;
@@ -716,7 +726,14 @@ export function SharePanel({
         window.location.origin,
       ),
     );
-  }, [open, railTitles]);
+    setStageSeed(
+      observedRoutes(
+        document.querySelectorAll<HTMLIFrameElement>("iframe[data-preview]"),
+        compare === null ? [active] : [active, compare],
+        window.location.origin,
+      ),
+    );
+  }, [open, railTitles, active, compare]);
 
   // Recomputed only when inputs change: the shell re-renders on every hover and
   // poll, and this panel stays mounted.
@@ -726,8 +743,8 @@ export function SharePanel({
   );
 
   const stage = useMemo(
-    () => stageShare(prefs, previews, active, compare, reach, seed),
-    [prefs, previews, active, compare, reach, seed],
+    () => stageShare(prefs, previews, active, compare, reach, stageSeed),
+    [prefs, previews, active, compare, reach, stageSeed],
   );
 
   const provider: TunnelProviderId | "none" = tunnels[0] ?? "none";
@@ -948,7 +965,7 @@ export function SharePanel({
           choice={choice}
           onReach={setReach}
           reach={reach}
-          seeded={seed.length}
+          seeded={choice === "rail" ? seed.length : stageSeed.length}
           displayName={displayName}
           onPick={setChoice}
           onStart={() => {

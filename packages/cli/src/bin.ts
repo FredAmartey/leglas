@@ -8,7 +8,7 @@ import { runClassify } from "./run-classify.js";
 import { runExplore } from "./run-explore.js";
 import { runExploreBuild } from "./run-explore-build.js";
 import { runInit } from "./run-init.js";
-import { runKeep } from "./run-keep.js";
+import { runKeep, runRestore } from "./run-keep.js";
 import { runLink } from "./run-link.js";
 import { runRemove } from "./run-remove.js";
 import { runNew } from "./run-new.js";
@@ -104,6 +104,11 @@ if (parsed.kind === "add") {
   );
 
   process.exit(outcome.exitCode);
+}
+
+if (parsed.kind === "restore") {
+  const result = await runRestore({ ...parsed, cwd: process.cwd() }, previewDeps);
+  process.exit(result.exitCode);
 }
 
 if (parsed.kind === "keep") {

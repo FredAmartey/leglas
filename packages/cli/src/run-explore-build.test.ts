@@ -132,13 +132,20 @@ describe("leglas explore --build", () => {
     const failure = { message: "The build took longer than 5 minutes, so Leglas stopped it." };
 
     const fetch = leglas({ status: 202, body: { ok: true, job: job("planning", []) } }, [
-      job("done", [slot("Ledger", "ready"), slot("Dial", "failed", { failure })]),
+      job("done", [
+        slot("Ledger", "ready"),
+        slot("Dial", "failed", { failure }),
+        slot("Steam", "stopped", { failure: { message: "Provider overloaded." } }),
+        slot("Timer", "stopped"),
+      ]),
     ]);
 
     const { outcome, lines } = run(fetch);
 
     expect((await outcome).exitCode).toBe(1);
     expect(lines).toContain(`Failed: Dial. ${failure.message}`);
+    expect(lines).toContain("Stopped: Steam. Provider overloaded.");
+    expect(lines).toContain("Stopped: Timer");
   });
 
   test("passes a refusal through word for word", async () => {

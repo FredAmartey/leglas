@@ -1,4 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import lockfile from "proper-lockfile";
+import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 
@@ -347,7 +349,9 @@ function variantPrompt(
             `Copy its source rather than editing it, and make the change in the ` +
               `copy. Add the new direction the way this project already switches ` +
               `between them; if it has a Leglas branch point, that is the ` +
-              `DIRECTIONS map in .leglas/variants/<surface>/switch.tsx.`,
+              `DIRECTIONS map in .leglas/variants/<surface>/switch.tsx. ` +
+              `If there is no switcher, give the copy a separate URL using the app's existing routing. ` +
+              `Keep the original URL unchanged. Check that both URLs open directly and show different designs.`,
             `  ${add} --title "<name>" --url "<the URL that shows it>" --based-on ${parent} --note "<what this direction is, one line>" --asked-for ${askedFor}`,
           ];
 
@@ -461,14 +465,18 @@ function failureOf(entry: JsonValue | undefined): Failure | null {
   return { code: entry.code, message: entry.message };
 }
 
-export async function readRequests(cwd: string): Promise<PendingRequest[]> {
+type Queue = { requests: PendingRequest[]; receipts: string[] };
+
+async function readQueue(cwd: string): Promise<Queue> {
   try {
     const raw = await readFile(join(cwd, REQUESTS_PATH), "utf8");
     const parsed = parseJson(raw);
 
-    if (!isJsonRecord(parsed) || !Array.isArray(parsed.requests)) return [];
+    if (!isJsonRecord(parsed) || !Array.isArray(parsed.requests))
+      throw new Error("Invalid request queue.");
+    const receipts = Array.isArray(parsed.receipts) ? parsed.receipts.filter(isString) : [];
 
-    return parsed.requests.map((request, index) => {
+    const requests = parsed.requests.map((request, index) => {
       const source = isJsonRecord(request)
         ? request
         : Array.isArray(request)
@@ -536,17 +544,89 @@ export async function readRequests(cwd: string): Promise<PendingRequest[]> {
       // preserves those legacy fields while normalizing identity, status and owned file paths.
       return { ...loaded, ...optional } as PendingRequest;
     });
-  } catch {
-    // No queue yet, or unreadable: nothing is pending, and a broken queue must
-    // never stop the interface.
-    return [];
+
+    return { requests, receipts };
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return { requests: [], receipts: [] };
+    throw error;
   }
 }
 
-async function writeQueue(cwd: string, requests: PendingRequest[]): Promise<void> {
+export async function readRequests(cwd: string): Promise<PendingRequest[]> {
+  return readQueue(cwd)
+    .then((queue) => queue.requests)
+    .catch(() => []);
+}
+
+function verdict(receipts: readonly string[], receipt: string) {
+  const key = receipt.split(":")[0] + ":";
+  const prior = receipts.find((item) => item.startsWith(key));
+
+  if (!prior) return "new";
+
+  return prior === receipt ? "replayed" : "conflict";
+}
+
+export async function priorSubmission(cwd: string, receipt: string) {
+  return verdict((await readQueue(cwd)).receipts, receipt);
+}
+
+// The browser can lose the reply after an agent has already completed and
+// removed the work. Publish the receipt and request with a single rename.
+// Every writer, including the runner and CLI, preserves the last 256 receipts.
+async function editQueue<T>(
+  cwd: string,
+  edit: (queue: Queue, save: (requests: PendingRequest[]) => Promise<void>) => Promise<T>,
+): Promise<T> {
   const path = join(cwd, REQUESTS_PATH);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify({ requests }, null, 2)}\n`, "utf8");
+
+  const release = await lockfile.lock(path, {
+    realpath: false,
+    retries: { retries: 60, factor: 1, minTimeout: 40, maxTimeout: 40 },
+  });
+
+  try {
+    const queue = await readQueue(cwd);
+
+    const save = async (requests: PendingRequest[]) => {
+      const temporary = path + "." + newRequestId() + ".tmp";
+      const receipts = queue.receipts.slice(-256);
+      const data = receipts.length ? { requests, receipts } : { requests };
+
+      try {
+        await writeFile(temporary, JSON.stringify(data, null, 2) + "\n", "utf8");
+        await rename(temporary, path);
+      } finally {
+        await rm(temporary, { force: true }).catch(() => {});
+      }
+    };
+
+    return await edit(queue, save);
+  } finally {
+    await release();
+  }
+}
+
+export async function submitRequest(
+  cwd: string,
+  request: Omit<PendingRequest, "id" | "status">,
+  id: string,
+  receipt?: string,
+) {
+  return editQueue(cwd, async ({ requests, receipts }, save) => {
+    if (receipt) {
+      const result = verdict(receipts, receipt);
+
+      if (result !== "new") return result;
+      receipts.push(receipt);
+    }
+
+    await save([...requests, { ...request, id, status: "queued" }]);
+
+    return "queued";
+  });
 }
 
 export async function appendRequest(
@@ -554,7 +634,7 @@ export async function appendRequest(
   request: Omit<PendingRequest, "id" | "status">,
   id = newRequestId(),
 ): Promise<void> {
-  await writeQueue(cwd, [...(await readRequests(cwd)), { ...request, id, status: "queued" }]);
+  await submitRequest(cwd, request, id);
 }
 
 export function newRequestId(): string {
@@ -562,20 +642,22 @@ export function newRequestId(): string {
 }
 
 export async function collectRequests(cwd: string): Promise<PendingRequest[]> {
-  const requests = await readRequests(cwd);
+  if (!existsSync(join(cwd, REQUESTS_PATH))) return [];
 
-  // An ended request isn't work: handing over a cancelled one asks for the
-  // change the user stopped, and a failed one spends a turn on what already
-  // broke.
-  const collected = requests.map((request) =>
-    isTerminal(request.status) ? request : { ...request, status: "picked-up" as const },
-  );
+  return editQueue(cwd, async ({ requests }, save) => {
+    // An ended request isn't work: handing over a cancelled one asks for the
+    // change the user stopped, and a failed one spends a turn on what already
+    // broke.
+    const collected = requests.map((request) =>
+      isTerminal(request.status) ? request : { ...request, status: "picked-up" as const },
+    );
 
-  // Collecting an empty queue writes nothing: agents run this speculatively,
-  // and a probe must not create .leglas/ in an unused project.
-  if (requests.some((request) => request.status === "queued")) await writeQueue(cwd, collected);
+    // Collecting an empty queue writes nothing: agents run this speculatively,
+    // and a probe must not create .leglas/ in an unused project.
+    if (requests.some((request) => request.status === "queued")) await save(collected);
 
-  return collected.filter((request) => !isTerminal(request.status));
+    return collected.filter((request) => !isTerminal(request.status));
+  });
 }
 
 /**
@@ -584,18 +666,19 @@ export async function collectRequests(cwd: string): Promise<PendingRequest[]> {
  * would show unstarted directions as in progress.
  */
 export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
-  const requests = await readRequests(cwd);
+  if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
 
-  if (!requests.some((request) => request.id === id && request.status !== "picked-up"))
-    return false;
-  await writeQueue(
-    cwd,
-    requests.map((request) =>
-      request.id === id ? { ...request, status: "picked-up" as const } : request,
-    ),
-  );
+  return editQueue(cwd, async ({ requests }, save) => {
+    if (!requests.some((request) => request.id === id && request.status !== "picked-up"))
+      return false;
+    await save(
+      requests.map((request) =>
+        request.id === id ? { ...request, status: "picked-up" as const } : request,
+      ),
+    );
 
-  return true;
+    return true;
+  });
 }
 
 /**
@@ -605,23 +688,24 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
  * channel host.
  */
 export async function markFailed(cwd: string, id: string, failure: Failure): Promise<boolean> {
-  const requests = await readRequests(cwd);
+  if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
 
-  if (!requests.some((request) => request.id === id)) return false;
-  await writeQueue(
-    cwd,
-    requests.map((request) =>
-      request.id === id
-        ? {
-            ...request,
-            status: failure.code === "cancelled" ? ("cancelled" as const) : ("failed" as const),
-            failure,
-          }
-        : request,
-    ),
-  );
+  return editQueue(cwd, async ({ requests }, save) => {
+    if (!requests.some((request) => request.id === id)) return false;
+    await save(
+      requests.map((request) =>
+        request.id === id
+          ? {
+              ...request,
+              status: failure.code === "cancelled" ? ("cancelled" as const) : ("failed" as const),
+              failure,
+            }
+          : request,
+      ),
+    );
 
-  return true;
+    return true;
+  });
 }
 
 /**
@@ -630,14 +714,17 @@ export async function markFailed(cwd: string, id: string, failure: Failure): Pro
  * survives.
  */
 export async function removeRequest(cwd: string, id: string): Promise<boolean> {
-  const requests = await readRequests(cwd);
-  const remaining = requests.filter((request) => request.id !== id);
+  if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
 
-  if (remaining.length === requests.length) return false;
-  await writeQueue(cwd, remaining);
-  await removeCaptures(cwd, id).catch(() => {});
+  return editQueue(cwd, async ({ requests }, save) => {
+    const remaining = requests.filter((request) => request.id !== id);
 
-  return true;
+    if (remaining.length === requests.length) return false;
+    await save(remaining);
+    await removeCaptures(cwd, id).catch(() => {});
+
+    return true;
+  });
 }
 
 /**
@@ -647,22 +734,25 @@ export async function removeRequest(cwd: string, id: string): Promise<boolean> {
  * over.
  */
 export async function clearRequests(cwd: string): Promise<{ cleared: number; pending: number }> {
-  const requests = await readRequests(cwd);
-  // Pending is what nobody has taken. An ended request isn't waiting, so it's
-  // swept with the collected ones.
-  const pending = requests.filter((request) => request.status === "queued");
-  const cleared = requests.length - pending.length;
+  if (!existsSync(join(cwd, REQUESTS_PATH))) return { cleared: 0, pending: 0 };
 
-  // Like collecting: acknowledging nothing must not create .leglas/ in a fresh
-  // project.
-  if (cleared > 0) {
-    await writeQueue(cwd, pending);
-    await Promise.all(
-      requests
-        .filter((request) => request.status !== "queued")
-        .map((request) => removeCaptures(cwd, request.id).catch(() => {})),
-    );
-  }
+  return editQueue(cwd, async ({ requests }, save) => {
+    // Pending is what nobody has taken. An ended request isn't waiting, so it's
+    // swept with the collected ones.
+    const pending = requests.filter((request) => request.status === "queued");
+    const cleared = requests.length - pending.length;
 
-  return { cleared, pending: pending.length };
+    // Like collecting: acknowledging nothing must not create .leglas/ in a fresh
+    // project.
+    if (cleared > 0) {
+      await save(pending);
+      await Promise.all(
+        requests
+          .filter((request) => request.status !== "queued")
+          .map((request) => removeCaptures(cwd, request.id).catch(() => {})),
+      );
+    }
+
+    return { cleared, pending: pending.length };
+  });
 }

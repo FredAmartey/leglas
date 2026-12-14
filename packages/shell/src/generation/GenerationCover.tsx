@@ -44,7 +44,6 @@ function Progress({ slot }: { slot: GenerationSlot }) {
  */
 export function GenerationCover({
   acting,
-  agent,
   name,
   onReplace,
   onRetry,
@@ -53,8 +52,6 @@ export function GenerationCover({
 }: {
   /** A button's request is on its way to the server. */
   acting: boolean;
-  /** Who is building it, by name. */
-  agent: string;
   name: string;
   onReplace: () => void;
   onRetry: () => void;
@@ -69,11 +66,7 @@ export function GenerationCover({
       >
         <span className="size-4 animate-spin rounded-full border-2 border-neutral-300 border-t-neutral-800 motion-reduce:animate-none" />
         <div className="max-w-xs">
-          <p className="text-sm font-medium text-neutral-800">
-            {slot.state === "building"
-              ? `${agent} is building ${name}`
-              : `Checking ${name} renders`}
-          </p>
+          <p className="text-sm font-medium text-neutral-800">{name}</p>
           <p className="mt-1 text-xs leading-snug text-neutral-500">{slot.idea}</p>
           <Progress slot={slot} />
         </div>
@@ -94,7 +87,7 @@ export function GenerationCover({
           {slot.state === "failed" ? `${name} didn’t build` : `${name} was stopped`}
         </p>
         <p className="mt-1 text-xs leading-snug text-neutral-500">
-          {slot.state === "failed" ? (slot.failure?.message ?? "It did not build.") : slot.idea}
+          {slot.failure?.message ?? (slot.state === "failed" ? "It did not build." : slot.idea)}
         </p>
       </div>
       <div className="flex gap-2">

@@ -5,7 +5,19 @@
  */
 export type SlotState = "building" | "checking" | "ready" | "failed" | "stopped";
 
+export type PreviewPart = {
+  parent: number;
+  tag: string;
+  text?: string;
+  css?: string;
+  className?: string;
+  id?: string;
+  image?: string;
+};
+
 export type GenerationSlot = {
+  writing?: PreviewPart[];
+  draft?: boolean;
   key: string;
   title: string;
   idea: string;
@@ -182,12 +194,7 @@ export function cardFor(job: GenerationJob): GenerationCard {
   }
 
   if (job.state === "building") {
-    const progress = ready.length > 0 ? `, ${ready.length} ready` : "";
-
-    return {
-      tone: "working",
-      text: `Building ${directions(job.slots.length, job)}${progress}`,
-    };
+    return { tone: "working", text: `Building ${directions(job.slots.length, job)}` };
   }
 
   if (job.state === "failed") {

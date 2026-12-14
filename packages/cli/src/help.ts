@@ -25,7 +25,10 @@ Usage
   leglas remove <title>...   Take directions this machine registered off the rail
   leglas requests            Show change requests made from the interface
   leglas watch --run "<cmd>" Hand each request to your agent as it arrives
-  leglas keep <title> --to <path>  Keep a winner and end the exploration
+  leglas keep <title> --to <path>  Keep a winner in source
+
+Options for keep
+  --undo <recovery>   Use alone to reopen drafts. Leaves kept code intact.
 
 Options
   --user-port <port>   Port your dev server is on (default: from config, or 3000)

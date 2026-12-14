@@ -82,7 +82,7 @@ test("the card above the composer says what is planned, how the build goes and h
       slot("Steam", "building"),
       slot("Timer", "checking"),
     ]),
-  ).toEqual({ tone: "working", text: "Building 3 hero directions, 1 ready" });
+  ).toEqual({ tone: "working", text: "Building 3 hero directions" });
   expect(card("building", [slot("Ledger", "building")])).toEqual({
     tone: "working",
     text: "Building 1 hero direction",

@@ -27,7 +27,7 @@ import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./conf
 import { addLocalPreview } from "./config/local-previews.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
-import { appendRequest, markFailed, readRequests } from "./requests/requests.js";
+import { appendRequest, markFailed, readRequests, removeRequest } from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
 import { startTunnel as startTunnelProcess, type TunnelDeps } from "./share/tunnel.js";
@@ -219,7 +219,7 @@ function quietPool(reason = NO_BROWSER): BrowserPool {
   };
 }
 
-function capturePool(loads = true): BrowserPool {
+function capturePool(loads = true, assets = false): BrowserPool {
   const listeners = new Map<string, Set<(params: any) => void>>();
 
   const page: CdpPage = {
@@ -234,6 +234,22 @@ function capturePool(loads = true): BrowserPool {
       if (method === "Page.navigate") {
         if (loads) {
           queueMicrotask(() => {
+            if (assets) {
+              for (const receive of listeners.get("Network.responseReceived") ?? []) {
+                for (const [type, path, status] of [
+                  ["Script", "/main.js?v=2", 200],
+                  ["Script", "/missing.js", 404],
+                  ["Image", "https://example.com/other.jpg", 200],
+                  ["Document", "/other", 200],
+                  ["Fetch", "/api/feed", 200],
+                ] as const)
+                  receive({
+                    type,
+                    response: { status, url: new URL(path, String(params.url)).href },
+                  });
+              }
+            }
+
             for (const listener of listeners.get("Page.loadEventFired") ?? []) listener({});
           });
         }
@@ -1182,6 +1198,32 @@ describe("startServer", () => {
     });
 
     expect(posted.status).toBe(400);
+  });
+
+  test("a lost reply can be retried even after the agent finished the request", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-retry-"));
+
+    const server = await start({
+      config: configFor(await startOrigin(), [{ title: "Poster", url: "/" }]),
+      port: 0,
+      cwd,
+    });
+
+    const send = (intent = "warmer") =>
+      fetch(`${server.url}/leglas/api/request`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "one-composer-request" },
+        body: JSON.stringify({ title: "Poster", intent }),
+      });
+
+    const replies = await Promise.all([send(), send()]);
+    expect(replies.map((r) => r.status)).toEqual([200, 200]);
+    const queue = await readRequests(cwd);
+    expect(queue).toHaveLength(1);
+    await removeRequest(cwd, required(queue[0]).id);
+    expect(await (await send()).json()).toMatchObject({ ok: true, replayed: true });
+    expect((await send("a different edit")).status).toBe(409);
+    expect(await readRequests(cwd)).toEqual([]);
   });
 
   test("refuses a second copy of a change that is still waiting", async () => {
@@ -2681,6 +2723,40 @@ describe("startServer", () => {
     expect(page).not.toContain("<h1>app:");
   });
 
+  test.each([true, false])(
+    "listed asset discovery follows only the selected page's rendered resources (browser %s)",
+    async (available) => {
+      const server = await start({
+        config: configFor(await startOrigin(), [
+          { title: "Current", url: "/" },
+          { title: "Other", url: "/other" },
+        ]),
+        port: 0,
+        pool: available ? capturePool(true, true) : quietPool(),
+      });
+
+      const response = await postShare(server, {
+        scope: "direction",
+        titles: ["Current"],
+        layout: shareLayout(),
+        reach: "listed",
+        discoverAssets: true,
+        tunnel: "none",
+      });
+
+      if (!available) {
+        expect(response.status).toBe(409);
+        expect(await response.text()).toContain("share from the panel");
+
+        return;
+      }
+
+      expect(response.status).toBe(200);
+      const body: { share: { routes: string[] } } = await readJson(response);
+      expect(body.share.routes.toSorted()).toEqual(["/", "/main.js"]);
+    },
+  );
+
   test("serves a read-only share and keeps its lifecycle on the primary listener", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-"));
     const shellDir = mkdtempSync(join(tmpdir(), "leglas-"));
@@ -2690,6 +2766,8 @@ describe("startServer", () => {
     writeFileSync(join(fileDir, "index.html"), "<h1>paper direction</h1>");
     writeFileSync(join(fileDir, ".env"), "SECRET=1");
     writeFileSync(join(draftDir, "index.html"), "<h1>draft, not shared</h1>");
+    mkdirSync(join(cwd, "design-log"));
+    writeFileSync(join(cwd, "design-log", "winter.md"), "Winner");
     const live = fakeLiveHub();
 
     const server = await start({
@@ -2742,6 +2820,13 @@ describe("startServer", () => {
     const remote = `http://127.0.0.1:${created.share.sharePort}`;
 
     // The entry answers HEAD too, so a link checker sees a live link.
+    expect(await readJson(await fetch(server.url + "/leglas/api/decisions"))).toEqual({
+      entries: [{ name: "winter", markdown: "Winner" }],
+    });
+    expect((await fetch(remote + "/leglas/api/decisions", { headers: { cookie } })).status).toBe(
+      403,
+    );
+
     const peek = await fetch(required(created.share.grants[0]).localUrl, {
       method: "HEAD",
       redirect: "manual",

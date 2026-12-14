@@ -1,7 +1,12 @@
 import { spawn as nodeSpawn } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { watchFile, unwatchFile } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, normalize } from "node:path";
 
+import { locateDirection, previousAttempt } from "./recovery.js";
+import { readAgentChoice } from "../agents/agents.js";
+import { observeWrite, type PreviewPart } from "./writing.js";
 import { buildArgs, planArgs, resultText } from "./claude.js";
 import {
   createRecords,
@@ -92,6 +97,9 @@ export type GenerationFailure = {
 };
 
 export type GenerationSlot = {
+  /** The first save rendered. The finished file still needs the normal checks. */
+  draft?: boolean;
+  writing?: PreviewPart[];
   key: string;
   title: string;
   idea: string;
@@ -132,6 +140,7 @@ export type GenerationAgent = "claude" | "codex";
 export type GenerationBase = { title: string; key: string; idea: string };
 
 export type GenerationRequest = {
+  progressive?: boolean;
   surface: string;
   brief: string;
   count: number;
@@ -170,6 +179,7 @@ export type GenerationDeps = {
 };
 
 export type Generations = {
+  recover(previews: readonly Pick<Preview, "url" | "title" | "note">[]): Promise<void>;
   start(
     request: GenerationRequest,
   ): Promise<{ ok: true; job: GenerationJob } | { ok: false; error: string }>;
@@ -184,7 +194,7 @@ export type Generations = {
 type Outcome = { code: number | null; lines: string[]; error: string | null; timedOut: boolean };
 
 /** Per build attempt: the kept files as read, and every other file it edited. */
-type Guard = { kept: Map<string, string>; strays: Set<string> };
+type Guard = { kept: Map<string, string>; strays: Set<string>; paused?: string };
 
 const guardKey = (slot: GenerationSlot, attempt: number): string => `${slot.key}#${attempt}`;
 
@@ -242,11 +252,23 @@ function codex(servers: readonly string[]): Profile {
   };
 }
 
+function streamsWrite(live: Live) {
+  return live.progressive === true && live.agent.id === "claude";
+}
+
+function builderArgs(live: Live, prompt: string) {
+  const args = live.agent.build(prompt);
+
+  if (streamsWrite(live)) args.push("--include-partial-messages");
+
+  return args;
+}
+
 /** A build's CLI arguments with the prompt left out: the model and effort show there. */
-function argsOf(agent: Profile): string[] {
+function argsOf(live: Live): string[] {
   const mark = "\u0000prompt";
 
-  return agent.build(mark).map((arg) => (arg === mark ? "<prompt>" : arg));
+  return builderArgs(live, mark).map((arg) => (arg === mark ? "<prompt>" : arg));
 }
 
 /** A run of the agent CLI. `stop` resolves once the process is gone, escalating to SIGKILL if it lingers. */
@@ -259,6 +281,7 @@ function wait(milliseconds: number): Promise<void> {
 }
 
 type Live = {
+  progressive?: boolean;
   job: GenerationJob;
   concepts: Map<string, Concept>;
   runs: Map<string, Run>;
@@ -275,6 +298,7 @@ type Live = {
   /** Work still running after the call that started it answered; see `detach`. */
   pending: Set<Promise<void>>;
   /** What this set's record holds so far, or null when records are off. */
+  recovered?: boolean;
   record: SetRecord | null;
 };
 
@@ -496,6 +520,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
     args: string[],
     deadlineMs: number,
     onLine?: (line: string) => void,
+    partial?: (line: string) => boolean,
   ): Run => {
     const lines: string[] = [];
     let timedOut = false;
@@ -527,19 +552,30 @@ export function createGenerations(deps: GenerationDeps): Generations {
         return;
       }
 
-      let buffered = "";
-
-      const take = (chunk: string | Buffer): void => {
-        buffered += chunk.toString();
-        const parts = buffered.split("\n");
-        buffered = parts.pop() ?? "";
-        lines.push(...parts);
-
-        if (onLine !== undefined) for (const line of parts) onLine(line);
+      const collect = (line: string, stdout: boolean) => {
+        if (stdout && partial?.(line)) return;
+        lines.push(line);
+        onLine?.(line);
       };
 
-      child.stdout.on("data", take);
-      child.stderr.on("data", take);
+      function listen(stream: NodeJS.ReadableStream, stdout: boolean) {
+        let pending = "";
+        stream.setEncoding("utf8");
+        stream.on("data", (chunk: string) => {
+          pending += chunk;
+          const parts = pending.split("\n");
+          pending = parts.pop() ?? "";
+
+          for (const line of parts) collect(line, stdout);
+        });
+
+        return () => {
+          if (pending) collect(pending, stdout);
+        };
+      }
+
+      const flushOutput = listen(child.stdout, true);
+      const flushErrors = listen(child.stderr, false);
 
       const deadline = setTimeout(() => {
         timedOut = true;
@@ -559,10 +595,8 @@ export function createGenerations(deps: GenerationDeps): Generations {
         clearTimeout(deadline);
 
         // The last line may lack a newline.
-        if (buffered !== "") {
-          lines.push(buffered);
-          onLine?.(buffered);
-        }
+        flushOutput();
+        flushErrors();
 
         resolve({ code, lines, error: null, timedOut });
       });
@@ -600,7 +634,11 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     // A checking slot's step is its fix run's, which `check` clears itself.
     for (const slot of job.slots) {
-      if (slot.state !== "building" && slot.state !== "checking") slot.activity = null;
+      if (slot.state !== "building" && slot.state !== "checking") {
+        slot.activity = null;
+        delete slot.draft;
+        delete slot.writing;
+      }
     }
 
     if (job.state === "planning" || job.state === "failed") return;
@@ -611,14 +649,28 @@ export function createGenerations(deps: GenerationDeps): Generations {
       return;
     }
 
+    if (live.recovered && job.slots.every((slot) => slot.state === "ready")) live.recovered = false;
+
     job.state = job.slots.every((slot) => slot.state === "stopped") ? "stopped" : "done";
     job.endedAt = now();
   };
 
-  const restore = async (slot: GenerationSlot): Promise<void> => {
-    await writeFile(join(deps.cwd, slot.file), placeholderSource(pascal(slot.key)), "utf8").catch(
-      () => {},
-    );
+  // A retry also restores before it starts. It must not race a late write
+  // from the attempt it superseded.
+  const restoring = new WeakMap<GenerationSlot, Promise<void>>();
+
+  const protectedSlots = new WeakSet<GenerationSlot>();
+
+  const restore = (slot: GenerationSlot): Promise<void> => {
+    if (protectedSlots.has(slot)) return Promise.resolve();
+
+    const write = Promise.resolve(restoring.get(slot))
+      .then(() => writeFile(join(deps.cwd, slot.file), placeholderSource(pascal(slot.key)), "utf8"))
+      .catch(() => {});
+
+    restoring.set(slot, write);
+
+    return write;
   };
 
   /**
@@ -629,6 +681,8 @@ export function createGenerations(deps: GenerationDeps): Generations {
    */
   const begin = (live: Live, slot: GenerationSlot): number => {
     const attempt = (live.attempts.get(slot.key) ?? 0) + 1;
+    delete slot.draft;
+    delete slot.writing;
     live.attempts.set(slot.key, attempt);
 
     return attempt;
@@ -667,7 +721,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const release = async (live: Live, slot: GenerationSlot): Promise<void> => {
     const running = live.runs.get(slot.key);
 
-    await running?.stop();
+    if (running) await running.stop();
     await restore(slot);
 
     // A retry accepted meanwhile has its own run, which must stay stoppable.
@@ -683,17 +737,27 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     if (OWN_FAILURES.has(failure.code)) return;
 
-    // Two builds failing the same way means the rest will too; stop spending the person's plan on them.
+    // A local check can still succeed while the provider is down. Block
+    // automatic fixes for this attempt only, leaving manual retries available.
     const same = live.job.slots.filter((other) => other.failure?.code === failure.code).length;
 
     if (same >= 2) {
+      const reason = `Two directions failed the same way. ${failure.message}`;
+
       for (const other of live.job.slots) {
-        if (other.state !== "building" && other.state !== "checking") continue;
+        if (other.state === "checking") {
+          const guard = live.guards.get(guardKey(other, live.attempts.get(other.key) ?? 0));
+
+          if (guard) guard.paused = reason;
+          continue;
+        }
+
+        if (other.state !== "building") continue;
         begin(live, other);
         other.state = "stopped";
         other.failure = {
           code: "same-failure",
-          message: `Stopped after two directions failed the same way: ${failure.message}`,
+          message: `Leglas stopped this build automatically. ${reason}`,
         };
         other.endedAt = now();
         detach(live, release(live, other), () => {});
@@ -878,15 +942,74 @@ export function createGenerations(deps: GenerationDeps): Generations {
     }
   };
 
+  // Watch saves, not tool announcements. The latter can arrive before the
+  // bytes, and an editor can replace the file by renaming over it.
+  const watchDraft = (live: Live, slot: GenerationSlot, attempt: number) => {
+    const path = join(deps.cwd, slot.file);
+    let active = true;
+    let checking = false;
+    let dirty = false;
+
+    const current = () =>
+      active && !closed && owns(live, slot, attempt) && slot.state === "building";
+
+    const close = () => {
+      active = false;
+      unwatchFile(path, saved);
+    };
+
+    const inspect = async () => {
+      while (dirty && current()) {
+        dirty = false;
+        const source = await readFile(path, "utf8").catch(() => "");
+
+        if (!current() || !source.trim() || source === placeholderSource(pascal(slot.key)))
+          continue;
+        const report = await deps.render(slot.title).catch(() => null);
+
+        if (!report || report.errors.length || !current() || dirty) continue;
+        // This document now receives the project's own hot updates. The
+        // final check and any repair still run independently after exit.
+        close();
+        slot.draft = true;
+        changed();
+      }
+    };
+
+    function saved() {
+      if (!current()) return;
+      dirty = true;
+
+      if (checking) return;
+      checking = true;
+      detach(
+        live,
+        inspect().finally(() => {
+          checking = false;
+        }),
+        () => {},
+      );
+    }
+
+    watchFile(path, { persistent: false, interval: 250 }, saved);
+
+    return close;
+  };
+
   const buildOwned = async (
     live: Live,
     slot: GenerationSlot,
     attempt: number,
     concept: Concept,
   ): Promise<void> => {
+    protectedSlots.delete(slot);
     const others = [...live.concepts.values()].filter((other) => other !== concept);
 
+    const streaming = streamsWrite(live);
+
     const prompt = buildPrompt({
+      streaming,
+      progressive: live.progressive === true,
       surface: live.job.surface,
       brief: live.job.brief,
       concept,
@@ -903,15 +1026,31 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     if (own !== undefined) own.build = buildRun;
 
+    const stream = streaming
+      ? observeWrite(deps.cwd, slot.file, pascal(slot.key), (parts) => {
+          if (closed || !owns(live, slot, attempt) || slot.state !== "building" || slot.draft)
+            return;
+          slot.writing = parts;
+          changed();
+        })
+      : undefined;
+
     const building = run(
       live.agent,
-      live.agent.build(prompt),
+      builderArgs(live, prompt),
       BUILD_DEADLINE_MS,
       follow(live, slot, attempt),
+      stream?.take,
     );
 
     live.runs.set(slot.key, building);
-    const outcome = await building.done;
+    const closeDraft = live.progressive ? watchDraft(live, slot, attempt) : undefined;
+
+    const outcome = await building.done.finally(() => {
+      stream?.close();
+      closeDraft?.();
+    });
+
     ended(live.agent, buildRun, outcome);
     saveRecord(live);
     const outside = await strayed(live, slot, attempt);
@@ -1022,6 +1161,45 @@ export function createGenerations(deps: GenerationDeps): Generations {
         : await readFile(join(deps.cwd, slot.file), "utf8").catch(() => null);
 
       if (!owns(live, slot, attempt)) return;
+
+      const paused = live.guards.get(guardKey(slot, attempt))?.paused;
+
+      if (paused) {
+        if (!repairs) {
+          slot.layout = found;
+          slot.state = "ready";
+          slot.endedAt = now();
+
+          return;
+        }
+
+        const recovery = `.leglas/recovery/${randomUUID()}.tsx`;
+        const why = `${report.errors[0]} Automatic repair paused. ${paused}`;
+
+        try {
+          const source = await readFile(join(deps.cwd, slot.file));
+          const path = join(deps.cwd, recovery);
+          await mkdir(dirname(path), { recursive: true });
+
+          if (!owns(live, slot, attempt)) return;
+          await writeFile(path, source, { flag: "wx" });
+        } catch {
+          if (!owns(live, slot, attempt)) return;
+          slot.state = "failed";
+          slot.endedAt = now();
+          slot.failure = {
+            code: "broken",
+            message: `${why} Could not save a copy. Back up ${slot.file} before retrying.`,
+          };
+
+          return;
+        }
+
+        if (owns(live, slot, attempt))
+          fail(live, slot, { code: "broken", message: `${why} Draft saved in ${recovery}.` });
+
+        return;
+      }
 
       const prompt = fixPrompt({ file: slot.file, errors: report.errors, layout: report.layout });
       const fixRun = runRecord(prompt);
@@ -1283,6 +1461,14 @@ export function createGenerations(deps: GenerationDeps): Generations {
     await Promise.all(builds);
   };
 
+  const ensurePlaceholder = async (live: Live, slot: GenerationSlot) => {
+    protectedSlots.add(slot);
+    const found = await locateDirection(deps.cwd, "/?v-" + live.job.surface + "=" + slot.key);
+
+    if (!found?.placeholder || found.file !== slot.file)
+      throw new Error("The source changed. Reopen Leglas to review the file before building.");
+  };
+
   const find = (id: string): Live | undefined => lives.find((live) => live.job.id === id);
 
   const stop = async (id: string, key?: string): Promise<boolean> => {
@@ -1326,6 +1512,76 @@ export function createGenerations(deps: GenerationDeps): Generations {
   };
 
   return {
+    async recover(previews) {
+      const switches = new Map<string, Promise<string | null>>();
+
+      for (const { title, url, note } of previews) {
+        if (!note || !url.startsWith("/?v-")) continue;
+        const found = await locateDirection(deps.cwd, url, switches).catch(() => null);
+
+        if (!found?.placeholder) continue;
+        const { key, surface, file, switchPath } = found;
+
+        const last =
+          deps.record?.() === false
+            ? null
+            : await previousAttempt(deps.cwd, { key, file, title }).catch(() => null);
+
+        const choice = last?.agent ?? (await readAgentChoice(deps.cwd)).agent;
+        const agent = choice === "codex" ? "codex" : "claude";
+        const failed = last?.state === "failed";
+
+        const slot: GenerationSlot = {
+          key,
+          title,
+          idea: note,
+          file,
+          state: failed ? "failed" : "stopped",
+          failure: {
+            code: last?.code ?? "unexpected",
+            message:
+              last?.message ?? "This build did not finish. Start it again when you’re ready.",
+          },
+          startedAt: null,
+          endedAt: now(),
+          layout: [],
+          fixed: false,
+          activity: null,
+        };
+
+        const job: GenerationJob = {
+          id: "recover-" + randomUUID(),
+          surface,
+          brief: last?.brief || note,
+          count: 1,
+          state: failed ? "done" : "stopped",
+          startedAt: now(),
+          plannedAt: null,
+          endedAt: now(),
+          error: null,
+          slots: [slot],
+          basedOn: null,
+          agent,
+        };
+
+        lives.push({
+          job,
+          concepts: new Map([[key, { key, title, idea: note }]]),
+          runs: new Map(),
+          plan: null,
+          switchPath,
+          facts: null,
+          stack: await stackOf(deps.cwd, switchPath),
+          attempts: new Map(),
+          base: null,
+          agent: agent === "codex" ? codex(await codexServers(deps.codexHome)) : CLAUDE,
+          guards: new Map(),
+          pending: new Set(),
+          record: null,
+          recovered: true,
+        });
+      }
+    },
     async start(request) {
       if (closed) return { ok: false, error: "Leglas is closing." };
 
@@ -1408,6 +1664,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       const live: Live = {
         job,
+        progressive: request.progressive === true,
         concepts: new Map(),
         runs: new Map(),
         plan: null,
@@ -1436,7 +1693,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       lives.push(live);
 
-      while (lives.length > KEPT_JOBS) lives.shift();
+      const completed = lives.filter((item) => !item.recovered);
+
+      if (completed.length > KEPT_JOBS) lives.splice(lives.indexOf(completed[0]!), 1);
 
       changed();
 
@@ -1448,7 +1707,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
           brief,
           count,
           agent,
-          args: argsOf(live.agent),
+          args: argsOf(live),
           basedOn: base === null ? null : { title: base.title, key: base.key, set: baseSet },
           state: job.state,
           error: null,
@@ -1507,7 +1766,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
       opened(live, slot, attempt, "retry");
       detach(
         live,
-        restore(slot).then(() => build(live, slot, attempt)),
+        (live.recovered ? ensurePlaceholder(live, slot) : restore(slot)).then(() =>
+          build(live, slot, attempt),
+        ),
         (message) => lost(live, slot, attempt, message),
       );
       live.job.state = "building";
@@ -1543,6 +1804,12 @@ export function createGenerations(deps: GenerationDeps): Generations {
       noted(live, "replace", slot.key);
 
       const replacing = async (): Promise<void> => {
+        if (live.recovered) {
+          await ensurePlaceholder(live, slot);
+
+          if (!owns(live, slot, attempt)) return;
+        }
+
         const prompt = replacePrompt({
           surface: live.job.surface,
           brief: live.job.brief,
@@ -1581,6 +1848,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
           return;
         }
 
+        if (live.recovered) await ensurePlaceholder(live, slot);
         const titles = new Set(await deps.titles());
 
         if (!owns(live, slot, attempt)) return;
@@ -1603,7 +1871,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
         saveRecord(live);
 
         if (!owns(live, slot, attempt)) return;
-        await restore(slot);
+
+        if (live.recovered) await ensurePlaceholder(live, slot);
+        else await restore(slot);
         await build(live, slot, attempt);
       };
 

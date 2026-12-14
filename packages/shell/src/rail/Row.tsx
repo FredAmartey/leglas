@@ -1,3 +1,4 @@
+import { memo, useId } from "react";
 import { ThinkingOrb } from "thinking-orbs";
 
 import { Icon } from "../agents/StatusCard.js";
@@ -7,7 +8,7 @@ import type { Segment } from "../lineage/lineage.js";
 import { EASE } from "../prefs.js";
 import { ICON_BUTTON, P, PIcon, RenameForm, Tip } from "../ui/kit.js";
 import { MOOD } from "../ui/orb.js";
-import type { ShellState } from "../useShellState.js";
+import type { CopyKind, ShellState } from "../useShellState.js";
 import type { Drag, DragMeta } from "./drag.js";
 import { RowCard } from "./RowCard.js";
 import { tagTone } from "./tags.js";
@@ -133,7 +134,7 @@ function RowBadge({
       className={`flex h-5 shrink-0 items-center gap-1 rounded bg-white/[0.04] pl-0.5 pr-1.5 text-[10px] font-medium leading-none text-[#84848C]/80 ${aside}`}
     >
       <ThinkingOrb aria-label="Checking for duplicates" size={20} state={MOOD} theme="dark" />
-      Cooking
+      Finding matches
     </span>
   ) : (
     tag !== undefined && (
@@ -229,6 +230,82 @@ function SlotActions({
   );
 }
 
+const OwnerActions = memo(function OwnerActions({
+  actions,
+  copied,
+  name,
+  title,
+}: {
+  actions: ShellState["ownerActions"];
+  copied: CopyKind | null;
+  name: string;
+  title: string;
+}) {
+  return (
+    <>
+      <Tip label={copied === "link" ? "Copied" : "Copy preview link"}>
+        <button
+          aria-label={`Copy the preview link to the ${name} direction`}
+          className={ICON_BUTTON}
+          onClick={() => actions.current.copyLink(title)}
+          type="button"
+        >
+          {copied === "link" ? (
+            <span className="text-[10px] text-emerald-300">✓</span>
+          ) : (
+            <PIcon d={P.link} />
+          )}
+        </button>
+      </Tip>
+      <Tip
+        label={
+          copied === "reference" ? (
+            "Copied"
+          ) : (
+            <>
+              <span className="block">Copy a detailed reference.</span>
+              <span className="block">For a teammate or an agent.</span>
+            </>
+          )
+        }
+      >
+        <button
+          aria-label={`Copy a detailed reference to the ${name} direction`}
+          className={ICON_BUTTON}
+          onClick={() => actions.current.copyReference(title)}
+          type="button"
+        >
+          {copied === "reference" ? (
+            <span className="text-[10px] text-emerald-300">✓</span>
+          ) : (
+            <PIcon d={P.copy} size={12} />
+          )}
+        </button>
+      </Tip>
+      <Tip label="Rename">
+        <button
+          aria-label={`Rename the ${name} direction`}
+          className={ICON_BUTTON}
+          onClick={() => actions.current.startRename(title)}
+          type="button"
+        >
+          <PIcon d={P.pencil} size={12} />
+        </button>
+      </Tip>
+      <Tip label="Remove from list">
+        <button
+          aria-label={`Remove the ${name} direction from the list`}
+          className={ICON_BUTTON}
+          onClick={() => actions.current.hide(title)}
+          type="button"
+        >
+          <PIcon d={P.trash} size={12} />
+        </button>
+      </Tip>
+    </>
+  );
+});
+
 /**
  * The buttons that act on a direction, floating over the row's end, only under
  * the pointer or keyboard focus.
@@ -253,6 +330,8 @@ function RowActions({
   title: string;
   viewing: boolean;
 }) {
+  const compareId = useId();
+
   const floating = `pointer-events-none absolute right-2 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 ${
     renaming ? "invisible" : ""
   } ${
@@ -281,11 +360,13 @@ function RowActions({
       {title !== st.active && (
         <Tip label={comparing ? "Stop comparing" : `Compare with ${st.displayName(st.active)}`}>
           <button
+            id={compareId}
             aria-label={
               comparing
                 ? `Stop comparing ${st.displayName(title)}`
-                : `Compare ${st.displayName(title)} with ${st.displayName(st.active)}`
+                : `Compare ${st.displayName(title)}`
             }
+            aria-labelledby={comparing ? undefined : `${compareId} compare-target`}
             aria-pressed={comparing}
             className={`${ICON_BUTTON} ${comparing ? "text-white" : ""}`}
             onClick={(event) => {
@@ -303,73 +384,12 @@ function RowActions({
           four for a viewer: a link would only work in their browser, and the
           rest change a rail that isn't theirs. */}
       {!viewing && (
-        <>
-          <Tip
-            label={
-              st.copied?.kind === "link" && st.copied.title === title
-                ? "Copied"
-                : "Copy preview link"
-            }
-          >
-            <button
-              aria-label={`Copy the preview link to the ${st.displayName(title)} direction`}
-              className={ICON_BUTTON}
-              onClick={() => st.copyLink(title)}
-              type="button"
-            >
-              {st.copied?.kind === "link" && st.copied.title === title ? (
-                <span className="text-[10px] text-emerald-300">✓</span>
-              ) : (
-                <PIcon d={P.link} />
-              )}
-            </button>
-          </Tip>
-          <Tip
-            label={
-              st.copied?.kind === "reference" && st.copied.title === title ? (
-                "Copied"
-              ) : (
-                <>
-                  <span className="block">Copy a detailed reference.</span>
-                  <span className="block">For a teammate or an agent.</span>
-                </>
-              )
-            }
-          >
-            <button
-              aria-label={`Copy a detailed reference to the ${st.displayName(title)} direction`}
-              className={ICON_BUTTON}
-              onClick={() => st.copyReference(title)}
-              type="button"
-            >
-              {st.copied?.kind === "reference" && st.copied.title === title ? (
-                <span className="text-[10px] text-emerald-300">✓</span>
-              ) : (
-                <PIcon d={P.copy} size={12} />
-              )}
-            </button>
-          </Tip>
-          <Tip label="Rename">
-            <button
-              aria-label={`Rename the ${st.displayName(title)} direction`}
-              className={ICON_BUTTON}
-              onClick={() => st.startRename(title)}
-              type="button"
-            >
-              <PIcon d={P.pencil} size={12} />
-            </button>
-          </Tip>
-          <Tip label="Remove from list">
-            <button
-              aria-label={`Remove the ${st.displayName(title)} direction from the list`}
-              className={ICON_BUTTON}
-              onClick={() => st.hide(title)}
-              type="button"
-            >
-              <PIcon d={P.trash} size={12} />
-            </button>
-          </Tip>
-        </>
+        <OwnerActions
+          actions={st.ownerActions}
+          copied={st.copied?.title === title ? st.copied.kind : null}
+          name={st.displayName(title)}
+          title={title}
+        />
       )}
     </div>
   );
@@ -391,6 +411,7 @@ export function RailRow({
   gutter,
   index,
   insets,
+  isActive,
   lit,
   onEnter,
   onFold,
@@ -421,6 +442,7 @@ export function RailRow({
   gutter: number;
   index: number;
   insets: { root: number; variant: number };
+  isActive: boolean;
   lit: ReadonlySet<Segment> | undefined;
   onEnter: (row: HTMLLIElement) => void;
   onFold: () => void;
@@ -443,7 +465,7 @@ export function RailRow({
   /** An agent is changing this direction. */
   working: boolean;
 }) {
-  const isActive = title === st.active;
+  const targeted = title === st.searchTarget;
   const building = slot?.slot.state === "building" || slot?.slot.state === "checking";
   const isWorking = working || building;
   const preview = st.previewFor(title);
@@ -452,6 +474,9 @@ export function RailRow({
   const meta = st.rowMeta.get(title);
   const depth = meta?.depth ?? 0;
   const isVariant = depth > 0;
+
+  const connected =
+    isVariant || (meta?.descendants ?? 0) > 0 || (meta?.graph?.through.length ?? 0) > 0;
 
   // Rows folded for the drag carry their subtree as a count, so a family moving
   // as one row says how much is moving. A root already says it by its fold
@@ -501,6 +526,7 @@ export function RailRow({
           : ""
       }`}
       data-title={title}
+      data-search-target={targeted || undefined}
       onPointerEnter={(event) => onEnter(event.currentTarget)}
       style={{
         ...(isDragged
@@ -508,6 +534,10 @@ export function RailRow({
           : shift
             ? { transform: `translateY(${shift}px)` }
             : {}),
+        // The lineage lines and drag shadow extend outside the row. On a flat
+        // rail, skip layout below the fold and remember each measured height.
+        contentVisibility: !dragging && !connected ? "auto" : undefined,
+        containIntrinsicBlockSize: "auto 55px",
         paddingLeft: rowIndent,
         viewTransitionName: `row-${rowIdent(title)}`,
       }}
@@ -527,7 +557,7 @@ export function RailRow({
       {/* What the rail can't fit: the full note, the parent and the change
           asked for. Only for directions that record one, never while
           renaming. */}
-      {gutter > 0 && meta?.graph ? (
+      {connected && meta?.graph ? (
         <Gutter
           active={isActive}
           arriving={arriving(title)}
@@ -554,11 +584,13 @@ export function RailRow({
           className={`relative flex w-full items-start gap-2 rounded-md py-2 pl-3 pr-3 text-left transition-colors ${
             viewing ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
           } ${
-            isActive
-              ? "bg-[#2E2E2E] ring-1 ring-inset ring-[#D1D5DB]/40"
-              : isDragged
-                ? "bg-white/[0.06]"
-                : ""
+            targeted
+              ? "bg-white/[0.08] ring-1 ring-inset ring-[#D1D5DB]/70"
+              : isActive
+                ? "bg-[#2E2E2E] ring-1 ring-inset ring-[#D1D5DB]/40"
+                : isDragged
+                  ? "bg-white/[0.06]"
+                  : ""
           } ${isDragged ? "shadow-2xl" : ""}`}
           onClick={() => {
             if (renamingThis) return;
@@ -720,7 +752,8 @@ export function RailRow({
               {renamingThis && st.renameError
                 ? st.renameError
                 : // A branch's own URL is a random loopback port; its branch is the useful line.
-                  (preview?.note ??
+                  (st.searchDetail(title) ??
+                  preview?.note ??
                   (preview?.branch === undefined ? preview?.url : preview.branch))}
             </span>
           </span>

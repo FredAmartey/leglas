@@ -11,10 +11,12 @@
  */
 
 export type KeyAction =
+  | { kind: "commands" }
   | { kind: "help" }
   | { kind: "jump"; index: number }
   | { kind: "move"; delta: 1 | -1 }
   | { kind: "note" }
+  | { kind: "pair" }
   | { kind: "rail" }
   | { kind: "request" }
   | { kind: "search" }
@@ -35,9 +37,15 @@ export type Keystroke = {
 export const MAX_JUMP = 9;
 
 export function resolveKey(stroke: Keystroke): KeyAction | null {
-  // Search is the one binding with a modifier, and the only one that works from
-  // a text field: reaching for it mid-intent should go to search, not type. Not
-  // alt or shift, which belong to other apps.
+  // Search and Commands work from a text field. Leave AltGr to the keyboard.
+  if (
+    (stroke.metaKey || stroke.ctrlKey) &&
+    !stroke.altKey &&
+    stroke.shiftKey &&
+    stroke.key.toLowerCase() === "p"
+  )
+    return { kind: "commands" };
+
   if (
     (stroke.metaKey || stroke.ctrlKey) &&
     !stroke.altKey &&
@@ -62,6 +70,8 @@ export function resolveKey(stroke: Keystroke): KeyAction | null {
   const letter = key.length === 1 ? key.toLowerCase() : "";
 
   if (letter === "a") return { kind: "note" };
+
+  if (letter === "h") return { kind: "pair" };
 
   if (letter === "c") return { kind: "split" };
 
@@ -100,14 +110,16 @@ export function searchCap(mac: boolean): string {
  * Takes the platform as an argument so it stays pure and both sets of caps can
  * be tested.
  */
-export function shortcutList(mac: boolean, viewer = false): readonly Shortcut[] {
+export function shortcutList(mac: boolean, viewer = false, continuity = true): readonly Shortcut[] {
   const all: readonly (Shortcut & { changes?: boolean })[] = [
     { keys: ["↑", "↓"], label: "Move between directions" },
     { keys: ["1", "9"], join: "to", label: "Jump straight to a direction" },
     { keys: ["C"], label: "Compare against the direction you were last on" },
+    ...(continuity && !viewer ? [{ keys: ["H"], label: "Hold a comparison or return to it" }] : []),
     { keys: ["R"], label: "Ask for a change to this direction", changes: true },
     { keys: ["A"], label: "Annotate the design: point at what is wrong", changes: true },
     { keys: [searchCap(mac)], label: "Search" },
+    { keys: [mac ? "⌘Cmd+Shift+P" : "Ctrl+Shift+P"], label: "Commands" },
     { keys: ["B"], label: "Collapse or open the rail" },
     { keys: ["T"], label: "Open or close the Leglas dev tool menu" },
     { keys: ["?"], label: "This list" },

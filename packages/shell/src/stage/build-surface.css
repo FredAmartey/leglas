@@ -1,0 +1,118 @@
+.build-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: clip;
+  border-radius: inherit;
+}
+.build-surface::before,
+.build-surface::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 88%;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #d4d8e2a8 35%,
+    #fffffff2 50%,
+    #d4d8e2a8 65%,
+    transparent
+  );
+  box-shadow: 0 0 12px #ffffff12;
+  transform: translateX(6%);
+}
+.build-surface::before {
+  top: 0;
+}
+.build-surface::after {
+  bottom: 0;
+}
+.build-surface.is-planning::before,
+.build-surface.is-planning::after {
+  height: 3px;
+}
+.element-edge,
+.photo-edge {
+  position: absolute;
+  background: linear-gradient(125deg, #b9b8b216, #ffffff07 45%, #f7f7f318);
+  border: 1px solid #e2dfd692;
+  box-shadow: 0 0 0 1px #19171135;
+  box-sizing: border-box;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .build-surface::before,
+  .build-surface::after {
+    animation: edge-light 3.6s ease-in-out infinite alternate;
+  }
+  .element-edge {
+    animation: develop 670ms both;
+  }
+  .photo-edge {
+    animation: develop 950ms both;
+  }
+}
+@keyframes edge-light {
+  from {
+    transform: translateX(-36%);
+  }
+  to {
+    transform: translateX(50%);
+  }
+}
+@keyframes develop {
+  from {
+    opacity: 0.4;
+    clip-path: inset(-2px 80% 90% -2px);
+  }
+  30% {
+    opacity: 1;
+    clip-path: inset(-2px);
+  }
+  49% {
+    opacity: 0.98;
+  }
+  to {
+    opacity: 0;
+    clip-path: inset(-2px);
+  }
+}
+.element-edge {
+  border-color: #f0ede6aa;
+  background: #dfded80a;
+}
+.photo-edge {
+  border-color: #fffcf1d9;
+}
+@media (prefers-reduced-motion: reduce) {
+  .element-edge,
+  .photo-edge {
+    display: none;
+  }
+}
+
+.build-status {
+  position: absolute;
+  z-index: 4;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 6px 9px;
+  border: 1px solid #ffffff21;
+  border-radius: 999px;
+  background: #19191dec;
+  box-shadow:
+    0 1px 3px #0002,
+    0 4px 16px #0002;
+  color: #fafafa;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  pointer-events: none;
+  user-select: none;
+}

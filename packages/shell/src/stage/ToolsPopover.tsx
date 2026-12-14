@@ -1,3 +1,4 @@
+import type { Command } from "./Commands.js";
 import type { Prefs, VIEWPORTS } from "../prefs.js";
 import { FONTS } from "../ui/fonts.js";
 import { P, PIcon, ROW_BUTTON, Switch, Tip } from "../ui/kit.js";
@@ -16,8 +17,10 @@ export function ToolsPopover({
   onClearLocal,
   onCopyReference,
   onEndSession,
+  onCommands,
   onShortcuts,
   open,
+  pairActions,
   parked,
   popoverRef,
   prefs,
@@ -39,10 +42,12 @@ export function ToolsPopover({
   onClearLocal: () => void;
   onCopyReference: () => void;
   onEndSession?: (() => void) | undefined;
+  onCommands?: () => void;
   onShortcuts: () => void;
   open: boolean;
   /** The widget is being dragged to a corner, so the panel is out of the layout. */
   parked: boolean;
+  pairActions: readonly Command[];
   popoverRef: React.RefObject<HTMLDivElement | null>;
   prefs: Prefs;
   setPrefs: (update: (prefs: Prefs) => Prefs) => void;
@@ -54,7 +59,7 @@ export function ToolsPopover({
     <div
       aria-hidden={!open}
       aria-label="Leglas tools"
-      className={`w-56 rounded-lg border border-[#232328] bg-[#1E1E22] p-1.5 shadow-2xl transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.165,0.84,0.44,1)] focus:outline-none motion-reduce:transition-none ${
+      className={`max-h-[calc(100dvh-6rem)] w-56 overflow-y-auto rounded-lg border border-[#232328] bg-[#1E1E22] p-1.5 shadow-2xl transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.165,0.84,0.44,1)] focus:outline-none motion-reduce:transition-none ${
         // `hidden` while dragging: closed, the panel is only transparent and
         // still holds its box, which pushed the button off the pointer.
         parked ? "hidden " : ""
@@ -132,6 +137,19 @@ export function ToolsPopover({
           <Switch on={prefs.scaleSplit} />
         </button>
       )}
+
+      {pairActions.map(({ label, detail, run }) => (
+        <button
+          key={label}
+          aria-label={label}
+          className={`${ROW_BUTTON} text-[#D1D5DB]`}
+          onClick={run}
+          type="button"
+        >
+          {label}
+          {detail && <kbd className="font-sans text-[10px] text-neutral-400">{detail}</kbd>}
+        </button>
+      ))}
 
       <span className="block px-1 pb-1 pt-2 text-[10px] uppercase tracking-[0.08em] text-[#84848C]">
         Dev overlays
@@ -222,6 +240,16 @@ export function ToolsPopover({
           Open in new tab
         </a>
       </Tip>
+      {onCommands && (
+        <button
+          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-neutral-200 hover:bg-white/10"
+          type="button"
+          aria-label="Commands"
+          onClick={onCommands}
+        >
+          Commands <kbd className="font-sans text-[10px] text-neutral-400">Ctrl / ⌘ ⇧ P</kbd>
+        </button>
+      )}
       <button
         className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[#D1D5DB] transition-colors hover:bg-[#2E2E2E]/60 hover:text-white"
         onClick={onShortcuts}

@@ -143,6 +143,25 @@ describe("readLocalPreviews", () => {
 });
 
 describe("addLocalPreview", () => {
+  test("keeps every acknowledged change when writers race for the same registry", async () => {
+    const dir = scratch();
+    await addLocalPreview(dir, { title: "Old", url: "/old" }, shared);
+
+    const [removed, ...added] = await Promise.all([
+      dropLocalPreviews(dir, ["Old"]),
+      addLocalPreview(dir, { title: "Aurora", file: "aurora.html" }, shared),
+      addLocalPreview(dir, { title: "Dusk", url: "/a" }, shared),
+      addLocalPreview(dir, { title: "Dusk", url: "/b" }, shared),
+    ]);
+
+    expect(removed).toBe(1);
+    expect(added.filter((result) => result.ok)).toHaveLength(2);
+    expect(added.find((result) => !result.ok)?.error).toContain("already exists");
+    const { previews } = await readLocalPreviews(dir);
+    expect(previews.map(({ title }) => title).sort()).toEqual(["Aurora", "Dusk"]);
+    expect(previews.find(({ title }) => title === "Dusk")?.url).toBe(added[1]?.ok ? "/a" : "/b");
+  });
+
   test("appends rather than replacing what is already there", async () => {
     const dir = scratch();
     await addLocalPreview(dir, { title: "Aurora", url: "/?a" }, shared);

@@ -186,7 +186,8 @@ export async function runExploreBuild(
         );
       else if (slot.state === "failed")
         deps.log(`Failed: ${slot.title}. ${slot.failure?.message ?? ""}`.trim());
-      else if (slot.state === "stopped") deps.log(`Stopped: ${slot.title}`);
+      else if (slot.state === "stopped")
+        deps.log(`Stopped: ${slot.title}${slot.failure ? ". " + slot.failure.message : ""}`);
     }
 
     if (job.state === "done" || job.state === "failed" || job.state === "stopped") break;

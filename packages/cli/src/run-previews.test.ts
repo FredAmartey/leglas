@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { writeServerInfo } from "@leglas/server";
 import { describe, expect, test, vi } from "vitest";
 
@@ -37,6 +39,31 @@ const preview = (over: Partial<AddPreview>) => ({
   basedOn: undefined,
   askedFor: undefined,
   ...over,
+});
+
+test("the built CLI keeps every direction added by independent processes", async () => {
+  const cwd = scratch();
+
+  const cli = (...args: string[]) =>
+    promisify(execFile)(
+      process.execPath,
+      [join(import.meta.dirname, "../dist/bin.js"), ...args, "--json"],
+      {
+        cwd,
+        env: { ...process.env, LEGLAS_NO_UPDATE_CHECK: "1" },
+      },
+    );
+
+  const names = ["Aurora", "Dusk", "Ember", "Noon"];
+  await Promise.all(names.map((name) => cli("add", "--title", name, "--url", "/" + name)));
+  const { stdout } = await cli("list");
+  const { previews }: { previews: { local: boolean; title: string }[] } = JSON.parse(stdout);
+  expect(
+    previews
+      .filter((p) => p.local)
+      .map((p) => p.title)
+      .sort(),
+  ).toEqual(names);
 });
 
 describe("runAdd with --based-on", () => {

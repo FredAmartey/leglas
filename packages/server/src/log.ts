@@ -73,10 +73,11 @@ function askedOf(title: string, requests: readonly PendingRequest[]): string[] {
  * embellished record can't be trusted. Markdown and PNGs so it reads in three
  * months without this tool, on GitHub or in a diff.
  */
-export function composeEntry(input: LogInput): LogEntry {
-  const slug = `${input.date}-${slugify(input.surface)}`;
+export function composeEntry(input: LogInput, sequence = 1): LogEntry {
+  const slug = `${input.date}-${slugify(input.surface)}` + (sequence === 1 ? "" : `-${sequence}`);
   const pictures: { from: string; to: string }[] = [];
   const lines: string[] = [];
+  const names = new Set<string>();
 
   lines.push(`# ${input.surface}, ${input.date}`);
   lines.push("");
@@ -99,7 +100,11 @@ export function composeEntry(input: LogInput): LogEntry {
     const frame = frameFor(preview.title, input.requests);
 
     if (frame !== null) {
-      const name = `${slugify(preview.title)}.png`;
+      const stem = slugify(preview.title);
+      let name = stem + ".png";
+
+      for (let n = 2; names.has(name); n++) name = stem + "-" + n + ".png";
+      names.add(name);
       pictures.push({ from: frame.file, to: name });
       lines.push(`![${preview.title}](${slug}/${name})`);
       lines.push("");

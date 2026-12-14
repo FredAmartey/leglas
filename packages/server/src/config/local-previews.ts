@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, realpath, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
 
 import { normalizeConfig, type Preview } from "./config.js";
 
-import { isString, parseJson, type JsonValue, type JsonRecord } from "../json.js";
+import { isJsonRecord, isString, parseJson, type JsonValue, type JsonRecord } from "../json.js";
 
 /**
  * Local previews live with the other machine-local state, so exploration can't
@@ -191,8 +191,14 @@ function toStored(preview: LocalPreview): Omit<LocalPreview, "local" | "url"> & 
  * Forgets local previews by title, when an exploration ends and its directions
  * leave the rail with their code.
  */
-export async function dropLocalPreviews(cwd: string, titles: readonly string[]): Promise<number> {
-  const result = await removeLocalPreviews(cwd, titles);
+export async function dropLocalPreviews(
+  cwd: string,
+  titles: readonly string[],
+  expected?: readonly LocalPreview[],
+): Promise<number> {
+  const result = await removeLocalPreviews(cwd, titles, undefined, expected);
+
+  if (result.error) throw new Error(result.error);
 
   return result.deleted;
 }
@@ -206,12 +212,23 @@ export async function removeLocalPreviews(
   cwd: string,
   titles: readonly string[],
   confirmation?: { revision: string | undefined },
+  expected?: readonly LocalPreview[],
 ) {
   return withRegistryLock(cwd, async () => {
     const existing = await readLocalPreviews(cwd);
 
     if (existing.errors.length > 0) {
       return { deleted: 0, error: existing.errors.join(" "), status: 409 };
+    }
+
+    // Keep moves the exploration folder. A new sibling in it also invalidates
+    // the plan, whereas Clear only confirms the selected drafts.
+    if (expected && draftRevision(existing.previews) !== draftRevision(expected)) {
+      return {
+        deleted: 0,
+        error: "The directions changed while Keep was running. Check the list and try again.",
+        status: 409,
+      };
     }
 
     const selected = new Set(titles);
@@ -239,5 +256,68 @@ export async function removeLocalPreviews(
     await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), keep.map(toStored));
 
     return { deleted: matches.length };
+  });
+}
+
+/** Restoring reopens the archived exploration without touching the kept component. */
+export async function restoreExploration(cwd: string, folder: string, shared: readonly Preview[]) {
+  if (!/^\.leglas\/recovery\/[\w-]+$/.test(folder))
+    throw new Error("Choose a recovery folder printed by Keep.");
+
+  return withRegistryLock(cwd, async () => {
+    const saved = join(cwd, folder);
+    const archive = join(saved, "variants");
+    const root = await realpath(cwd);
+
+    if ((await realpath(archive)) !== join(root, folder, "variants"))
+      throw new Error("Expected a local archive.");
+    const data = parseJson(await readFile(join(saved, "previews.json"), "utf8"));
+
+    if (
+      !isJsonRecord(data) ||
+      !isString(data.from) ||
+      !/^\.leglas\/variants\/[\w-]+$/.test(data.from) ||
+      !Array.isArray(data.previews)
+    )
+      throw new Error("Cannot read this exploration.");
+    const target = join(cwd, data.from);
+    const current = await readLocalPreviews(cwd);
+    const additions = data.previews;
+
+    const merged = [...shared, ...current.previews].map((p) =>
+      p.file ? { title: p.title, file: p.file } : { title: p.title, url: p.url },
+    );
+
+    const check = normalizeConfig(
+      { previews: [...merged, ...additions] },
+      { requireDevCommand: false },
+    );
+
+    if (current.errors.length || (!check.config && additions.length))
+      throw new Error(
+        "Review the direction names before restoring. " +
+          [...current.errors, ...check.errors].join(" "),
+      );
+    const parent = dirname(target);
+    await mkdir(parent, { recursive: true });
+
+    if (
+      (await realpath(parent)) !== join(root, ".leglas/variants") ||
+      (await lstat(target).catch(() => null))
+    )
+      throw new Error("Another exploration occupies " + data.from + ". Keep or move it first.");
+    await rename(archive, target);
+
+    try {
+      await writeRegistry(join(cwd, LOCAL_PREVIEWS_PATH), [
+        ...current.previews.map(toStored),
+        ...additions.filter(isJsonRecord),
+      ]);
+    } catch (error) {
+      await rename(target, archive);
+      throw error;
+    }
+
+    return data.from;
   });
 }

@@ -1010,6 +1010,274 @@ const firstSlot = (generations: Generations, holds: (slot: GenerationSlot) => bo
   settled(() => generations.snapshot()[0]?.slots[0], holds);
 
 describe("a generation's lifecycle", () => {
+  test("a browser build can show a working draft before exit and still checks the final file", async () => {
+    const cwd = await project("claude");
+    const broken = { errors: ["ReferenceError: Missing is not defined"] };
+
+    const render = vi
+      .fn<GenerationDeps["render"]>()
+      .mockResolvedValueOnce(broken)
+      .mockResolvedValueOnce({ errors: [] })
+      .mockResolvedValue(broken);
+
+    const { generations, builds } = orchestrator(cwd, LEDGER, ["hang"], render);
+
+    try {
+      await startSet(generations, { progressive: true });
+      const child = await settled(() => builds[0]);
+      const slot = await firstSlot(generations, (s) => s.state === "building");
+      const path = join(cwd, slot.file);
+
+      const send = (data: JsonRecord) =>
+        child.stdout.write(
+          JSON.stringify({ type: "stream_event", event: { index: 0, ...data } }) + "\n",
+        );
+
+      const start = (name = "Write") =>
+        send({ type: "content_block_start", content_block: { type: "tool_use", name } });
+
+      const stop = () => send({ type: "content_block_stop" });
+
+      const delta = (partial_json: string, index = 0) =>
+        send({
+          type: "content_block_delta",
+          index,
+          delta: { type: "input_json_delta", partial_json },
+        });
+
+      const input = (content: string, file_path = path) => JSON.stringify({ file_path, content });
+
+      const sample = (content: string, file = path) => {
+        start();
+        delta(input(content, file));
+        stop();
+      };
+
+      const preview = () => generations.snapshot()[0]?.slots[0]?.writing;
+      const component = "export function HeroLedger() {";
+      const prefix = component + "return <main>";
+      const other = prefix + "<header>Unrelated</header>";
+      sample(other, path + ".other");
+      start("Read");
+      delta(input(other));
+      stop();
+
+      for (const truncated of [
+        "",
+        "export function Another(){return <main>Other</main>}",
+        component,
+        prefix + '<img src="/unfin',
+        prefix + "<button onClick={",
+        prefix + "<style>{`",
+        prefix + "<style>{`body { color: ${theme} }`}</style>",
+        prefix + "<Card/>",
+        prefix + "<script>unsupported</script>",
+        prefix + '<img src="//example.org/a" />',
+        prefix + "Incomplete",
+        prefix + "<button>{unknown ? 'a' : 'b'}</button>",
+        prefix + "<p></section>",
+        other + " ".repeat(100_000),
+      ]) {
+        sample(truncated);
+        expect(preview()).toBeUndefined();
+      }
+
+      start();
+      delta('{"content":"partial input');
+      stop();
+      child.stdout.write("not a packet\n");
+      child.stdout.write(uses("Read", path));
+      send({ type: "content_block_start", index: -1 });
+      start();
+      delta(input(other), 1);
+      send({ type: "content_block_delta", delta: { type: "text_delta", text: other } });
+
+      const beginning =
+        component +
+        " const [saved,setSaved] = useState(false); return (<main id='page' className='hero'><style>{`h1 { color: red }`}</style><header>Café</header>";
+
+      const line = Buffer.from(
+        JSON.stringify({
+          type: "stream_event",
+          event: {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: input(beginning).slice(0, -2) },
+          },
+        }) + "\n",
+      );
+
+      const split = line.indexOf("é") + 1;
+      child.stdout.write(line.subarray(0, split));
+      child.stderr.write("building\n");
+      child.stdout.write(line.subarray(split));
+      const early = await firstSlot(generations, (s) => s.writing !== undefined);
+      expect(early.writing).toMatchObject([
+        { tag: "main", id: "page", className: "hero" },
+        { tag: "style", text: "h1 { color: red }" },
+        { tag: "header" },
+        { text: "Café" },
+      ]);
+      expect(render).not.toHaveBeenCalled();
+
+      const rest =
+        '<article style={{gridColumn:2,padding:12,color:"red",fontFamily:\'Georgia\'}}><img src="/pasta.jpg" /><button disabled onClick={()=>setSaved(true)}>{saved ? "Saved" : "Save"}</button><p>{privateValue}</p></article></main>); }';
+
+      delta(JSON.stringify(rest).slice(1) + "}");
+      stop();
+      const full = preview();
+      expect(full).toMatchObject([
+        ...early.writing!,
+        { tag: "article", css: "grid-column:2;padding:12px;color:red;font-family:Georgia" },
+        { tag: "img", image: "/pasta.jpg" },
+        { tag: "button" },
+        { tag: "#text", text: "Save" },
+        { tag: "p" },
+      ]);
+      expect(JSON.stringify(full)).not.toMatch(/setSaved|privateValue|onClick/);
+      sample(prefix + "<h1>Revised café</h1><p>New</p></main> }");
+      expect(preview()).toEqual(full);
+
+      await writeFile(path, "export function HeroLedger() { return <Missing/> }");
+      await settled(() => render.mock.results[0]);
+      expect(generations.snapshot()[0]?.slots[0]?.draft).toBeUndefined();
+
+      await writeFile(path, "export function HeroLedger() { return <header>Menu</header> }");
+      await firstSlot(generations, (s) => s.state === "building" && s.draft === true);
+      await writeFile(path, "export function HeroLedger() { return <main><Missing/></main> }");
+      child.finish(0);
+      const failed = await firstSlot(generations, (s) => s.state === "failed");
+      expect(failed.failure?.code).toBe("broken");
+      expect(failed.draft).toBeUndefined();
+      expect(failed.writing).toBeUndefined();
+    } finally {
+      await generations.close();
+    }
+  });
+
+  test.each([true, false])(
+    "restart restores failed slots without spending or erasing edits (records %s)",
+    async (records) => {
+      const cwd = await project("claude");
+      const registered: AddInput[] = [];
+
+      const first = orchestrator(
+        cwd,
+        LEDGER,
+        ["fail"],
+        clean,
+        async (input) => {
+          registered.push(input);
+
+          return { ok: true };
+        },
+        "answer",
+        "answer",
+        records,
+      );
+
+      await startSet(first.generations);
+      const previous = await firstSlot(first.generations, (s) => s.state === "failed");
+      await first.generations.close();
+
+      const reopened = orchestrator(
+        cwd,
+        LEDGER,
+        ["write"],
+        clean,
+        undefined,
+        "answer",
+        "answer",
+        records,
+      );
+
+      const input = required(registered[0]);
+      const previews = [{ title: input.title, url: required(input.url), note: input.note }];
+      await reopened.generations.recover(previews);
+      const job = required(reopened.generations.snapshot()[0]);
+      const slot = required(job.slots[0]);
+      expect(slot.title).toBe("Ledger");
+      expect(slot.state).toBe(records ? "failed" : "stopped");
+
+      if (records) expect(slot.failure).toEqual(previous.failure);
+      expect(reopened.spawned).toHaveLength(0);
+      const path = join(cwd, slot.file);
+      const placeholder = await readFile(path, "utf8");
+      await writeFile(path, "export default function Mine() {return <p>My edit</p>}");
+      expect(reopened.generations.retry(job.id, slot.key)).toBe(true);
+      const refused = await firstSlot(reopened.generations, (s) => s.state === "failed");
+      expect(refused.failure?.message).toContain("source changed");
+      expect(await readFile(path, "utf8")).toContain("My edit");
+      expect(reopened.spawned).toHaveLength(0);
+      await writeFile(path, placeholder);
+      expect(reopened.generations.retry(job.id, slot.key)).toBe(true);
+      expect(reopened.generations.retry(job.id, slot.key)).toBe(false);
+      await firstSlot(reopened.generations, (s) => s.state === "ready");
+      expect(reopened.builds).toHaveLength(1);
+      await reopened.generations.close();
+      const edited = orchestrator(cwd, LEDGER, ["fail"], clean);
+      await edited.generations.recover(previews);
+      expect(edited.generations.snapshot()).toEqual([]);
+      await edited.generations.close();
+    },
+  );
+
+  test.each(["clean", "layout", "broken"])(
+    "provider overload preserves a %s direction already checking",
+    async (kind) => {
+      const cwd = await project("claude");
+      let rendered!: (report: { errors: string[]; layout: string[] }) => void;
+
+      const { generations, builds } = orchestrator(
+        cwd,
+        [
+          ...LEDGER,
+          { key: "steam", title: "Steam", idea: "A pan, close." },
+          { key: "timer", title: "Timer", idea: "Thirty minutes." },
+        ],
+        ["write", "hang", "hang"],
+        () => new Promise((resolve) => (rendered = resolve)),
+      );
+
+      await startSet(generations, { count: 3 });
+      const slot = await firstSlot(generations, (s) => s.state === "checking");
+      const source = await readFile(join(cwd, slot.file), "utf8");
+
+      for (const child of builds.slice(1)) {
+        child.stderr.write("API Error: 529 overloaded_error\n");
+        child.finish(1);
+      }
+
+      await settled(
+        () => generations.snapshot()[0]?.slots,
+        (slots) => slots.slice(1).every((s) => s.failure?.code === "provider-overloaded"),
+      );
+      rendered({
+        errors: kind === "broken" ? ["Module did not load"] : [],
+        layout: kind === "layout" ? ["Clipped title"] : [],
+      });
+      const result = await firstSlot(generations, (s) => s.state !== "checking");
+      expect(builds).toHaveLength(3);
+
+      if (kind === "broken") {
+        expect(result.state).toBe("failed");
+        expect(result.failure?.message).toContain("Module did not load");
+
+        const recovery = required(
+          result.failure?.message.match(/\.leglas\/recovery\/[^ ]+\.tsx/)?.[0],
+        );
+
+        expect(await readFile(join(cwd, recovery), "utf8")).toBe(source);
+      } else {
+        expect(result.state).toBe("ready");
+        expect(result.layout).toEqual(kind === "layout" ? ["Clipped title"] : []);
+        expect(await readFile(join(cwd, slot.file), "utf8")).toBe(source);
+      }
+
+      await generations.close();
+    },
+  );
+
   test.each([
     // A clean page after the stop must not call the direction ready.
     ["a stop", []],

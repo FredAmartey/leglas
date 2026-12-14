@@ -1,76 +1,19 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
-
+import { isAbsolute, join, relative } from "node:path";
 import {
   DEFAULT_LOG_DIR,
-  composeEntry,
-  dropLocalPreviews,
   loadConfig,
+  restoreExploration,
+  locateDirection,
   noteDirections,
-  readAnnotations,
   readLocalPreviews,
   readRenames,
-  readRequests,
 } from "@leglas/server";
-
+import { keepFiles } from "./keep-files.js";
 import { planKeep } from "./keep.js";
 import { resolveOrExplain } from "./resolve-title.js";
 
 export type KeepDeps = { log(line: string): void; error(line: string): void };
-
-/**
- * Renames the winner's export after the surface. Only the leading export
- * declaration, which the scaffold generates, is rewritten; other uses of the
- * old name are left alone.
- */
-function renameExport(source: string, to: string): string {
-  const match = /export function ([A-Za-z0-9_]+)\s*\(/.exec(source);
-
-  if (!match || match[1] === undefined) return source;
-
-  return source.replace(new RegExp(`\\b${match[1]}\\b`, "g"), to);
-}
-
-/**
- * Writes down the exploration before it's deleted, since the directions, their
- * requests and the captures are the record. Returns where it was written, or
- * null if there was nothing to say. Throws on failure; the caller reports it
- * and carries on, since the winner is already in source.
- */
-async function writeLogEntry(options: {
-  cwd: string;
-  logDir: string;
-  surface: string;
-  won: { title: string; to: string };
-  previews: readonly Parameters<typeof composeEntry>[0]["previews"][number][];
-}): Promise<string | null> {
-  const entry = composeEntry({
-    surface: options.surface,
-    won: options.won,
-    previews: options.previews,
-    requests: await readRequests(options.cwd),
-    annotations: await readAnnotations(options.cwd),
-    date: new Date().toISOString().slice(0, 10),
-  });
-
-  const dir = join(options.cwd, options.logDir);
-  await mkdir(dir, { recursive: true });
-  const file = join(dir, `${entry.slug}.md`);
-  await writeFile(file, entry.markdown, "utf8");
-
-  if (entry.pictures.length > 0) {
-    const pictureDir = join(dir, entry.slug);
-    await mkdir(pictureDir, { recursive: true });
-
-    for (const picture of entry.pictures) {
-      // A capture that has already been pruned is skipped rather than fatal.
-      await copyFile(join(options.cwd, picture.from), join(pictureDir, picture.to)).catch(() => {});
-    }
-  }
-
-  return `${options.logDir}/${entry.slug}.md`;
-}
 
 export async function runKeep(
   options: { title: string; to: string; json: boolean; cwd: string },
@@ -87,7 +30,10 @@ export async function runKeep(
     return { exitCode: 1 };
   };
 
-  // Keeping moves a file and deletes the rest, so the name must resolve to
+  if (loaded.errors.length || local.errors.length)
+    return fail([...loaded.errors, ...local.errors].join(" "));
+
+  // Keeping moves a file and archives the rest, so the name must resolve to
   // exactly one direction; a local rename matching two is refused.
   const resolved = resolveOrExplain(
     options.title,
@@ -104,6 +50,29 @@ export async function runKeep(
 
   if (!plan.ok) return fail(plan.error);
 
+  const selected = local.previews.find((item) => item.title === resolved.title);
+
+  const actual = selected
+    ? await locateDirection(options.cwd, selected.url).catch(() => null)
+    : null;
+
+  if (actual?.placeholder)
+    return fail(actual.file + " is not finished. Retry the build before keeping it.");
+
+  if (actual && actual.file !== plan.move.from) {
+    plan.move.from = actual.file;
+    plan.copyOnly = true;
+    plan.dropTitles = [resolved.title];
+    plan.instructions =
+      "Use " +
+      plan.exportName +
+      " from " +
+      destination +
+      " instead of the switcher. The original " +
+      actual.file +
+      " and other directions are unchanged.";
+  }
+
   const from = join(options.cwd, plan.move.from);
   const to = join(options.cwd, plan.move.to);
 
@@ -115,32 +84,32 @@ export async function runKeep(
     return fail(`${plan.move.to} already exists. Choose another destination or move it aside.`);
   }
 
-  const source = await readFile(from, "utf8");
-  await mkdir(dirname(to), { recursive: true });
-  await writeFile(to, renameExport(source, plan.exportName), "utf8");
-
-  // Written before the exploration is cleared, since the record is made of
-  // what's being cleared.
-  const surface = plan.removeDir.slice(plan.removeDir.lastIndexOf("/") + 1);
-  let logged: string | null = null;
-  let logError: string | null = null;
+  let receipt;
 
   try {
-    logged = await writeLogEntry({
+    receipt = await keepFiles({
       cwd: options.cwd,
+      plan,
+      title: resolved.title,
+      previews,
+      local: local.previews,
       logDir: loaded.config?.logDir ?? DEFAULT_LOG_DIR,
-      surface,
-      won: { title: resolved.title, to: plan.move.to },
-      previews: previews.filter((preview) => plan.dropTitles.includes(preview.title)),
     });
   } catch (error) {
-    logError = error instanceof Error ? error.message : String(error);
+    return fail(
+      "Could not keep " +
+        plan.move.from +
+        ". " +
+        (error instanceof Error ? error.message : String(error)),
+    );
   }
 
-  // The exploration goes only after the winner is safely written.
-  await rm(join(options.cwd, plan.removeDir), { recursive: true, force: true });
-  const dropped = await dropLocalPreviews(options.cwd, plan.dropTitles);
+  const { logged, dropped, recovery } = receipt;
   await noteDirections(options.cwd, [resolved.title], "keep", plan.move.to);
+
+  const stillShared = plan.dropTitles.filter((title) =>
+    loaded.config?.previews.some((p) => p.title === title),
+  );
 
   if (options.json) {
     deps.log(
@@ -149,10 +118,12 @@ export async function runKeep(
         kept: resolved.title,
         to: plan.move.to,
         exportName: plan.exportName,
-        removed: plan.removeDir,
+        removed: plan.copyOnly ? null : plan.removeDir,
         droppedPreviews: dropped,
         logged,
-        logError,
+        logError: null,
+        recovery,
+        stillShared,
         instructions: plan.instructions,
       }),
     );
@@ -161,19 +132,16 @@ export async function runKeep(
   }
 
   deps.log(`  kept     ${plan.move.to}`);
-  deps.log(`  removed  ${plan.removeDir}`);
 
-  if (logged !== null) deps.log(`  logged   ${logged}`);
+  if (!plan.copyOnly) deps.log(`  removed  ${plan.removeDir}`);
 
-  if (logError !== null) deps.error(`  The decision log could not be written: ${logError}`);
+  deps.log(`  logged   ${logged}`);
+
+  if (recovery) deps.log(`  recover  ${recovery}`);
 
   if (dropped > 0) {
     deps.log(`  dropped  ${dropped} direction${dropped === 1 ? "" : "s"} from the rail`);
   }
-
-  const stillShared = plan.dropTitles.filter(
-    (title) => !local.previews.some((preview) => preview.title === title),
-  );
 
   if (stillShared.length > 0) {
     deps.log("");
@@ -184,4 +152,37 @@ export async function runKeep(
   deps.log(plan.instructions);
 
   return { exitCode: 0 };
+}
+
+export async function runRestore(
+  parsed: { cwd: string; folder: string; json: boolean },
+  previewDeps: KeepDeps,
+) {
+  try {
+    const loaded = await loadConfig(parsed.cwd);
+
+    if (loaded.errors.length) throw new Error(loaded.errors.join(" "));
+
+    const restored = await restoreExploration(
+      parsed.cwd,
+      parsed.folder,
+      loaded.config?.previews ?? [],
+    );
+
+    previewDeps.log(
+      parsed.json
+        ? JSON.stringify({ ok: true, restored })
+        : "Restored " + restored + ". Kept code is unchanged.",
+    );
+
+    return { exitCode: 0 };
+  } catch (cause) {
+    const error =
+      "Could not restore drafts. " + (cause instanceof Error ? cause.message : String(cause));
+
+    if (parsed.json) previewDeps.log(JSON.stringify({ ok: false, error }));
+    else previewDeps.error(error);
+
+    return { exitCode: 1 };
+  }
 }

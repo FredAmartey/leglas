@@ -43,6 +43,7 @@ export { loadConfig } from "./config/load-config.js";
 
 export {
   LOCAL_PREVIEWS_PATH,
+  restoreExploration,
   addLocalPreview,
   dropLocalPreviews,
   readLocalPreviews,
@@ -177,6 +178,8 @@ export { RENAMES_PATH, readRenames, resolveTitle, writeRenames } from "./config/
 export type { Renames, TitleResolution } from "./config/renames.js";
 
 export { DEFAULT_PORT, FILES_PREFIX, LEGLAS_PREFIX, probe, startServer } from "./server.js";
+
+export { locateDirection } from "./generation/recovery.js";
 
 export { MAX_DIRECTIONS } from "./generation/generation.js";
 

@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 
 import { CardButton, Glyph, Icon } from "../agents/StatusCard.js";
 import { formatElapsed } from "../agents/request-status.js";
-import { cardFor, isRunning, runStartedAt, type GenerationJob } from "./generation.js";
+import {
+  cardFor,
+  isRunning,
+  runStartedAt,
+  type GenerationJob,
+  type GenerationSlot,
+} from "./generation.js";
 
 function Done() {
   return (
@@ -23,23 +29,35 @@ function Done() {
   );
 }
 
-/**
- * The set being built, in the request card's place: progress, the brief and one
- * control at a time (stop while running, dismiss once over). Each direction's
- * state is on its row.
- */
+const ACTION =
+  "h-6 rounded-md bg-white/[0.06] px-2 text-[11px] font-medium text-[#D1D5DB] transition-colors duration-150 hover:bg-white/[0.1] hover:text-white disabled:cursor-wait disabled:opacity-50 motion-reduce:transition-none";
+
+function Elapsed({ started }: { started: number }) {
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <span className="shrink-0 text-[10px] tabular-nums text-[#A0A0AA]">
+      {formatElapsed(clock - started)}
+    </span>
+  );
+}
+
 export function GenerationCard({
-  compare,
-  comparing,
+  action,
+  issues,
   job,
   onDismiss,
   onStop,
   stopping,
 }: {
-  /** How many would be shown whole, and the switch between that and one; null while fewer than two can be. */
-  compare: { count: number; toggle: () => void } | null;
-  /** The set is on the stage whole. */
-  comparing: boolean;
+  action: { label: string; pressed?: boolean; run: () => void } | null;
+  issues: { slot: GenerationSlot; name: string; acting: boolean; onRetry: () => void }[];
   job: GenerationJob;
   onDismiss: () => void;
   onStop: () => void;
@@ -47,21 +65,11 @@ export function GenerationCard({
 }) {
   const card = cardFor(job);
   const running = isRunning(job);
-  // The clock ticks here so one second passing redraws this card and not the rail.
-  const [clock, setClock] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!running) return;
-    setClock(Date.now());
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
-
-    return () => window.clearInterval(timer);
-  }, [running]);
 
   return (
-    <div
-      className="mx-3 mt-2 rounded-lg border border-[#232328] bg-[#1E1E22] px-2.5 py-2 shadow-lg"
-      role="status"
+    <section
+      aria-label="Build progress"
+      className="mx-3 mt-2 rounded-lg border border-[#2D2D33] bg-[#1E1E22] px-2.5 py-2 shadow-lg"
     >
       <div className="flex items-center gap-2">
         {card.tone === "done" ? (
@@ -70,29 +78,32 @@ export function GenerationCard({
           <Glyph kind={card.tone === "working" ? "running" : card.tone} />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[11px] font-medium leading-tight text-[#D1D5DB]">
+          <p
+            role="status"
+            className="max-h-20 overflow-y-auto [overflow-wrap:anywhere] text-balance text-[11px] font-medium leading-snug text-[#D1D5DB]"
+          >
             {card.text}
           </p>
           {/* Variations may be asked for with nothing typed; their title says enough. */}
           {job.brief !== "" && (
-            <p className="mt-0.5 truncate text-[10px] leading-tight text-[#84848C]">
+            <p
+              className="mt-0.5 truncate text-[10px] leading-tight text-[#A0A0AA]"
+              title={job.brief}
+            >
               “{job.brief}”
             </p>
           )}
         </div>
-        {running && (
-          <span className="shrink-0 text-[10px] tabular-nums text-[#84848C]">
-            {formatElapsed(clock - runStartedAt(job))}
-          </span>
-        )}
-        {compare !== null && (
+        {running && <Elapsed started={runStartedAt(job)} />}
+        {action !== null && (
           <button
-            aria-pressed={comparing}
-            className="h-6 shrink-0 rounded-md bg-white/[0.06] px-2 text-[10px] font-medium text-[#D1D5DB] transition-[background-color,color,transform] duration-150 hover:bg-white/[0.1] hover:text-white active:scale-[0.96] motion-reduce:transition-none"
-            onClick={compare.toggle}
+            aria-pressed={action.pressed}
+            className={`${ACTION} max-w-[42%] shrink-0 truncate`}
+            onClick={action.run}
+            title={action.label}
             type="button"
           >
-            {comparing ? "Show one" : `Compare all ${compare.count}`}
+            {action.label}
           </button>
         )}
         {running ? (
@@ -121,6 +132,28 @@ export function GenerationCard({
           </CardButton>
         )}
       </div>
-    </div>
+      {issues.length > 0 && (
+        <ul className="mt-2 max-h-[min(24vh,10rem)] space-y-2 overflow-y-auto overscroll-contain">
+          {issues.map(({ slot, name, acting, onRetry }) => (
+            <li key={slot.key} className="flex items-center gap-2">
+              <p className="min-w-0 flex-1 [overflow-wrap:anywhere] text-[11px] leading-snug text-[#B4B4BD]">
+                <strong className="font-medium text-amber-200">{name}</strong>
+                {" · "}
+                {slot.failure?.message ?? (slot.state === "stopped" ? "Stopped" : "Build failed")}
+              </p>
+              <button
+                aria-label={`Retry ${name}`}
+                className={`${ACTION} shrink-0`}
+                disabled={acting}
+                onClick={onRetry}
+                type="button"
+              >
+                {acting ? "Working…" : "Retry"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

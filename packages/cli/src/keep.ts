@@ -1,4 +1,4 @@
-import { basename, extname, isAbsolute, normalize } from "node:path";
+import { basename, extname, isAbsolute, normalize, posix } from "node:path";
 
 import { targetFor, type Preview } from "@leglas/server";
 
@@ -7,23 +7,19 @@ export type KeepPlan =
       ok: true;
       move: { from: string; to: string };
       removeDir: string;
+      copyOnly?: boolean;
       dropTitles: string[];
       exportName: string;
       instructions: string;
     }
   | { ok: false; error: string };
 
-/** The surface a preview belongs to, read from the param the scaffold uses. */
-function surfaceOf(url: string): string | null {
-  if (!url.startsWith("/") || !url.includes("?")) return null;
-
-  for (const pair of url.slice(url.indexOf("?") + 1).split("&")) {
-    const key = pair.split("=")[0];
-
-    if (key?.startsWith("v-")) return key.slice(2);
+function draftPath(url: string) {
+  try {
+    return targetFor(url);
+  } catch {
+    return null;
   }
-
-  return null;
 }
 
 /** A component name derived from the destination filename. */
@@ -39,7 +35,7 @@ function exportNameFor(to: string): string {
 
 /**
  * Plan the end of an exploration: the winner moves into real source and the
- * rest is deleted. Anything Leglas didn't generate is refused, not guessed at.
+ * rest is archived. Anything Leglas didn't generate is refused, not guessed at.
  * The import in the user's own component is left to them, as with `leglas new`.
  */
 export function planKeep(options: {
@@ -56,10 +52,9 @@ export function planKeep(options: {
     };
   }
 
-  const from = targetFor(winner.url);
-  const surface = surfaceOf(winner.url);
+  const from = draftPath(winner.url);
 
-  if (from === null || surface === null) {
+  if (from === null) {
     return {
       ok: false,
       error:
@@ -76,30 +71,37 @@ export function planKeep(options: {
     return { ok: false, error: "The destination has to be inside the project." };
   }
 
-  if (to.split(/[/\\]/)[0] === ".leglas") {
+  if (to.split(/[/\\]/)[0]?.toLowerCase() === ".leglas") {
     return {
       ok: false,
-      error: "The destination cannot be inside .leglas, which is ignored and gets deleted.",
+      error: "The destination cannot be inside .leglas, which holds local drafts.",
     };
   }
 
   // Every direction of the surface goes, the winner included: it's ordinary
   // code now.
-  const dropTitles = options.previews
-    .filter((preview) => surfaceOf(preview.url) === surface)
-    .map((preview) => preview.title);
+  const removeDir = posix.dirname(from);
+
+  const dropTitles = options.previews.flatMap((preview) => {
+    const file = draftPath(preview.url);
+
+    return file !== null && posix.dirname(file) === removeDir ? [preview.title] : [];
+  });
 
   const exportName = exportNameFor(to);
+
+  if (!/^[A-Z]/.test(exportName))
+    return { ok: false, error: "Choose a component filename starting with a letter." };
 
   return {
     ok: true,
     move: { from, to },
-    removeDir: `.leglas/variants/${surface}`,
+    removeDir,
     dropTitles,
     exportName,
     instructions:
       `${options.title} now lives at ${to}, exported as ${exportName}. Point your ` +
-      `component at it instead of the switcher, and the exploration is gone:\n\n` +
+      `component at it instead of the switcher, and the exploration is archived:\n\n` +
       `  <${exportName} />\n`,
   };
 }

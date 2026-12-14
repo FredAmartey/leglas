@@ -13,7 +13,11 @@ export async function readGenerations(signal?: AbortSignal): Promise<GenerationJ
   return (await readJson<{ jobs: GenerationJob[] }>(response)).jobs;
 }
 
-async function post(path: string, body: Record<string, string | number>, fallback: string) {
+async function post(
+  path: string,
+  body: Record<string, string | number | boolean>,
+  fallback: string,
+) {
   const response = await fetch(`/leglas/api/generate${path}`, {
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" },
@@ -35,9 +39,11 @@ export async function startGeneration({
   count: number;
   basedOn: string | null;
 }): Promise<GenerationJob> {
+  const request = { ...body, progressive: true };
+
   const response = await post(
     "",
-    basedOn === null ? body : { ...body, basedOn },
+    basedOn === null ? request : { ...request, basedOn },
     "Leglas could not start building the directions.",
   );
 

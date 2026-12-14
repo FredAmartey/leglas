@@ -58,9 +58,7 @@ export function useGeneration(enabled: boolean): Generations {
 
   const noteJob = useCallback((job: GenerationJob) => {
     setJobs((current) =>
-      current.some((known) => known.id === job.id)
-        ? current.map((known) => (known.id === job.id ? job : known))
-        : [...current, job],
+      current.some((known) => known.id === job.id) ? current : [...current, job],
     );
   }, []);
 

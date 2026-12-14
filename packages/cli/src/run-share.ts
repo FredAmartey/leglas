@@ -75,6 +75,7 @@ type ShareBody = {
   };
   reach: ShareReach;
   routes: string[];
+  discoverAssets?: boolean;
   tunnel?: ShareTunnel;
 };
 
@@ -523,6 +524,8 @@ export async function runShare(
     reach: options.reach,
     routes: [],
   };
+
+  if (options.reach === "listed") body.discoverAssets = true;
 
   if (options.tunnel !== null) body.tunnel = options.tunnel;
 

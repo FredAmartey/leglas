@@ -26,6 +26,26 @@ export function ReferenceStrip({
       {drafts.map((draft) => {
         const failed = draft.status === "failed";
 
+        if (!draft.url) {
+          return (
+            <li
+              key={draft.key}
+              className="flex min-w-0 items-center gap-2 rounded bg-white/[0.06] px-2 py-1 text-[11px] text-[#D1D5DB]"
+            >
+              <span className="truncate">{draft.name}</span>
+              {failed && <span className="shrink-0 text-amber-300">Reattach image</span>}
+              <button
+                aria-label={`Remove ${draft.name}`}
+                className="text-[#B5B5BD] hover:text-white"
+                type="button"
+                onClick={() => onRemove(draft.key)}
+              >
+                Remove
+              </button>
+            </li>
+          );
+        }
+
         return (
           <li className="leglas-reference group/reference relative" key={draft.key}>
             <Tip

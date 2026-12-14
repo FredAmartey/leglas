@@ -161,7 +161,7 @@ const FACES = {
     argv: ["keep", "Aurora", "--to", "src/Hero.tsx"],
     tool: { name: "keep" },
     positional: ["title"],
-    flags: { "--to": param("to"), "--json": ENVELOPE },
+    flags: { "--undo": param("undo"), "--to": param("to"), "--json": ENVELOPE },
   },
   init: {
     argv: ["init"],
@@ -216,6 +216,7 @@ const ROUTES = {
   "GET /api/health": without(
     "the interface's check on the dev server; commands ask it to find a running Leglas",
   ),
+  "GET /api/decisions": without("agents read the Markdown files directly or use leglas log"),
   "GET /api/generate": without(BUILD),
   "POST /api/generate": without(BUILD),
   "POST /api/generate/stop": without(BUILD),

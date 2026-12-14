@@ -69,7 +69,12 @@ export async function runRemove(
     return fail(`${shared} is in ${where}, which the project shares. Remove it there.`);
   }
 
-  await dropLocalPreviews(options.cwd, titles);
+  try {
+    await dropLocalPreviews(options.cwd, titles);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+
   await noteDirections(options.cwd, titles, "remove");
 
   if (options.json) {

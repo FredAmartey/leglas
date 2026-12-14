@@ -20,6 +20,7 @@ import {
   runExplore,
   runInit,
   runKeep,
+  runRestore,
   runLink,
   runList,
   runNew,
@@ -457,8 +458,8 @@ export function registerLeglasTools(
     {
       title: "Keep a winner",
       description:
-        "Move the winning direction into real source, delete the rest of the exploration, and " +
-        "drop them from the rail.",
+        "Keep a scaffolded winner in a new source file. Check relative imports, log the decision " +
+        "and archive the drafts off the rail. The recovery field names their local folder.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -466,12 +467,31 @@ export function registerLeglasTools(
         openWorldHint: false,
       },
       inputSchema: {
-        title: z.string().min(1).describe("Title of the direction to keep."),
-        to: z.string().min(1).describe("Path in real source where the winner should live."),
+        title: z.string().min(1).optional().describe("Title of the direction to keep."),
+        to: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Path in real source where the winner should live."),
+        undo: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Pass only the recovery folder from Keep to reopen archived drafts. Leaves the winner untouched.",
+          ),
       },
     },
-    async ({ title, to }) =>
-      inProject(project, (cwd, deps) => runKeep({ title, to, json: true, cwd }, deps)),
+    async ({ title, to, undo }) => {
+      if (undo && title === undefined && to === undefined)
+        return inProject(project, (cwd, deps) =>
+          runRestore({ cwd, folder: undo, json: true }, deps),
+        );
+
+      if (!title || !to || undo) return refused("Provide title and to together, or undo alone.");
+
+      return inProject(project, (cwd, deps) => runKeep({ title, to, json: true, cwd }, deps));
+    },
   );
 
   server.registerTool(
@@ -530,7 +550,7 @@ export function registerLeglasTools(
           .optional()
           .describe(
             "open lets viewers reach the whole app. listed serves only the paths the share lists, " +
-              "which starts empty from here, so a page's own files are refused until the user allows them.",
+              "including the assets observed while rendering selected local previews.",
           ),
         stop: z.boolean().optional(),
         rotate: z.boolean().optional(),

@@ -20,6 +20,8 @@ export type PlanInput = {
 };
 
 export type BuildInput = {
+  progressive?: boolean;
+  streaming?: boolean;
   surface: string;
   brief: string;
   concept: Concept;
@@ -100,15 +102,25 @@ export function buildPrompt(input: BuildInput): string {
 
   const product = varying ? steer(input.brief).slice(1) : ` The product: ${input.brief}`;
 
+  const first = input.progressive ? "save a small working" : "replace it in a single write with a";
+
+  const preview = input.streaming
+    ? " Use Write for the first save, with file_path first and content second. Begin with an exported function returning native JSX in visual order. Put literal styles at the top of the root element and use literal project image paths when practical so the page can appear as you write. Keep the interactions working."
+    : "";
+
+  const instructions = input.progressive
+    ? "Aim for about 250 lines. The person watches this page update as you save. Make the first save immediately useful: the actual layout, type, colour and main content. Then make one or two focused edits in the same file to add the remaining content, imagery and interactions. Every save must compile and render. Build on the previous markup. Never simulate progress with placeholders, timers or reveal animations. No review, lint, tests or screenshots. Leglas renders and captures it for you. Your task ends when the file is complete."
+    : "Aim for about 250 lines and write it in one pass: no second drafts, and no review, lint, tests or screenshots. Leglas renders and captures it for you. Your task ends when the file is written.";
+
   return `${what}${product}${rivals}
 
 Anything you draw is SVG or CSS written by hand, and a thing drawn that way from simple shapes (food, a pan, a fridge, a window, a sky, a machine, a person) looks amateur beside a finished layout, even as a frame around a photograph. So draw no such picture. Show real things with the project's own photographs when it has them, and carry the rest of the idea with type, colour and layout, or with a diagram, chart or piece of interface made with care.
 
-Everything you need is in this message, so do not look around the project. It is ${input.stack}. Your file is ${input.file}. It holds a placeholder: read it once, then replace it in a single write with a component exported as ${input.name}. Keep every new style in that file, in a <style> element or inline.
+Everything you need is in this message, so do not look around the project. It is ${input.stack}. Your file is ${input.file}. It holds a placeholder: read it once, then ${first} component exported as ${input.name}. Keep every new style in that file, in a <style> element or inline.
 
 ${input.facts}
 
-This is a first draft for someone comparing directions side by side, not a finished page. Aim for about 250 lines and write it in one pass: no second drafts, and no review, lint, tests or screenshots. Leglas renders and captures it for you. Your task ends when the file is written.`;
+This is a first draft for someone comparing directions side by side, not a finished page. ${instructions}${preview}`;
 }
 
 /** The one follow-up a build gets when its page fails to render. */

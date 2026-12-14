@@ -98,6 +98,7 @@ export type ParseResult =
       brief: string | null;
       port: number | null;
     }
+  | { kind: "restore"; folder: string; json: boolean }
   | { kind: "keep"; title: string; to: string; json: boolean }
   | { kind: "init"; force: boolean; json: boolean }
   | { kind: "help" }
@@ -536,6 +537,15 @@ export function parseArgs(argv: string[]): ParseResult {
     }
 
     return { kind: "init", force: rest.includes("--force"), json: rest.includes("--json") };
+  }
+
+  if (argv[0] === "keep" && argv.includes("--undo")) {
+    const rest = argv.slice(1).filter((a) => a !== "--json");
+
+    if (rest.length !== 2 || rest[0] !== "--undo" || !rest[1] || rest[1].startsWith("-"))
+      return { kind: "error", message: "Use leglas keep --undo <recovery folder>." };
+
+    return { kind: "restore", folder: rest[1], json: argv.includes("--json") };
   }
 
   if (argv[0] === "keep") {

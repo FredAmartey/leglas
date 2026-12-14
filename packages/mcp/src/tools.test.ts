@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
@@ -97,6 +98,37 @@ async function call(
 }
 
 describe("the MCP face", () => {
+  test("keep refuses a missing baseline, then publishes it once the dependency returns", async () => {
+    const dir = scratch();
+    const client = await connect(dir);
+    const file = join(dir, "Feature.tsx");
+    writeFileSync(file, "export function Feature(){ return <p>Hello</p>; }");
+    const scaffold = await call(client, "scaffold", { surface: "hero", from: "Feature.tsx" });
+    expect(scaffold.isError).toBe(false);
+    await call(client, "add", { title: "Current", url: "/?v-hero=current" });
+
+    unlinkSync(file);
+    const args = { title: "Current", to: "src/Kept.tsx" };
+    const refused = await call(client, "keep", args);
+    expect(refused.isError).toBe(true);
+    expect(refused.envelope["error"]).toContain("Feature");
+    writeFileSync(file, "export function Feature(){ return <p>Restored</p>; }");
+    const kept = await call(client, "keep", args);
+    expect(kept.isError).toBe(false);
+    expect(kept.envelope).toMatchObject({
+      ok: true,
+      to: args.to,
+      exportName: "Kept",
+      droppedPreviews: 1,
+    });
+    expect(existsSync(join(dir, args.to))).toBe(true);
+    const undo = kept.envelope["recovery"] ?? null;
+    expect((await call(client, "keep", { ...args, undo })).isError).toBe(true);
+    expect((await call(client, "keep", { undo })).isError).toBe(false);
+    expect(existsSync(join(dir, ".leglas/variants/hero/current.tsx"))).toBe(true);
+    expect((await call(client, "keep", { undo })).isError).toBe(true);
+    await client.close();
+  });
   test("share reaches the running Leglas through the CLI, and says so when there is none", async () => {
     const dir = scratch();
     // A port that was free a moment ago: the project's record points at nothing

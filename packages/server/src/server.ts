@@ -8,7 +8,8 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { DEFAULT_LOG_DIR } from "./log.js";
+import { readFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { basename, dirname, extname, join, normalize, relative } from "node:path";
@@ -23,6 +24,7 @@ import {
   previewUrl,
   pruneCaptures,
   pruneReferences,
+  removeCaptures,
   rehomeCaptures,
   rehomeText,
   sniffImage,
@@ -78,6 +80,8 @@ import { writeRenames } from "./config/renames.js";
 import {
   REQUESTS_PATH,
   appendRequest,
+  priorSubmission,
+  submitRequest,
   composeRequest,
   isTerminal,
   newRequestId,
@@ -1250,6 +1254,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           surface: parsed.surface,
           brief: parsed.brief,
           count: isNumber(parsed.count) ? parsed.count : 3,
+          progressive: parsed.progressive === true,
           agent: await readAgentChoice(cwd),
           basedOn,
         });
@@ -1336,6 +1341,31 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       });
     }
 
+    if (!context.remote && path === `${LEGLAS_PREFIX}/api/decisions` && req.method === "GET") {
+      const folder = join(cwd, config?.logDir ?? DEFAULT_LOG_DIR);
+
+      const entries = async () => {
+        const files = await readdir(folder, { withFileTypes: true }).catch(() => []);
+
+        const names = files
+          .flatMap((f) => (f.isFile() && f.name.endsWith(".md") ? [f.name] : []))
+          .sort()
+          .reverse()
+          .slice(0, 100);
+
+        return Promise.all(
+          names.map(async (name) => ({
+            name: name.slice(0, -3),
+            markdown: await readFile(join(folder, name), "utf8"),
+          })),
+        );
+      };
+
+      return void entries()
+        .then((list) => sendJson(res, 200, { entries: list }))
+        .catch(() => sendJson(res, 500, { error: "Could not read the decision log." }));
+    }
+
     if (!context.remote && path === `${LEGLAS_PREFIX}/api/share` && req.method === "GET") {
       return void shares
         ?.tunnels()
@@ -1355,6 +1385,60 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
         if (parsed === null) {
           return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
+        }
+
+        if (
+          parsed.discoverAssets === true &&
+          parsed.reach === "listed" &&
+          Array.isArray(parsed.titles)
+        ) {
+          const routes = new Set<string>();
+
+          try {
+            const origin = "http://127.0.0.1:" + port;
+            const selected = new Set(parsed.titles);
+
+            for (const preview of await livePreviews()) {
+              if (
+                !selected.has(preview.title) ||
+                preview.branch ||
+                !preview.url.startsWith("/") ||
+                preview.url.startsWith("//")
+              )
+                continue;
+              const browser = await browserPool.acquire();
+
+              if (!browser) throw new Error(NO_BROWSER);
+
+              const capture = await capturePage(browser, {
+                url: previewUrl(origin, preview),
+                width: 1440,
+                timeoutMs: CAPTURE_LOAD_MS,
+                onAsset(address) {
+                  const url = new URL(address);
+
+                  if (
+                    url.origin === origin &&
+                    !url.pathname.endsWith("/") &&
+                    !url.pathname.startsWith("/leglas/")
+                  )
+                    routes.add(url.pathname);
+                },
+              });
+
+              if (capture.errors.length)
+                throw new Error(preview.title + " could not render. " + capture.errors[0]);
+            }
+
+            parsed.routes = [...routes];
+          } catch (cause) {
+            return sendJson(res, 409, {
+              ok: false,
+              error:
+                (cause instanceof Error ? cause.message + " " : "") +
+                "Leglas could not check the selected previews. Open them in Leglas and share from the panel.",
+            });
+          }
         }
 
         const result = await shares?.create(parsed).catch((cause: unknown) => ({
@@ -1696,6 +1780,52 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
         const mode: RequestMode = parsed.mode === "replace" ? "replace" : "variant";
 
+        const key = req.headers["idempotency-key"];
+
+        if (key !== undefined && (!isString(key) || !/^[A-Za-z0-9_-]{1,80}$/.test(key))) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "Use a short request ID with letters, digits, hyphens or underscores.",
+          });
+        }
+
+        const receipt = key
+          ? key +
+            ":" +
+            createHash("sha256")
+              .update(
+                JSON.stringify([
+                  parsed.title,
+                  parsed.intent,
+                  mode,
+                  parsed.references,
+                  parsed.compare,
+                ]),
+              )
+              .digest("base64url")
+          : undefined;
+
+        const answerPrior = (result: string) =>
+          result === "replayed"
+            ? sendJson(res, 200, { ok: true, replayed: true })
+            : sendJson(res, 409, {
+                ok: false,
+                error:
+                  "This request ID was already used for another edit. Review the draft and edit it before sending.",
+              });
+
+        const alreadyAccepted = async () => {
+          if (!receipt) return false;
+          const result = await priorSubmission(cwd, receipt).catch(() => "new");
+
+          if (result === "new") return false;
+          answerPrior(result);
+
+          return true;
+        };
+
+        if (await alreadyAccepted()) return;
+
         if (
           parsed.references !== undefined &&
           (!Array.isArray(parsed.references) ||
@@ -1806,6 +1936,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
               sameContext(entry),
           )
         ) {
+          if (await alreadyAccepted()) return;
+
           return sendJson(res, 409, {
             ok: false,
             duplicate: true,
@@ -1855,7 +1987,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           if (compare !== null) queued.compare = compare.title;
 
           if (references.length > 0) queued.references = references;
-          await appendRequest(cwd, queued, id);
+          const result = await submitRequest(cwd, queued, id, receipt);
+
+          if (result !== "queued") {
+            await removeCaptures(cwd, id).catch(() => {});
+
+            return answerPrior(result);
+          }
+
           // The runner polls every two seconds, but the queue just grew here;
           // no reason to wait.
           runner?.nudge();
@@ -2782,6 +2921,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   if (options.generationSpawn !== undefined) generationDeps.spawn = options.generationSpawn;
   generations = createGenerations(generationDeps);
+  await generations.recover((await readLocalPreviews(cwd)).previews);
   options.updates?.onBusy(() => runner?.snapshot().running ?? false);
   options.updates?.onChange(() => live.nudge("update"));
 

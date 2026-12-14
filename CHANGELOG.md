@@ -8,9 +8,29 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
-## Unreleased
+## 1.5.0 (2026-12-13): Live drafts, faster search and undo for Keep
 
 ### Added
+
+- **Watch a page take shape.** When Claude streams a supported write,
+  outlines of headings, images and controls appear before the first save.
+  With Claude or Codex, the first working draft opens on the canvas and
+  hot reload shows later saves in place. A label on each page tells you
+  when it is still building or being checked. If planning fails, you can
+  reopen the brief and edit it. (`leglas`)
+
+- **Start with your running app.** Pick a layout idea in the rail to
+  draft a request you can edit. Send it as a variant, then choose
+  Compare side by side when the second direction appears. (`leglas`)
+
+- **Reopen drafts after Keep.** Run `leglas keep --undo <folder>` with
+  the recovery folder Keep returns. In MCP, pass that folder as `undo` to
+  the `keep` tool. The winner, later edits and decision log stay in place.
+  (`leglas`, `leglas-mcp`)
+
+- **Hold a comparison while you explore.** Press H to hold a pair and H
+  again to return. Swap sides from Tools or open Commands to find an
+  action, a direction or your decision history. (`leglas`)
 
 - **Clear local directions from the tools menu.** The confirmation counts
   the local drafts it will clear from the rail. Your project's configured
@@ -23,6 +43,17 @@ Each entry ends with which of the three it reaches.
 
 ### Changed
 
+- **Clear a search faster in large projects.** The rail brings back long
+  lists of directions faster when you clear the search box. (`leglas`)
+
+- **Search without losing your place.** Combine words from names, notes
+  and tags. Press Shift+Enter to compare a result on the right and keep
+  searching. (`leglas`)
+
+- **Resume an unsent request.** Leglas saves the text in this browser
+  for each project and direction. Use Move draft to send it to another
+  direction with an empty draft. (`leglas`)
+
 - **Directions Leglas builds use your images and type instead of drawn
   pictures.** A pan, a window or a person drawn from simple shapes looked
   unfinished beside the rest of a direction. Builds now show real things with
@@ -32,6 +63,17 @@ Each entry ends with which of the three it reaches.
   right. An image with no alt text anywhere is passed by name only. (`leglas`)
 
 ### Fixed
+
+- **Click through to your preview.** Closing Leglas tools no longer leaves
+  an invisible panel blocking buttons on the page. (`leglas`)
+
+- **Add directions at the same time.** Concurrent changes to the local
+  list no longer overwrite one another. If the list stays busy, Leglas
+  tells you to retry. (`leglas`, `leglas-mcp`)
+
+- **Keep usable previews when a provider fails.** After two matching
+  provider errors, Leglas stops the remaining builds. You can retry
+  an affected direction, even after restarting Leglas. (`leglas`)
 
 - **Ending a session stops background previews on Windows.** A dev command
   can exit as soon as it launches a server. Leglas now keeps track of the

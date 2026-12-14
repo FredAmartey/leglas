@@ -25,6 +25,7 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type Shot = { png: Buffer; width: number; height: number };
 
 export type CaptureInput = {
+  onAsset?: (url: string) => void;
   url: string;
   width: number;
   focuses?: readonly Focus[];
@@ -267,6 +268,14 @@ async function render(page: CdpPage, input: CaptureInput): Promise<CaptureOutput
 
   const unlisten = [
     page.on("Network.responseReceived", (params) => {
+      if (
+        input.onAsset &&
+        DRAWN_WITH.has(params?.type) &&
+        isString(params?.response?.url) &&
+        params.response.status < 400
+      )
+        input.onAsset(params.response.url);
+
       if (documentStatus !== null || params?.type !== "Document") return;
       const status = params?.response?.status;
 

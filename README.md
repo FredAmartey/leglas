@@ -45,7 +45,7 @@ that already exist, and the winner never has to be rebuilt from a picture.
 Leglas asks nothing of your app: no package, no import, no build step. It
 sits in front of the dev server you already run, and its config file is
 optional. New directions go in `.leglas/`, a folder Leglas adds to your
-`.gitignore`, and keeping a winner clears the rest away. Sessions clean up
+`.gitignore`. Keeping a winner archives the drafts locally for [recovery](https://github.com/FredAmartey/leglas/blob/main/docs/cli.md#recover-an-exploration). Sessions clean up
 after themselves too: stopping Leglas shuts down everything it started,
 from dev servers and branch checkouts to the share tunnel and any agent
 still at work.
@@ -93,7 +93,11 @@ npx leglas
 
 Leglas starts on port 4100, proxies your app and opens
 `http://localhost:4100/leglas`. With no configuration you get a single
-preview of your app root. To compare more than one thing, create
+preview of your app root. Pick **Simplify the layout** or **Make it bolder**
+to start an editable request. Choose an agent and send it as a variant.
+When the new direction appears, click **Compare side by side**.
+
+If you already have multiple designs, list their URLs in
 `leglas.config.ts` at the project root:
 
 ```ts

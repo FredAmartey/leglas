@@ -616,13 +616,10 @@ export function Toasts({
 
 /** Shaped like the page it resolves into, so the wait reads as loading rather than breakage. */
 export function SkeletonOverlay({ loaded }: { loaded: boolean }) {
+  if (loaded) return null;
+
   return (
-    <div
-      aria-hidden
-      className={`absolute inset-0 overflow-hidden bg-white transition-opacity duration-700 ${EASE} ${
-        loaded ? "pointer-events-none opacity-0" : "opacity-100"
-      }`}
-    >
+    <div aria-hidden className="absolute inset-0 overflow-hidden bg-white">
       <div>
         <div className="mx-auto mt-6 h-12 w-[400px] max-w-[80%] rounded-full bg-neutral-200/80" />
         <div className="mx-auto mt-24 grid w-full max-w-5xl grid-cols-[1.05fr_0.95fr] items-start gap-16 px-12 max-[900px]:grid-cols-1">

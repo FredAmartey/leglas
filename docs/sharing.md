@@ -66,13 +66,16 @@ link, named by its address or by the id `--json` prints, and leaves the
 others; `--rotate` ends every link and starts one new through a new tunnel,
 for a link that got out and you can't say which.
 
-A terminal cannot see your browser, so the rail it shares is the
-project's: every direction in config order, under the names you gave them
-in the interface, with nothing hidden or folded. For the same reason,
-"only what you shared" starts with an empty list from there. Nothing the
-pages load is predicted, so a viewer is refused their files until you let
-them through in the panel, which is why sharing the whole app is the
-default.
+The terminal uses project order and includes every eligible direction when
+you share the whole rail. With `--reach listed`, Leglas uses a local browser
+to load each selected app preview and include its observed same-origin
+rendering assets. If the browser is unavailable or rendering fails, open
+the previews in Leglas and share from the panel. Files fetched later, such
+as those needed after a click, may still need approval in the panel.
+
+Use **Guest preview** on an active link to open the local viewer in a
+new tab. This lets you check the shared content before sending a link. It
+doesn't verify that someone outside your network can reach the tunnel.
 
 For an agent host that cannot run a shell, the MCP server has the same
 operations as its `share` tool.

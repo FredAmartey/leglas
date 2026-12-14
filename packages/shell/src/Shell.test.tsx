@@ -203,8 +203,11 @@ const find = <T extends Element>(selector: string): T => {
 
 const row = (title: string) => find<HTMLElement>(`li[data-title="${title}"] [role="button"]`);
 
-const type = (el: HTMLTextAreaElement, value: string) => {
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(el, value);
+const type = (el: HTMLTextAreaElement | HTMLInputElement, value: string) => {
+  const prototype =
+    el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
@@ -282,6 +285,225 @@ afterEach(async () => {
 });
 
 describe("the rail and the stage", () => {
+  test("finds directions by words across fields and shows the matching source", async () => {
+    localStorage.setItem("leglas:a-project", JSON.stringify({ renames: { Menu: "Supper" } }));
+    await mount({
+      previews: [
+        ...PREVIEWS,
+        {
+          title: "Café Noir",
+          file: "pages/drinks-board.html",
+          url: "/drinks",
+          tags: ["Menu"],
+          askedFor: "Try a bolder sign",
+          note: "An evening menu.",
+        },
+      ],
+    });
+    const field = find<HTMLInputElement>('input[aria-label="Search directions"]');
+    await after(() => type(field, "sup"));
+    expect(rows()).toEqual(["Menu"]);
+    await after(() => type(field, "menu"));
+    expect(rows()).toEqual(["Menu", "Café Noir"]);
+    expect(row("Menu").textContent).toContain("Menu");
+    await after(() => type(field, "hero table"));
+    expect(row("Table").textContent).toContain("The plate fills the frame.");
+    await after(() => type(field, "?hero=counter"));
+    expect(rows()).toEqual(["Counter"]);
+    await after(() => type(field, "  MENU   cafe  "));
+    expect(rows()).toEqual(["Café Noir"]);
+    await after(() => type(field, "board drinks"));
+    expect(row("Café Noir").textContent).toContain("drinks-board.html");
+    await after(() => type(field, "bolder cafe"));
+    expect(row("Café Noir").textContent).toContain("bolder sign");
+    await after(() => type(field, "olvie"));
+    expect(rows()).toEqual(["Olive"]);
+    await after(() => type(field, "olivve"));
+    expect(rows()).toEqual(["Olive"]);
+    await after(() => type(field, "olve"));
+    expect(rows()).toEqual(["Olive"]);
+    await after(() => type(field, "olvie hero"));
+    expect(rows()).toEqual(["Olive"]);
+    await after(() => type(field, "olvie missing"));
+    expect(rows()).toEqual([]);
+    await after(() => click(find('button[aria-label="Clear search"]')));
+    expect(document.activeElement).toBe(field);
+    expect(rows()).toHaveLength(5);
+  });
+
+  test("filtering leaves both panes alone until Shift+Enter chooses a new partner", async () => {
+    await mount({});
+    await after(() => key("c"));
+    const field = find<HTMLInputElement>('input[aria-label="Search directions"]');
+
+    const choose = () =>
+      after(() =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key: "Enter", shiftKey: true }),
+        ),
+      );
+
+    await after(() => field.focus());
+    await after(() => type(field, "no match"));
+    await choose();
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    await after(() => type(field, "counter"));
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    await choose();
+    expect(onStage()).toEqual(["Table", "Counter"]);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("counter");
+    await after(() => type(field, "table"));
+    await choose();
+    expect(onStage()).toEqual(["Table", "Counter"]);
+  });
+
+  test("a fold keeps a held preview alive but removing it releases the pair", async () => {
+    await mount({});
+    await after(() => click(find('li[data-title="Olive"] button[aria-pressed]')));
+    await after(() => key("h"));
+    expect(tools().textContent).toContain("Release comparison pair");
+    await after(() => click(find('button[aria-label="Hide the variants of Counter"]')));
+    expect(onStage()).toEqual(["Table", "Olive"]);
+    await after(() => click(find('button[aria-label="Show the variants of Counter"]')));
+    await after(() => click(find('button[aria-label="Remove the Olive direction from the list"]')));
+    expect(document.querySelector('iframe[data-preview="Olive"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Release comparison pair"]')).toBeNull();
+  });
+
+  test("with continuity off, leaving a comparison unloads the other page", async () => {
+    localStorage.setItem("leglas:continuity", "off");
+    await mount({});
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    await after(() => key("c"));
+    expect(document.querySelector('iframe[data-preview="Menu"]')).toBeNull();
+  });
+
+  test("switching in a large rail leaves unrelated rows untouched", async () => {
+    const previews = Array.from({ length: 120 }, (_, index) => ({
+      title: `Design ${index}`,
+      url: `/?v=${index}`,
+      tags: ["Home"],
+    }));
+
+    await mount({ previews });
+    const others = [...document.querySelectorAll("li[data-title]")].slice(2);
+    expect(others).toHaveLength(118);
+    const changed = new Set<Node>();
+
+    const watch = new MutationObserver((records) => {
+      for (const record of records) changed.add(record.target);
+    });
+
+    for (const entry of others)
+      watch.observe(entry, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+
+    try {
+      await after(() => key("ArrowDown"));
+      expect(onStage()).toEqual(["Design 1"]);
+      expect(row("Design 1").getAttribute("aria-pressed")).toBe("true");
+      expect(changed.size).toBe(0);
+    } finally {
+      watch.disconnect();
+    }
+  });
+
+  test("a round trip reuses the last preview and evicts older ones", async () => {
+    await mount({});
+    const first = find('iframe[data-preview="Table"]');
+    await after(() => click(row("Menu")));
+    await after(() => click(row("Table")));
+    expect(find('iframe[data-preview="Table"]')).toBe(first);
+    await after(() => click(row("Olive")));
+    expect(document.querySelector('iframe[data-preview="Menu"]')).toBeNull();
+    expect(onStage()).toEqual(["Olive"]);
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Olive", "Counter"]);
+    expect(document.querySelectorAll("iframe[data-preview]")).toHaveLength(2);
+  });
+
+  test("swap, focus and return from a detour preserve both original previews", async () => {
+    await mount({});
+
+    const action = async (name: string) => {
+      await after(() => key("t"));
+      await after(() =>
+        click(
+          find(
+            '[aria-label="Leglas tools"][aria-hidden="false"] button[aria-label="' + name + '"]',
+          ),
+        ),
+      );
+      expect(tools().getAttribute("aria-hidden")).toBe("true");
+    };
+
+    await after(() => key("c"));
+    const first = find('iframe[data-preview="Table"]');
+    const second = find('iframe[data-preview="Menu"]');
+    await after(() => click(find('button[aria-label="Swap sides"]')));
+    expect(onStage()).toEqual(["Menu", "Table"]);
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Menu"]);
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Menu", "Table"]);
+    await action("Hold comparison pair");
+    await after(() => click(row("Counter")));
+    expect(onStage()).toEqual(["Counter", "Table"]);
+    await action("Return to held pair");
+    expect(onStage()).toEqual(["Menu", "Table"]);
+    expect(find('iframe[data-preview="Table"]')).toBe(first);
+    expect(find('iframe[data-preview="Menu"]')).toBe(second);
+    await action("Release comparison pair");
+    await action("Swap sides");
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Table"]);
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    expect(find('iframe[data-preview="Menu"]')).toBe(second);
+  });
+
+  test("opens the chosen result only on Enter and restores the folded rail on Escape", async () => {
+    await mount({
+      previews: PREVIEWS.map((p) => (p.title === "Counter" ? { ...p, note: "Olive oil" } : p)),
+    });
+    await after(() => click(find('button[aria-label="Hide the variants of Counter"]')));
+    const field = find<HTMLInputElement>('input[aria-label="Search directions"]');
+
+    const press = (key: string) =>
+      after(() => field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key })));
+
+    await after(() => field.focus());
+    await press("Enter");
+    await after(() => type(field, "hero"));
+    await after(() => click(find('button[aria-label="Hide the variants of Counter"]')));
+    expect(rows()).toEqual(["Table", "Menu", "Counter"]);
+    await after(() => type(field, "olive"));
+    expect(rows()).toEqual(["Olive", "Counter"]);
+    await press("ArrowDown");
+    expect(onStage()).toEqual(["Table"]);
+    await after(() =>
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "Enter", isComposing: true }),
+      ),
+    );
+    expect(onStage()).toEqual(["Table"]);
+    await press("Enter");
+    expect(onStage()).toEqual(["Counter"]);
+    await press("ArrowUp");
+    await press("Enter");
+    expect(onStage()).toEqual(["Olive"]);
+    await press("Escape");
+    expect(rows()).toEqual(["Table", "Menu", "Counter"]);
+    await press("Escape");
+    expect(document.activeElement).not.toBe(field);
+  });
+
   test("every direction gets a row, and the one that is picked is the one on the stage", async () => {
     await mount({});
     expect(rows()).toEqual(["Table", "Menu", "Counter", "Olive"]);
@@ -459,6 +681,172 @@ describe("a link into the interface", () => {
 });
 
 describe("the keys", () => {
+  const commands = () =>
+    after(() =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "p", ctrlKey: true, shiftKey: true, bubbles: true }),
+      ),
+    );
+
+  test("commands wrap, filter misses and work from Tools without stealing search", async () => {
+    await mount({});
+    await after(() => key("t"));
+    await after(() => click(find('[aria-label="Commands"]')));
+    const input = find<HTMLInputElement>('input[aria-label="Find a command or direction"]');
+
+    const arrow = (k: string) =>
+      after(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+
+    await arrow("ArrowUp");
+    expect(find('[role="option"][aria-selected="true"]').textContent).toContain("Decision history");
+    await arrow("ArrowDown");
+    await after(() => type(input, "no matches here"));
+    expect(document.body.textContent).toContain("No matching commands");
+    await after(() => type(input, "side by side"));
+    await arrow("Enter");
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    await commands();
+    await after(() => click(find('[role="option"][aria-label="Show one direction"]')));
+    expect(onStage()).toEqual(["Table"]);
+  });
+  test("the owner can preview the active guest link with its limited scope", async () => {
+    const grant = {
+      id: "one",
+      name: "Review",
+      url: null,
+      localUrl: "http://localhost:5000/review",
+      expiresAt: Date.now() + 3600000,
+      viewers: 1,
+    };
+
+    await mount({
+      reads: {
+        share: {
+          tunnels: [],
+          share: {
+            scope: "direction",
+            titles: ["Table"],
+            layout: {
+              order: ["Table"],
+              renames: {},
+              collapsedFamilies: [],
+              compare: null,
+              viewport: null,
+            },
+            id: "s",
+            startedAt: Date.now(),
+            tunnel: { status: "none" },
+            reach: "listed",
+            routes: ["/"],
+            refused: ["/photos/cover.png"],
+            grants: [grant],
+          },
+        },
+      },
+    });
+    await after(() => click(find('button[aria-label^="Sharing."]')));
+    const guest = find<HTMLAnchorElement>('a[aria-label^="Preview as guest"]');
+    expect(guest.href).toBe(grant.localUrl);
+    expect(guest.target).toBe("_blank");
+    expect(document.body.textContent).toContain("/photos/cover.png");
+  });
+  test("a listed share on stage excludes the other held direction's assets", async () => {
+    const sent = await mount({});
+    await commands();
+    await after(() => click(button("Hold comparison pair")));
+
+    for (const title of ["Table", "Menu"]) {
+      const frame = find<HTMLIFrameElement>('iframe[data-preview="' + title + '"]');
+      Object.defineProperty(frame, "contentWindow", {
+        configurable: true,
+        value: {
+          performance: {
+            getEntriesByType: () => [{ name: location.origin + "/" + title + ".js" }],
+          },
+        },
+      });
+    }
+
+    await after(() => click(find('button[aria-label="Share"]')));
+
+    const option = (text: string) =>
+      must(
+        [...document.querySelectorAll('[role="radio"]')].find((el) =>
+          el.textContent?.startsWith(text),
+        ),
+        text,
+      );
+
+    expect(option("Only what you shared").textContent).toContain("2 files");
+    await after(() => click(option("The direction on stage")));
+    expect(option("Only what you shared").textContent).toContain("1 file ");
+    await after(() => click(option("Only what you shared")));
+    await after(() => click(button("Start on this machine")));
+    expect(sent.find((s) => s.path === "/leglas/api/share")?.body).toMatchObject({
+      titles: ["Table"],
+      routes: ["/Table.js"],
+      reach: "listed",
+    });
+  });
+  test("decision history distinguishes a missing response from an empty log", async () => {
+    const answers: Record<string, JsonValue> = {};
+    await mount({ reads: answers });
+    await commands();
+    await after(() => click(button("Decision history")));
+    expect(find('dialog [role="alert"]').textContent).toContain("Could not read decisions");
+    await after(() => click(button("Close")));
+    answers.decisions = { entries: [] };
+    await commands();
+    await after(() => click(button("Decision history")));
+    expect(find("dialog").textContent).toContain("Keep a direction");
+  });
+  test("H and Commands bring back the same pair without discarding it", async () => {
+    await mount({});
+    await after(() => key("c"));
+    await after(() => key("h"));
+    await after(() => click(row("Counter")));
+    await after(() => key("h"));
+    expect(onStage()).toEqual(["Table", "Menu"]);
+    await after(() => key("c"));
+    await after(() => click(row("Olive")));
+    await commands();
+    await after(() => click(find('[role="option"][aria-label="Return to held pair"]')));
+    expect(onStage()).toEqual(["Table", "Menu"]);
+  });
+
+  test("commands open a direction, hold two previews across switches and release them", async () => {
+    await mount({});
+    await commands();
+    const field = find<HTMLInputElement>('input[aria-label="Find a command or direction"]');
+    await after(() => type(field, "menu"));
+    await after(() =>
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(row("Menu").getAttribute("aria-pressed")).toBe("true");
+    await commands();
+    await after(() => click(button("Hold comparison pair")));
+    const original = find('iframe[data-preview="Menu"]');
+    await after(() => click(row("Table")));
+    expect(find('iframe[data-preview="Menu"]')).toBe(original);
+    await commands();
+    await after(() => click(button("Release comparison pair")));
+    expect(document.querySelector('iframe[data-preview="Menu"]')).toBeNull();
+  });
+  test("decision history is on demand, readable and absent for guests", async () => {
+    await mount({
+      reads: { decisions: { entries: [{ name: "Hero", markdown: "A calmer headline" }] } },
+    });
+    expect(reads).not.toContain("decisions");
+    await commands();
+    await after(() => click(button("Decision history")));
+    await after(() => click(find("summary")));
+    expect(document.body.textContent).toContain("A calmer headline");
+    await after(() => click(button("Close")));
+    await after(() => root.unmount());
+    await mount({ viewer: VIEWER });
+    await commands();
+    expect(document.body.textContent).not.toContain("Decision history");
+  });
   test("T opens the tools, and a typeface chosen there is the one the shell wears", async () => {
     await mount({});
     expect(tools().getAttribute("aria-hidden")).toBe("true");
@@ -475,16 +863,176 @@ describe("the keys", () => {
   test("? lists the keys and Escape puts the list away", async () => {
     await mount({});
     await after(() => key("?"));
-    expect(find('[role="dialog"][aria-label="Keyboard shortcuts"]').textContent).toContain(
-      "Search",
-    );
+    expect(find('dialog[aria-label="Keyboard shortcuts"]').textContent).toContain("Search");
 
+    expect(document.activeElement?.textContent).toBe("Close");
     await after(() => key("Escape"));
     expect(document.querySelector('[aria-label="Keyboard shortcuts"]')).toBeNull();
   });
 });
 
 describe("asking for a change", () => {
+  test("a lost reply retains the request ID until a retry is acknowledged", async () => {
+    const ids: string[] = [];
+
+    const open = async (reply?: JsonValue) => {
+      await mount({});
+      const request = fetch;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== "/leglas/api/request") return request(input, init);
+        ids.push(new Headers(init?.headers).get("idempotency-key") ?? "");
+
+        if (!reply) throw new Error("Disconnected");
+
+        return Response.json(reply);
+      });
+
+      return find<HTMLTextAreaElement>("textarea");
+    };
+
+    let field = await open({ ok: true, prompt: "Fallback", queued: false });
+    await after(() => type(field, "Only once"));
+    await submit();
+    expect(field.value).toBe("Only once");
+    expect(document.body.textContent).toContain("Could not queue the change");
+    await after(() => root.unmount());
+    field = await open();
+    await submit();
+    expect(field.value).toBe("Only once");
+    await after(() => root.unmount());
+    field = await open({ ok: true, replayed: true });
+    await submit();
+    expect(ids[0]).toBeTruthy();
+    expect(ids).toEqual([ids[0], ids[0], ids[0]]);
+    expect(field.value).toBe("");
+    await after(() => type(field, "An intentional repeat"));
+    await submit();
+    expect(ids[3]).not.toBe(ids[0]);
+  });
+
+  test("restores uploaded references and blocks a send that would drop an interrupted upload", async () => {
+    await mount({});
+    const request = fetch;
+    let uploads = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/leglas/api/references") return request(input, init);
+
+      if (++uploads === 1)
+        return Response.json({ ok: true, reference: { id: "kept", file: "kept.png" } });
+
+      return new Promise<Response>(() => {});
+    });
+    await after(() => type(find("textarea"), "Use these pictures"));
+    await after(() => {
+      const files = new DataTransfer();
+
+      for (const name of ["uploaded.png", "pending.png"])
+        files.items.add(new File(["photo"], name, { type: "image/png" }));
+      const input = find<HTMLInputElement>('form input[type="file"]');
+      input.files = files.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await after(() => click(row("Menu")));
+    expect(document.querySelector('button[aria-label="Remove uploaded.png"]')).toBeNull();
+    await after(() => root.unmount());
+    const sent = await mount({});
+    expect(document.body.textContent).toContain("Reattach image");
+    await submit();
+    expect(sent.some((entry) => entry.path.endsWith("/request"))).toBe(false);
+    await after(() => click(find('button[aria-label="Remove pending.png"]')));
+    await submit();
+    expect(sent.find((entry) => entry.path.endsWith("/request"))?.body).toMatchObject({
+      title: "Table",
+      references: ["kept"],
+    });
+  });
+
+  test("warns when a draft only survives in this tab and keeps it on a direction switch", async () => {
+    await mount({});
+    const field = find<HTMLTextAreaElement>("textarea");
+
+    const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("Quota exceeded");
+    });
+
+    await after(() => type(field, "Save this"));
+    storage.mockRestore();
+    expect(document.body.textContent).toContain("Copy your draft");
+    await after(() => click(row("Menu")));
+    expect(field.value).toBe("");
+    await after(() => click(row("Table")));
+    expect(field.value).toBe("Save this");
+  });
+
+  test("keeps separate drafts through a rename, reload and explicit move", async () => {
+    await mount({});
+    const field = () => find<HTMLTextAreaElement>("textarea");
+    await after(() => type(field(), "Table only"));
+    await after(() => click(row("Menu")));
+    expect(field().value).toBe("");
+    await after(() => type(field(), "Menu only"));
+    await after(() => root.unmount());
+    const prefs = JSON.parse(localStorage.getItem("leglas:a-project") ?? "{}");
+    localStorage.setItem(
+      "leglas:a-project",
+      JSON.stringify({ ...prefs, renames: { Table: "Dinner" } }),
+    );
+    const sent = await mount({});
+    expect(field().value).toBe("Table only");
+    const move = find<HTMLSelectElement>('select[aria-label="Move draft"]');
+    expect([...move.options].find((option) => option.value === "Menu")?.disabled).toBe(true);
+    await after(() => {
+      move.value = "Counter";
+      move.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onStage()).toEqual(["Counter"]);
+    expect(field().value).toBe("Table only");
+    await submit();
+    expect(sent.find((entry) => entry.path.endsWith("/request"))?.body).toMatchObject({
+      title: "Counter",
+      intent: "Table only",
+    });
+    await after(() => click(row("Menu")));
+    expect(field().value).toBe("Menu only");
+    await after(() => click(row("Table")));
+    expect(field().value).toBe("");
+  });
+
+  test("the first suggestion is an editable variant, never an automatic request or a draft overwrite", async () => {
+    const original: Preview = { title: "App", url: "/", tags: [] };
+    const sent = await mount({ previews: [original] });
+    const field = find<HTMLTextAreaElement>("textarea");
+    await after(() => click(button("Simplify the layout")));
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toMatch(/space/);
+    expect(sent.some((entry) => entry.path.endsWith("/request"))).toBe(false);
+    await after(() => type(field, "Keep the menu visible"));
+    expect(document.querySelector('[aria-label="Start a comparison"]')).toBeNull();
+    await submit();
+    expect(sent.find((entry) => entry.path.endsWith("/request"))?.body).toMatchObject({
+      title: "App",
+      mode: "variant",
+      intent: "Keep the menu visible",
+    });
+    await after(() =>
+      root.render(
+        <Shell
+          project="a-project"
+          previews={[
+            original,
+            { title: "Air", url: "/?layout=air", basedOn: "App", local: true, tags: [] },
+          ]}
+          onSessionEnded={() => {}}
+        />,
+      ),
+    );
+    expect(onStage()).toEqual(["App"]);
+    await after(() => click(row("Air")));
+    await after(() => click(button("Compare side by side")));
+    expect(onStage()).toEqual(["Air", "App"]);
+    expect(document.querySelector('[aria-label="Start a comparison"]')).toBeNull();
+  });
+
   test("what is typed is what is queued, as a variant of the direction on the stage or in place", async () => {
     const sent = await mount({});
     const send = () => find<HTMLButtonElement>('button[type="submit"]');
@@ -623,7 +1171,7 @@ describe("building directions", () => {
     await mount({ previews: HEROES, reads: { generate: { ok: true, jobs: [JOB] } } });
 
     expect(document.querySelector('[aria-label="Build a set of new directions"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Building 2 hero directions");
+    expect(document.querySelector('[aria-label="Build progress"]')).toBeNull();
     expect(row("Ledger").closest("li")?.textContent).not.toContain("Building");
   });
 
@@ -645,7 +1193,7 @@ describe("building directions", () => {
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([
       {
         path: "/leglas/api/generate",
-        body: { surface: "hero", brief: "Dinner in thirty minutes", count: 4 },
+        body: { progressive: true, surface: "hero", brief: "Dinner in thirty minutes", count: 4 },
       },
     ]);
     expect(find<HTMLTextAreaElement>("textarea").placeholder).toBe("Change Table…");
@@ -686,7 +1234,7 @@ describe("building directions", () => {
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([
       {
         path: "/leglas/api/generate",
-        body: { surface: "hero", brief: "", count: 3, basedOn: "Table" },
+        body: { progressive: true, surface: "hero", brief: "", count: 3, basedOn: "Table" },
       },
     ]);
     expect(document.body.textContent).toContain("Planning 3 variations of Table…");
@@ -708,7 +1256,9 @@ describe("building directions", () => {
 
     expect(row("Ledger").closest("li")?.textContent).toContain("Building");
     expect(row("Pantry").closest("li")?.textContent).toContain("Failed");
-    expect(document.body.textContent).toContain("Building 2 hero directions");
+    expect(find('section[aria-label="Build progress"] [role="status"]').textContent).toBe(
+      "Building 2 hero directions",
+    );
 
     await after(() => click(row("Pantry")));
     expect(document.body.textContent).toContain("Pantry didn’t build");
@@ -718,6 +1268,16 @@ describe("building directions", () => {
     expect(sent.filter((entry) => entry.path.startsWith("/leglas/api/generate/"))).toEqual([
       { path: "/leglas/api/generate/replace", body: { id: "gen-1", slot: "hero-pantry" } },
     ]);
+  });
+
+  test("an automatic stop names its cause on the stage", async () => {
+    const failure = { code: "same-failure", message: "Two builds reported provider overload." };
+    await withJobs([
+      { ...DONE, slots: [slot("Ledger", "ready"), slot("Pantry", "stopped", failure)] },
+    ]);
+    await after(() => click(row("Pantry")));
+    expect(document.body.textContent).toContain(failure.message);
+    expect(button("Build it")).toBeTruthy();
   });
 
   test("a new idea under a new title keeps the stage on that direction", async () => {
@@ -753,7 +1313,7 @@ describe("building directions", () => {
     });
 
     expect(row("Market").getAttribute("aria-pressed")).toBe("true");
-    expect(document.body.textContent).toContain("Claude is building Market");
+    expect(document.body.textContent).toContain("A market stall at dusk.");
   });
 
   test("an older set that is running again leads the card and holds the brief", async () => {
@@ -767,7 +1327,9 @@ describe("building directions", () => {
 
     await withJobs([JOB, newer]);
 
-    expect(document.body.textContent).toContain("Building 2 hero directions");
+    expect(find('section[aria-label="Build progress"] [role="status"]').textContent).toBe(
+      "Building 2 hero directions",
+    );
 
     await openBrief();
     expect(document.querySelector('form button[type="submit"]')).toBeNull();
@@ -785,6 +1347,10 @@ describe("building directions", () => {
 
     const { list } = await withJobs([done]);
 
+    expect(onStage()).toEqual(["Table"]);
+    await after(() => click(button("Open Ledger")));
+    expect(onStage()).toEqual(["Ledger"]);
+
     await after(() => click(find('[aria-label="Dismiss this set\'s summary"]')));
     expect(document.body.textContent).not.toContain("1 of 2 ready");
 
@@ -797,14 +1363,317 @@ describe("building directions", () => {
       },
     ]);
     await after(() => undefined, 61_000);
-    expect(document.body.textContent).toContain("Building 2 hero directions, 1 ready");
+    expect(document.body.textContent).toContain("Building 2 hero directions");
+  });
+
+  const startOnCanvas = async (count = 2) => {
+    const { list } = await withJobs([]);
+    const planning = { ...JOB, count, id: "gen-new", state: "planning", slots: [] };
+
+    await openBrief();
+
+    for (let i = count; i < 3; i++) {
+      await after(() => click(find('[aria-label="One direction fewer"]')));
+    }
+
+    await after(() => type(find("textarea"), "Make dinner easier"));
+    list([planning]);
+    await submit();
+
+    return list;
+  };
+
+  test("a single result is ready for edits on its own without another click", async () => {
+    const list = await startOnCanvas(1);
+
+    list([{ ...DONE, id: "gen-new", count: 1, slots: [slot("Ledger", "ready")] }]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Ledger"]);
+    expect(find<HTMLTextAreaElement>("textarea").placeholder).toBe("Change Ledger…");
+  });
+
+  const draftLoaded = (title: string) => {
+    const frame = find<HTMLIFrameElement>(`iframe[data-preview="${title}"]`);
+
+    // happy-dom disables frame navigation, so supply the window that sends ready.
+    Object.defineProperty(frame, "contentWindow", { configurable: true, value: window });
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        source: window,
+        data: { type: "leglas:preview-ready" },
+      }),
+    );
+  };
+
+  const canvasStatus = () =>
+    Array.from(document.querySelectorAll('[role="status"][aria-label^="Build status"]'), (el) => [
+      el.getAttribute("aria-label"),
+      el.textContent,
+    ]);
+
+  test("the outline grows in one inert document and stays until the saved page paints", async () => {
+    const list = await startOnCanvas(1);
+
+    const writing: Record<string, string | number>[] = [
+      { parent: -1, tag: "main", id: "menu" },
+      { parent: 0, tag: "style", text: ".title { font-size: 42px }" },
+      { parent: 0, tag: "h1", className: "title" },
+      { parent: 2, tag: "#text", text: "Food &amp; drink" },
+    ];
+
+    const update = (draft = false) =>
+      list([
+        {
+          ...JOB,
+          id: "gen-new",
+          count: 1,
+          slots: [{ ...slot("Ledger", "building"), writing: [...writing], draft }],
+        },
+      ]);
+
+    update();
+    await after(() => undefined, 16_000);
+    const preview = find<HTMLIFrameElement>('iframe[data-writing="Ledger"]');
+    const doc = preview.contentDocument!;
+    const title = doc.querySelector("h1");
+    expect(title?.textContent).toBe("Food & drink");
+    expect(canvasStatus()).toEqual([["Build status for Ledger", "Building"]]);
+    expect(preview.sandbox.contains("allow-scripts")).toBe(false);
+    expect(doc.body.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector('iframe[data-preview="Ledger"]')).toBeNull();
+
+    writing.push(
+      { parent: 0, tag: "button" },
+      { parent: 4, tag: "#text", text: "Save" },
+      { parent: 0, tag: "img", image: "/pasta.jpg", css: "width:300px" },
+    );
+    update();
+    await after(() => undefined, 16_000);
+    expect(doc.querySelector("h1")).toBe(title);
+    expect(doc.querySelector("button")?.textContent).toBe("Save");
+    expect(doc.querySelector("img")?.style.width).toBe("300px");
+    update(true);
+    await after(() => undefined, 16_000);
+    const frame = find<HTMLIFrameElement>('iframe[data-preview="Ledger"]');
+    expect(preview.isConnected).toBe(true);
+    const page = document.implementation.createHTMLDocument();
+    Object.defineProperty(frame, "contentDocument", { value: page });
+    await after(() => draftLoaded("Ledger"));
+    expect(preview.isConnected).toBe(true);
+    await after(() => {
+      page.body.textContent = "Food & drink";
+    });
+    expect(preview.isConnected).toBe(false);
+    expect(canvasStatus()).toEqual([["Build status for Ledger", "Building"]]);
+    expect(onStage()).toEqual(["Ledger"]);
+  });
+
+  test("two outlines share the selected viewport and a failed stream leaves its neighbor intact", async () => {
+    const measure = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 900, 720));
+
+    try {
+      const list = await startOnCanvas();
+
+      const stream = (title: string) => ({
+        ...slot(title, "building"),
+        writing: [
+          { tag: "h1", parent: -1 },
+          { tag: "#text", parent: 0, text: title },
+        ],
+      });
+
+      list([{ ...JOB, id: "gen-new", slots: [stream("Ledger"), stream("Pantry")] }]);
+      await after(() => undefined, 16_000);
+      const left = find<HTMLIFrameElement>('iframe[data-writing="Ledger"]');
+      const right = find<HTMLIFrameElement>('iframe[data-writing="Pantry"]');
+
+      expect(left.contentDocument?.querySelector("h1")?.textContent).toBe("Ledger");
+      expect(right.contentDocument?.querySelector("h1")?.textContent).toBe("Pantry");
+      await after(() => key("t"));
+      await after(() => click(button("1440")));
+      await after(() => key("Escape"));
+
+      for (const view of [left, right]) {
+        expect(view.parentElement?.style.width).toBe("1440px");
+        expect(view.parentElement?.style.transform).toMatch(/^scale\(0\./);
+      }
+
+      list([
+        {
+          ...JOB,
+          id: "gen-new",
+          slots: [
+            slot("Ledger", "failed", { code: "agent-error", message: "Build failed" }),
+            stream("Pantry"),
+          ],
+        },
+      ]);
+      await after(() => undefined, 16_000);
+      expect(left.isConnected).toBe(false);
+      expect(canvasStatus()).toEqual([["Build status for Pantry", "Building"]]);
+      expect(right.isConnected).toBe(true);
+      expect(right.contentDocument?.querySelector("h1")?.textContent).toBe("Pantry");
+      await after(() => key("Escape"));
+      expect(onStage()).toEqual(["Table"]);
+    } finally {
+      measure.mockRestore();
+    }
+  });
+
+  test("the original stays until a real draft can open and edits keep its document", async () => {
+    const list = await startOnCanvas();
+
+    expect(onStage()).toEqual(["Table"]);
+    expect(canvasStatus()).toEqual([["Build status", "Planning"]]);
+    list([{ ...JOB, id: "gen-new" }]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Table"]);
+    expect(document.querySelector('iframe[data-preview="Ledger"]')).toBeNull();
+
+    list([
+      {
+        ...JOB,
+        id: "gen-new",
+        slots: [slot("Ledger", "building"), { ...slot("Pantry", "building"), draft: true }],
+      },
+    ]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Table"]);
+    await after(() => draftLoaded("Pantry"));
+    expect(onStage()).toEqual(["Pantry"]);
+    expect(canvasStatus()).toEqual([["Build status for Pantry", "Building"]]);
+    expect(row("Table").getAttribute("aria-pressed")).toBe("false");
+    expect(row("Pantry").getAttribute("aria-pressed")).toBe("true");
+    const first = find('iframe[data-preview="Pantry"]');
+
+    list([
+      {
+        ...JOB,
+        id: "gen-new",
+        slots: [slot("Ledger", "ready"), { ...slot("Pantry", "checking"), draft: true }],
+      },
+    ]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Ledger", "Pantry"]);
+    expect(find('iframe[data-preview="Pantry"]')).toBe(first);
+    expect(canvasStatus()).toEqual([["Build status for Pantry", "Checking"]]);
+
+    list([{ ...DONE, id: "gen-new" }]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Ledger", "Pantry"]);
+    expect(find('iframe[data-preview="Pantry"]')).toBe(first);
+
+    expect(canvasStatus()).toEqual([]);
+    await after(() => key("Escape"));
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("leaving during planning prevents the draft from taking over", async () => {
+    const list = await startOnCanvas();
+
+    await after(() => click(row("Table")));
+    list([
+      {
+        ...JOB,
+        id: "gen-new",
+        slots: [{ ...slot("Ledger", "building"), draft: true }, slot("Pantry", "building")],
+      },
+    ]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Table"]);
+    expect(canvasStatus()).toEqual([]);
+    await after(() => click(button("View build")));
+    await after(() => draftLoaded("Ledger"));
+    expect(onStage()).toEqual(["Ledger"]);
+    await after(() => click(button("Back")));
+    list([{ ...DONE, id: "gen-new" }]);
+    await after(() => undefined, 16_000);
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("a rejected build leaves the original canvas and the brief intact", async () => {
+    await withJobs([]);
+    await openBrief();
+    await after(() => type(find("textarea"), "Keep the dinner photos"));
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("The build could not start."));
+    await submit();
+
+    expect(document.body.textContent).toContain("The build could not start.");
+    expect(onStage()).toEqual(["Table"]);
+    expect(find<HTMLTextAreaElement>("textarea").value).toBe("Keep the dinner photos");
+  });
+
+  test("a failed plan can be edited without sending it or losing a change draft", async () => {
+    const { sent } = await withJobs([
+      {
+        ...DONE,
+        state: "failed",
+        slots: [],
+        plannedAt: null,
+        error: "Could not plan.",
+        count: 4,
+        basedOn: "Table",
+      },
+    ]);
+
+    await after(() => type(find("textarea"), "Warm up the colors"));
+    await after(() => click(button("Edit brief")));
+    expect(find<HTMLTextAreaElement>("textarea").value).toBe("Dinner in thirty minutes");
+    expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([]);
+
+    await submit();
+    expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([
+      {
+        path: "/leglas/api/generate",
+        body: {
+          progressive: true,
+          surface: "hero",
+          brief: "Dinner in thirty minutes",
+          count: 4,
+          basedOn: "Table",
+        },
+      },
+    ]);
+    expect(find<HTMLTextAreaElement>("textarea").value).toBe("Warm up the colors");
+  });
+
+  test("a stopped plan cannot overwrite a newer brief after it is tucked away", async () => {
+    await withJobs([{ ...DONE, slots: [], state: "stopped", plannedAt: null }]);
+    await after(() => click(button("Edit brief")));
+    await after(() => type(find("textarea"), "An entirely new direction"));
+    await openBrief();
+    expect(document.querySelector('[aria-label="Build progress"]')?.textContent).not.toContain(
+      "Edit brief",
+    );
+    await openBrief();
+    expect(find<HTMLTextAreaElement>("textarea").value).toBe("An entirely new direction");
+  });
+
+  test("a reused title offers no retry for the old file", async () => {
+    const { sent } = await withJobs(
+      [{ ...DONE, slots: [slot("Ledger", "stopped"), slot("Pantry", "failed")] }],
+      {
+        previews: HEROES.map((p) =>
+          p.title === "Pantry" ? { ...p, url: "/?v-hero=replacement" } : p,
+        ),
+      },
+    );
+
+    expect(document.querySelector('[aria-label="Retry Pantry"]')).toBeNull();
+    await after(() => click(find('[aria-label="Retry Ledger"]')));
+    expect(sent.filter((entry) => entry.path === "/leglas/api/generate/retry")).toEqual([
+      { path: "/leglas/api/generate/retry", body: { id: "gen-1", slot: "hero-ledger" } },
+    ]);
   });
 
   test("a retry is sent once while the set catches up", async () => {
     const { sent } = await withJobs([JOB]);
     const retry = () => find<HTMLButtonElement>('[aria-label="Build the Pantry direction again"]');
 
-    await after(() => click(retry()));
+    await after(() => click(find('[aria-label="Retry Pantry"]')));
     await after(() => click(retry()));
 
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate/retry")).toEqual([
@@ -859,7 +1728,7 @@ describe("building directions", () => {
       newer,
     ]);
     await after(() => undefined, 61_000);
-    expect(document.body.textContent).toContain("Building 2 hero directions, 1 ready");
+    expect(document.body.textContent).toContain("Building 2 hero directions");
 
     // The retry ends later than the newest set did, and its ending was never dismissed.
     list([
@@ -896,6 +1765,19 @@ describe("building directions", () => {
     expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toContain(
       "Compare all 2",
     );
+  });
+
+  test("comparing just the finished directions keeps the missing one's retry in reach", async () => {
+    const { sent } = await withJobs([
+      { ...DONE, count: 3, slots: [...DONE.slots, { ...slot("Table", "failed"), key: "table" }] },
+    ]);
+
+    await after(() => click(button("Compare all 2")));
+    expect(onStage()).toEqual(["Ledger", "Pantry"]);
+    await after(() => click(find('[aria-label="Retry Table"]')));
+    expect(sent.filter((entry) => entry.path === "/leglas/api/generate/retry")).toEqual([
+      { path: "/leglas/api/generate/retry", body: { id: "gen-1", slot: "table" } },
+    ]);
   });
 
   describe("a set shown whole", () => {
@@ -944,11 +1826,10 @@ describe("building directions", () => {
     test("gives way to comparing two when a row's compare is pressed", async () => {
       await whole();
 
-      await after(() => click(find('[aria-label="Compare Pantry with Table"]')));
+      await after(() => click(find('li[data-title="Pantry"] button[aria-pressed]')));
       expect(shownWhole()).toBe(0);
-      expect(
-        [...document.querySelectorAll("iframe")].map((frame) => frame.getAttribute("title")),
-      ).toEqual(["Preview: Table", "Preview: Pantry"]);
+      expect(document.querySelectorAll("iframe")).toHaveLength(2);
+      expect(onStage()).toEqual(["Table", "Pantry"]);
     });
 
     test("ends when any row is picked, the one it was opened from included, and stays ended", async () => {
@@ -1049,7 +1930,7 @@ describe("building directions", () => {
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toEqual([
       {
         path: "/leglas/api/generate",
-        body: { surface: "pricing", brief: "Plans that feel fair", count: 3 },
+        body: { progressive: true, surface: "pricing", brief: "Plans that feel fair", count: 3 },
       },
     ]);
   });
@@ -1072,7 +1953,7 @@ describe("building directions", () => {
     expect(sent.filter((entry) => entry.path === "/leglas/api/generate")).toHaveLength(1);
 
     await after(() => click(row("Ledger")));
-    expect(document.body.textContent).toContain("Codex is building Ledger");
+    expect(document.body.textContent).toContain("Ledger, the idea.");
     expect(find('[aria-label="Codex is building this direction"]')).not.toBeNull();
   });
 
@@ -1097,6 +1978,33 @@ describe("building directions", () => {
 });
 
 describe("the duplicate check", () => {
+  test("rapid navigation delays background reads until the final preview settles", async () => {
+    await mount({
+      scan: true,
+      health: { devServer: "http://localhost:3000", reachable: true, cwd: "" },
+      previews: [
+        { title: "Docs", url: "https://docs.example.com/", tags: [] },
+        { title: "Help", url: "https://docs.example.com/help", tags: [] },
+        { title: "Menu", url: "/menu", tags: [] },
+      ],
+    });
+    const scan = () => document.querySelector('iframe[title="Off-stage duplicate scan"]');
+
+    for (const title of ["Help", "Docs", "Help"]) {
+      await after(() => click(row(title)), 30);
+      await after(
+        () => find('iframe[data-preview="' + title + '"]').dispatchEvent(new Event("load")),
+        80,
+      );
+      expect(scan()).toBeNull();
+      expect(document.body.textContent).not.toContain("Loading preview");
+    }
+
+    await after(() => {}, 360);
+    expect(scan()?.getAttribute("src")).toBe("/menu");
+    expect(row("Menu").closest("li")?.textContent).toContain("Finding matches");
+  });
+
   // A recovery reloads every direction the dev server serves, mostly off stage.
   // Unless those are read again, a restart that changed a page keeps its old
   // duplicate verdict.

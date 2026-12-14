@@ -1,9 +1,16 @@
 # Using Leglas
 
 Start your dev server, run `npx leglas` from the project directory and
-open `http://localhost:4100/leglas`. This page is about what you find
-there. Getting more than one thing to compare is in
-[Setting up a project](configuration.md).
+open `http://localhost:4100/leglas`. With no configuration, the rail
+starts with your app at `/`.
+
+Choose **Simplify the layout** or **Make it bolder** to fill the change
+field, or write your own request. Edit the draft, choose an agent and
+leave **as a variant** selected to keep the original. Nothing is sent
+until you press Enter or click Send. Once the new direction appears,
+choose **Compare side by side**. The selected direction stays on the left.
+
+Already have alternatives? See [Setting up a project](configuration.md).
 
 ## The rail and the stage
 
@@ -52,6 +59,18 @@ to your clipboard and queues it. The direction it means is the one
 highlighted directly above the field. By default the request asks for a
 new variant beside that direction; the chip next to the send button
 switches it to a change in place, for when a change really is a fix.
+
+Leglas saves unsent text in this browser for each project and direction.
+Switch away and back, rename a direction or reload at the same address to
+resume writing. Check the name above the field before sending. **Move draft**
+transfers the text and images to a direction with an empty draft. Annotations
+stay on their original direction. Moving or reloading resets the mode to a
+new variant.
+
+Uploaded images return by name. If an upload was interrupted, remove the
+unfinished attachment and select the image again. Shared viewers never see
+the composer. If a reply is lost, retry the unchanged draft. Leglas remembers
+the last 256 submissions from the composer, even after the agent finishes.
 
 Pick an agent once from the picker beside the send button and the card
 above the field shows it working: the file it is editing, how long it has
@@ -103,17 +122,47 @@ the rail then turns the field into a brief: say what the directions should
 explore, pick how many, up to six, and press **Build 3 with Claude**, named
 for whichever of the two is your agent.
 
-The agent plans the whole set first, so the directions differ from each other
-and from the ones already there, and all of them appear on the rail at
-once. They build side by side. Each row says whether its direction is
-building, being checked, failed or stopped, and the stage shows what a
-direction still being built is meant to be. Leglas opens every one before
-calling it ready and gives one that does not render, or whose text runs into
-other text or off the page, one attempt to fix itself. A build that edits any other file is stopped, and Leglas puts back
-the switch, existing directions and the files they import. Stop it, retry it
-or ask for a new idea from its row or the stage. Once two are ready,
-**Compare all** on the card puts the ready ones on the stage side by side,
-each drawn at its own width; a name opens that direction.
+Press **Build** and your current page stays open while the agent plans.
+Leglas asks the agent to save a working first section, then fill in the
+rest with one or two more edits. This can take extra agent turns.
+
+A small label on the canvas says **Planning**, then **Building**. It
+stays visible between edits. Each page switches to **Checking** while
+Leglas checks it and loses the label when the work ends.
+
+With Claude, you can see the page take shape before the first save.
+As Claude streams the page, Leglas outlines text, controls and images
+on the canvas. This early preview shows literal content only. Buttons
+and links start working when the app takes over. If you prefer less
+motion, Leglas follows your system setting.
+
+With Codex, or when Claude doesn't stream a supported write, the canvas
+waits for a working draft. The first draft that renders opens in place.
+Your project's hot reload shows later edits as the agent saves them. Other directions join as they become
+viewable. If the agent writes everything at once or the browser check
+is unavailable, you may only see the finished page. Leglas still checks
+the finished file before marking a direction ready.
+
+Press **Escape**, choose **Back** or pick a row to leave the canvas. The
+build continues in the background. Choose **View build** once a preview
+is available or **Compare all** to see the finished directions together.
+Builds started outside this window leave your current view alone.
+
+Use the rail to stop a direction, retry it or ask for another idea.
+Leglas gives a direction that fails to render or has overlapping
+or overflowing text one attempt to fix itself. If a build edits another
+file, Leglas stops it and restores the switch, existing directions and
+the files they import.
+
+If planning fails or you stop it, **Edit brief** restores the request and
+count without sending it. For variations, return to the original direction
+first. If you have another brief in progress, Leglas leaves it alone.
+
+When two builds hit the same provider error, Leglas stops the remaining
+builds and lets local render checks finish. It skips automatic repairs on
+those checks. A usable direction stays available. If a page cannot render,
+the failure message points to a copy under `.leglas/recovery/` or explains
+which file to back up if the copy failed.
 
 Builds show real things with your project's own images and carry the rest
 with type, colour and layout, not pictures drawn from shapes. Leglas tells
@@ -153,6 +202,14 @@ asks for a change, `A` annotates, `C` compares, `Cmd K` (`Ctrl K`
 elsewhere) searches, `T` opens the tools popover and `B` collapses the
 rail. Press `?` for the whole keymap.
 
+In search, combine words from a name, tag, note, original request, branch,
+file or URL in any order. Both the original and renamed titles work. Use
+the up and down arrows to choose a result. Enter opens it. In your own
+session, Shift+Enter puts it on the right and keeps the search open.
+Typing, clearing the search or folding a group leaves the comparison in
+place. Escape clears the search and restores the order and folds you had
+before.
+
 ## Updating
 
 Leglas asks npm once a day whether a newer version exists and says so in
@@ -160,3 +217,29 @@ the terminal and beside its name in the interface, where one click installs
 it and starts Leglas again. The check reads the registry your npm is
 configured for. Set `LEGLAS_NO_UPDATE_CHECK=1` to turn it off; the version
 stays in the interface and you can still check by hand from there.
+
+## Pick up a comparison
+
+Open **Commands** from Tools or press `⌘ Shift P` on Mac or `Ctrl Shift P`
+with focus in Leglas. Type a direction name or action and press Enter.
+
+When you switch between two local directions, each keeps its place.
+In a split, hover between the preview names to swap sides. The request
+field follows the left side. Click a name above a scaled preview to see
+it alone. Press `C` to bring the pair back.
+
+Before exploring a third direction, press `H` to hold the pair. Press
+`H` again to return to it. You can also swap, hold or return from Tools
+or Commands. Choose **Release comparison pair** to free the held pages
+outside the current view. Background pages can keep running. Reloading
+the page or restarting the server resets the previews.
+
+Open **Decision history** for up to 100 Markdown entries from the project's
+design log. This is available to the owner. A guest can navigate and compare
+directions without seeing the log.
+
+On restart, Leglas checks registered local builds for an unchanged placeholder
+in a recognized switcher. You can retry a failed build or start a stopped
+one. Recovery starts no agent automatically. If recording is off, Leglas
+uses the registered idea and current agent choice. Review any work that
+already has source on the rail as usual.

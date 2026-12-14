@@ -98,9 +98,9 @@ shows the request's progress.
 
 When the user picks a winner, run
 \`npx leglas keep "<title>" --to <path in real source>\`. It moves that direction
-out of the ignored directory, deletes the rest of the exploration, and drops
-them from the rail. Then change their component to use the kept component
-instead of the switcher.
+into source and archives the drafts locally. On failure, fix the reported
+problem before retrying. On success, point the app at the kept component
+instead of the switcher and verify the app builds.
 
 Keeping also writes what the exploration was into \`design-log/\`, which is
 committed. Before exploring a surface, read \`npx leglas log --json\` and any
