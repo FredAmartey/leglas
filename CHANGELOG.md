@@ -8,6 +8,14 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## Unreleased
+
+### Fixed
+
+- **Stopping a share always closes its public link.** Pressing stop while
+  the link was being replaced, or replacing it twice in quick succession,
+  could leave a tunnel running after the share had ended. (`leglas`)
+
 ## 1.5.0 (2026-12-13): Live drafts, faster search and undo for Keep
 
 ### Added

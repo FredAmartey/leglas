@@ -676,6 +676,7 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
   let stops = 0;
   let closed = false;
   let stopPromise: Promise<void> | null = null;
+  let rotatePromise: Promise<ShareResult> | null = null;
   let detectedAt = 0;
 
   const tunnels = (): Promise<TunnelProviderId[]> => {
@@ -1308,17 +1309,30 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     return { ok: true, share: snapshot(share) };
   };
 
-  const rotate = async (): Promise<ShareResult> => {
+  const cancelLaunch = (share: ActiveShare): void => {
+    if (share.launch === null) return;
+    clearImmediate(share.launch);
+    share.launch = null;
+  };
+
+  const replaceLinks = async (): Promise<ShareResult> => {
     const share = active;
 
-    if (share === null) return { ok: false, status: 404, error: "Nothing is being shared." };
+    if (share === null || stopPromise !== null) {
+      return { ok: false, status: 404, error: "Nothing is being shared." };
+    }
+
+    cancelLaunch(share);
 
     for (const grant of Array.from(share.grants.values())) endGrant(share, grant, "revoke");
     const provider = "provider" in share.tunnel ? share.tunnel.provider : null;
     await share.runningTunnel?.stop().catch(() => {});
-    share.runningTunnel = null;
 
-    if (active !== share) return { ok: false, status: 404, error: "Nothing is being shared." };
+    if (active !== share || stopPromise !== null) {
+      return { ok: false, status: 404, error: "Nothing is being shared." };
+    }
+
+    share.runningTunnel = null;
     mintGrant(share, "");
     sweepExpiry();
 
@@ -1343,6 +1357,14 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
     options.live.nudge("share");
 
     return { ok: true, share: snapshot(share) };
+  };
+
+  const rotate = (): Promise<ShareResult> => {
+    rotatePromise ??= replaceLinks().finally(() => {
+      rotatePromise = null;
+    });
+
+    return rotatePromise;
   };
 
   const allowRoute = (input: JsonValue | undefined): ShareResult => {
@@ -1452,10 +1474,7 @@ export function createShareManager(options: ShareManagerOptions): ShareManager {
 
     if (share === null) return Promise.resolve();
 
-    if (share.launch !== null) {
-      clearImmediate(share.launch);
-      share.launch = null;
-    }
+    cancelLaunch(share);
 
     stopPromise = (async () => {
       await share.runningTunnel?.stop().catch(() => {});
