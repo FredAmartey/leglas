@@ -525,6 +525,33 @@ describe("startRunner", () => {
     await runner.stop();
   });
 
+  test("Stop ends a new-direction run the moment it shows as running", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let stopping: boolean | null = null;
+
+    const { cwd, spawned, runner } = await boot(
+      { agent: "claude" },
+      [{ ...input("Fork"), mode: "variant" }],
+      {
+        onChange: () => {
+          if (stopping !== null || !runner.snapshot().running) return;
+          stopping = false;
+          queueMicrotask(() => {
+            stopping = runner.cancel();
+          });
+        },
+      },
+    );
+
+    await until(() => stopping === true || spawned.children.length === 1);
+    spawned.children[0]?.close(0);
+    await until(() => !runner.snapshot().running);
+    await runner.stop();
+
+    expect(stopping).toBe(true);
+    expect((await readRequests(cwd))[0]?.status).toBe("cancelled");
+  });
+
   test("an overloaded provider is not answered with a second cold run", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { cwd, clock, spawned, runner } = await boot({ agent: "claude" }, ["Seed", "Poster"]);

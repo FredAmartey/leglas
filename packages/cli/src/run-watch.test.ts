@@ -1,10 +1,23 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { appendRequest, readRequests } from "@leglas/server";
+import {
+  appendRequest,
+  readRequests,
+  saveAgentChoice,
+  startServer,
+  type RunningServer,
+} from "@leglas/server";
 
 import type { JsonValue } from "./json.js";
 import { runWatch } from "./run-watch.js";
@@ -349,5 +362,159 @@ describe("stopping before the loop is listening", () => {
     );
 
     expect(outcome.exitCode).toBe(0);
+  });
+});
+
+describe("runWatch beside a running Leglas", () => {
+  const servers: RunningServer[] = [];
+
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map((server) => server.close()));
+  });
+
+  const serve = async (root: string): Promise<RunningServer> => {
+    const server = await startServer({
+      config: null,
+      cwd: root,
+      port: 0,
+      detect: async () => [],
+      codexAppServer: null,
+      claudeAgentSession: null,
+    });
+
+    servers.push(server);
+
+    return server;
+  };
+
+  const attached = async (server: RunningServer): Promise<boolean> => {
+    const response = await fetch(`${server.url}/leglas/api/requests`);
+    const body: { agent: { attached: boolean } } = JSON.parse(await response.text());
+
+    return body.agent.attached;
+  };
+
+  const heldAgent = (root: string) => {
+    const script = join(root, "held-agent.mjs");
+    const log = join(root, "agent.log");
+    writeFileSync(log, "");
+    writeFileSync(
+      script,
+      [
+        'import { appendFileSync, existsSync } from "node:fs";',
+        "const who = process.argv[2];",
+        `const log = ${JSON.stringify(log)};`,
+        "appendFileSync(log, `start ${who}\\n`);",
+        "const held = setInterval(() => {",
+        `  if (!existsSync(${JSON.stringify(root)} + \`/release-\${who}\`)) return;`,
+        "  clearInterval(held);",
+        "  appendFileSync(log, `end ${who}\\n`);",
+        "}, 20);",
+      ].join("\n"),
+    );
+
+    return {
+      command: (who: string) => `"${process.execPath}" "${script}" ${who} {prompt}`,
+      release: (who: string) => writeFileSync(join(root, `release-${who}`), ""),
+      events: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
+    };
+  };
+
+  test("leaves the queue alone until the agent in the interface has finished", async () => {
+    const root = cwd();
+    const agent = heldAgent(root);
+    await saveAgentChoice(root, { agent: "custom", run: agent.command("in-app") });
+    await appendRequest(root, input);
+    await appendRequest(root, { ...input, title: "Ledger" });
+    const server = await serve(root);
+    await until(() => agent.events().length === 1);
+
+    const controller = new AbortController();
+
+    const watching = runWatch(
+      { run: agent.command("watcher"), port: server.port, cwd: root, signal: controller.signal },
+      deps(),
+    );
+
+    await until(() => attached(server));
+    await new Promise((settle) => setTimeout(settle, 500));
+    expect(agent.events()).toEqual(["start in-app"]);
+
+    agent.release("watcher");
+    agent.release("in-app");
+    await until(async () => (await readRequests(root)).length === 0);
+    controller.abort();
+    await watching;
+
+    expect(agent.events()).toEqual(["start in-app", "end in-app", "start watcher", "end watcher"]);
+  });
+
+  test("finds this project's Leglas on whatever port it took", async () => {
+    const root = cwd();
+    const server = await serve(root);
+    const controller = new AbortController();
+
+    const watching = runWatch(
+      { run: "agent {prompt}", port: undefined, cwd: root, signal: controller.signal },
+      deps(),
+    );
+
+    await until(() => attached(server));
+    controller.abort();
+    await watching;
+    expect(await attached(server)).toBe(false);
+  });
+
+  test("says nothing to a Leglas serving another project", async () => {
+    const other = await serve(cwd());
+    const root = cwd();
+    await appendRequest(root, input);
+    const controller = new AbortController();
+
+    const watching = runWatch(
+      {
+        run: 'node -e "process.exit(0)" {prompt}',
+        port: other.port,
+        cwd: root,
+        signal: controller.signal,
+      },
+      deps(),
+    );
+
+    await until(async () => (await readRequests(root)).length === 0);
+    expect(await attached(other)).toBe(false);
+    controller.abort();
+    await watching;
+  });
+
+  test("does not run a request another agent claimed first", async () => {
+    const root = cwd();
+    const ran = join(root, "ran");
+    await appendRequest(root, input);
+    const queue = join(root, ".leglas/requests.json");
+    mkdirSync(`${queue}.lock`);
+    const controller = new AbortController();
+    const d = deps();
+
+    const watching = runWatch(
+      {
+        run: `"${process.execPath}" -e "require('fs').writeFileSync('ran','')" {prompt}`,
+        port: DEAD_PORT,
+        cwd: root,
+        signal: controller.signal,
+      },
+      d,
+    );
+
+    await new Promise((settle) => setTimeout(settle, 500));
+    writeFileSync(queue, readFileSync(queue, "utf8").replace('"queued"', '"picked-up"'));
+    rmdirSync(`${queue}.lock`);
+    await new Promise((settle) => setTimeout(settle, 1000));
+    controller.abort();
+    await watching;
+
+    expect(existsSync(ran)).toBe(false);
+    expect((await readRequests(root))[0]?.status).toBe("picked-up");
+    expect(d.lines.join("\n")).not.toContain(input.title);
   });
 });

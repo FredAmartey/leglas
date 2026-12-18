@@ -364,6 +364,20 @@ describe("request lifecycle", () => {
     ]);
   });
 
+  test.each([
+    ["cancelled", "cancelled"],
+    ["failed", "agent-error"],
+  ] as const)("a %s request cannot be picked up again", async (status, code) => {
+    const root = cwd();
+    await appendRequest(root, input);
+    const [request] = await readRequests(root);
+    const id = request?.id ?? "";
+    await markFailed(root, id, { code, message: "Stopped." });
+
+    expect(await markPickedUp(root, id)).toBe(false);
+    expect((await readRequests(root))[0]?.status).toBe(status);
+  });
+
   test("marking an unknown id changes nothing", async () => {
     const root = cwd();
     await appendRequest(root, input);

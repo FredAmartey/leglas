@@ -611,8 +611,7 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
 
   return editQueue(cwd, async ({ requests }, save) => {
-    if (!requests.some((request) => request.id === id && request.status !== "picked-up"))
-      return false;
+    if (!requests.some((request) => request.id === id && request.status === "queued")) return false;
     await save(
       requests.map((request) =>
         request.id === id ? { ...request, status: "picked-up" as const } : request,

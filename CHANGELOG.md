@@ -8,6 +8,26 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## Unreleased
+
+### Fixed
+
+- **One agent edits your project at a time.** Starting `leglas watch` while
+  the agent in the interface was working could start a second agent on the
+  next request. The watcher now waits for the first one to finish, and never
+  runs a request another agent took or you cancelled. (`leglas`)
+
+- **`leglas watch` finds your project's Leglas on any port.** It used to
+  assume port 4100, so with two projects open it could report to the wrong
+  one. (`leglas`)
+
+- **An agent connected over MCP reports to your project's Leglas.** With two
+  projects open it could tell the other one it was working, and yours could
+  start a second agent on the same request. (`leglas-mcp`)
+
+- **Stop works from the first moment of a new direction.** A click right as
+  the run appeared was ignored and the agent kept going. (`leglas`)
+
 ## 1.5.0 (2026-12-13): Live drafts, faster search and undo for Keep
 
 ### Added

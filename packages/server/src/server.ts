@@ -2131,7 +2131,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         }
 
         lastSeen = parsed.watching ? Date.now() : null;
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true, busy: runner?.busy() ?? false });
       });
     }
 

@@ -124,6 +124,8 @@ export type RunnerOptions = {
 export type RunningAgent = {
   stop(): Promise<void>;
   snapshot(): RunnerState;
+  /** True from before a request is claimed until its agent is gone. */
+  busy(): boolean;
   cancel(id?: string): boolean;
   /** Warm the selected embedded transport without blocking the selection API. */
   prepare(agent: AgentChoice): void;
@@ -640,6 +642,8 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     try {
       if (!(await markPickedUp(options.cwd, request.id))) return;
 
+      const before = request.mode === "variant" ? await registered() : null;
+
       if (stopped) {
         await reportFailure(
           request,
@@ -667,7 +671,6 @@ export function startRunner(options: RunnerOptions): RunningAgent {
         retry: null,
       };
 
-      const before = request.mode === "variant" ? await registered() : null;
       const agent = resolved.name;
       let outcome = await runChild(request, resolved, lines, observed);
 
@@ -863,6 +866,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
   return {
     stop,
     snapshot: () => ({ ...state, failedIds: [...failed] }),
+    busy: () => ticking !== null,
     cancel,
     prepare,
     nudge: () => schedule(true),
