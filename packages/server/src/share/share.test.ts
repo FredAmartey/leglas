@@ -65,7 +65,12 @@ function managerFor(
     res.end("passed gate");
   },
   beforePreviews: () => Promise<void> = async () => {},
-  clocks: { now?: () => number; nowMono?: () => bigint; deadlineMs?: number } = {},
+  overrides: {
+    now?: () => number;
+    nowMono?: () => bigint;
+    deadlineMs?: number;
+    startTunnel?: Parameters<typeof createShareManager>[0]["startTunnel"];
+  } = {},
 ) {
   const live = createLiveHub();
 
@@ -91,11 +96,16 @@ function managerFor(
     detectTunnels: async () => [],
   };
 
-  if (clocks.now !== undefined) options.now = clocks.now;
+  if (overrides.now !== undefined) options.now = overrides.now;
 
-  if (clocks.nowMono !== undefined) options.nowMono = clocks.nowMono;
+  if (overrides.nowMono !== undefined) options.nowMono = overrides.nowMono;
 
-  if (clocks.deadlineMs !== undefined) options.viewerDeadlineMs = clocks.deadlineMs;
+  if (overrides.startTunnel !== undefined) {
+    options.startTunnel = overrides.startTunnel;
+    options.detectTunnels = async () => ["cloudflared"];
+  }
+
+  if (overrides.deadlineMs !== undefined) options.viewerDeadlineMs = overrides.deadlineMs;
   const manager = createShareManager(options);
 
   managers.push(manager);
@@ -441,6 +451,80 @@ describe("many links to one share", () => {
     }
 
     expect((await enter(required(rotated.share.grants[0]).localUrl)).status).toBe(302);
+  });
+});
+
+describe("a tunnel never outlives its share", () => {
+  const shareThroughTunnel = async () => {
+    const tunnels = { started: 0, running: 0 };
+
+    const { manager } = managerFor(previews, undefined, undefined, {
+      startTunnel: () => {
+        tunnels.started += 1;
+        tunnels.running += 1;
+
+        let stopped: Promise<void> | null = null;
+
+        return {
+          settle: () => {},
+          stop: () => {
+            stopped ??= new Promise((resolve) => {
+              setTimeout(() => {
+                tunnels.running -= 1;
+                resolve();
+              }, 20);
+            });
+
+            return stopped;
+          },
+        };
+      },
+    });
+
+    const created = await manager.create({
+      scope: "rail",
+      titles: ["Current"],
+      layout,
+      tunnel: "cloudflared",
+    });
+
+    if (!created.ok) throw new Error(created.error);
+
+    return { manager, tunnels };
+  };
+
+  test("stopping while the link is being replaced leaves nothing running", async () => {
+    const { manager, tunnels } = await shareThroughTunnel();
+    await vi.waitFor(() => expect(tunnels.running).toBe(1));
+
+    const [rotated] = await Promise.all([manager.rotate(), manager.stop()]);
+
+    expect(rotated.ok).toBe(false);
+    expect(tunnels).toEqual({ started: 1, running: 0 });
+    expect(manager.status()).toBeNull();
+  });
+
+  test("replacing the link twice at once starts one tunnel, and stopping ends it", async () => {
+    const { manager, tunnels } = await shareThroughTunnel();
+    await vi.waitFor(() => expect(tunnels.running).toBe(1));
+
+    const [first, second] = await Promise.all([manager.rotate(), manager.rotate()]);
+
+    expect(second).toEqual(first);
+    expect(tunnels).toEqual({ started: 2, running: 1 });
+    await manager.stop();
+    expect(tunnels.running).toBe(0);
+  });
+
+  test("replacing the link before the first tunnel opens starts only one", async () => {
+    const { manager, tunnels } = await shareThroughTunnel();
+
+    await manager.rotate();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(tunnels).toEqual({ started: 1, running: 1 });
+    await manager.stop();
+    expect(tunnels.running).toBe(0);
   });
 });
 
