@@ -12,7 +12,7 @@ import type { CodexTurnRunner } from "./codex-app-server.js";
 import { LOCAL_PREVIEWS_PATH } from "../config/local-previews.js";
 import { isString, type JsonRecord } from "../json.js";
 import { required } from "../test-helpers.js";
-import { appendRequest, readRequests } from "../requests/requests.js";
+import { appendRequest, readRequests, takeAgentTurn } from "../requests/requests.js";
 import { IDLE_RELEASE_MS, startRunner, type RunnerOptions, type RunnerSpawn } from "./runner.js";
 import { QUIET_NOTICE_MS, SILENCE_CEILING_MS } from "./silence.js";
 
@@ -382,6 +382,25 @@ describe("startRunner", () => {
     attached = false;
     await tickUntil(clock, () => spawned.calls.length === 1);
 
+    spawned.children[0]?.close(0);
+    await runner.stop();
+  });
+
+  test("waits for an agent started outside Leglas to finish", async () => {
+    const { cwd, clock, spawned, runner } = await boot({ agent: "cursor" }, []);
+    const endTurn = required(await takeAgentTurn(cwd));
+    await appendRequest(cwd, input("one"));
+
+    for (let beat = 0; beat < 20; beat += 1) {
+      clock.tick();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(spawned.calls).toHaveLength(0);
+    expect((await readRequests(cwd))[0]?.status).toBe("queued");
+
+    await endTurn();
+    await tickUntil(clock, () => spawned.calls.length === 1);
     spawned.children[0]?.close(0);
     await runner.stop();
   });

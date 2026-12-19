@@ -28,7 +28,13 @@ import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./conf
 import { addLocalPreview } from "./config/local-previews.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
-import { appendRequest, markFailed, readRequests, removeRequest } from "./requests/requests.js";
+import {
+  appendRequest,
+  collectRequests,
+  markFailed,
+  readRequests,
+  removeRequest,
+} from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
 import { startTunnel as startTunnelProcess, type TunnelDeps } from "./share/tunnel.js";
@@ -1889,8 +1895,9 @@ describe("startServer", () => {
     expect(await beat(realpathSync(cwd))).toEqual([200, true]);
   });
 
-  const beats = async () => {
+  const beats = async (before: (cwd: string) => Promise<void> = async () => {}) => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-beat-"));
+    await before(cwd);
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
     return {
@@ -1924,6 +1931,23 @@ describe("startServer", () => {
     expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: true });
     await beat({ watching: false, host: "a" });
     expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: false });
+  });
+
+  test("an older client leaving does not end the wait for work Leglas found claimed", async () => {
+    const { beat } = await beats(async (cwd) => {
+      await appendRequest(cwd, {
+        title: "Sign in",
+        url: "/",
+        intent: "make it calmer",
+        target: null,
+        prompt: "make it calmer",
+      });
+      await collectRequests(cwd);
+    });
+
+    await beat({ watching: true });
+    await beat({ watching: false });
+    expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: true });
   });
 
   test("a watcher whose agent is running goes before one that reported first", async () => {

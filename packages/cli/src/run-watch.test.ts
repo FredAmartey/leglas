@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmdirSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
@@ -14,6 +15,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  AGENT_TURN_PATH,
   SERVER_INFO_PATH,
   appendRequest,
   readRequests,
@@ -622,6 +624,43 @@ describe("runWatch beside a running Leglas", () => {
     waiting.abort();
     await Promise.all([stopFirst(), second]);
   }, 30_000);
+
+  test("two watchers take turns when Leglas is not running", async () => {
+    const root = cwd();
+    const agent = heldAgent(root);
+    await appendRequest(root, input);
+    await appendRequest(root, { ...input, title: "Ledger" });
+    const stopFirst = watch(root, agent.command("first"), DEAD_PORT);
+    const stopSecond = watch(root, agent.command("second"), DEAD_PORT);
+    await until(() => agent.events().length === 1);
+    await settle(SEVERAL_BEATS_MS);
+    expect(agent.events()).toHaveLength(1);
+
+    agent.release("first");
+    agent.release("second");
+    await until(async () => (await readRequests(root)).length === 0);
+    await Promise.all([stopFirst(), stopSecond()]);
+    expect(agent.events().map((line) => line.split(" ")[0])).toEqual([
+      "start",
+      "end",
+      "start",
+      "end",
+    ]);
+  }, 30_000);
+
+  test("starts again after another agent died partway through a request", async () => {
+    const root = cwd();
+    const agent = heldAgent(root);
+    await appendRequest(root, input);
+    const died = join(root, AGENT_TURN_PATH);
+    mkdirSync(died);
+    const longAgo = new Date(Date.now() - 60_000);
+    utimesSync(died, longAgo, longAgo);
+    const stop = watch(root, agent.command("next"), DEAD_PORT);
+    await until(() => agent.events().length === 1);
+    agent.release("next");
+    await stop();
+  });
 
   test("holds its place until its agent has finished, also once told to stop", async () => {
     const root = cwd();

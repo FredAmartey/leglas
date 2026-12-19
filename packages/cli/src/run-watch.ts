@@ -14,6 +14,7 @@ import {
   readRequests,
   readServerInfo,
   removeRequest,
+  takeAgentTurn,
   type PendingRequest,
 } from "@leglas/server";
 
@@ -275,10 +276,13 @@ export async function runWatch(
     busy = true;
 
     try {
-      const turn = await heartbeat(true);
+      const answer = await heartbeat(true);
       const request = nextRequest(await readRequests(options.cwd), failed);
 
-      if (turn === "busy") {
+      const endTurn =
+        answer === "free" && request !== null ? await takeAgentTurn(options.cwd) : null;
+
+      if (answer === "busy" || (request !== null && endTurn === null)) {
         if (request !== null && !toldToWait && !json) {
           deps.log("Another agent is connected to this project. Waiting for it.");
         }
@@ -290,9 +294,14 @@ export async function runWatch(
 
       toldToWait = false;
 
-      if (request !== null && !stopped) {
-        inflight = handle(request);
+      if (request === null || endTurn === null) return;
+
+      inflight = stopped ? null : handle(request);
+
+      try {
         await inflight;
+      } finally {
+        await endTurn();
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

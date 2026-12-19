@@ -27,6 +27,7 @@ import {
   readRequests,
   registrationCommand,
   removeRequest,
+  takeAgentTurn,
   type PendingRequest,
 } from "../requests/requests.js";
 import type { TimerHandle } from "../timers.js";
@@ -638,6 +639,9 @@ export function startRunner(options: RunnerOptions): RunningAgent {
     if (resolved === null) return;
 
     const lines: string[] = [];
+    const endTurn = await takeAgentTurn(options.cwd);
+
+    if (endTurn === null) return;
 
     try {
       if (!(await markPickedUp(options.cwd, request.id))) return;
@@ -738,6 +742,7 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       sessions.delete(resolved.agent);
       await reportFailure(request, failure, lines);
     } finally {
+      await endTurn();
       idle();
       activeAgent = null;
       releaseAllBut(desiredAgent ?? choice.agent);

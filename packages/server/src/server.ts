@@ -132,6 +132,8 @@ const ATTACHED_WINDOW_MS = 6000;
 
 const UNNAMED_HOST = "";
 
+const HOST_BEFORE_START = "(before this start)";
+
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -2647,7 +2649,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const waiting = await readRequests(cwd).catch(() => []);
 
   if (waiting.some((request) => request.status === "picked-up")) {
-    hostsSeen.set(UNNAMED_HOST, { at: Date.now() });
+    hostsSeen.set(HOST_BEFORE_START, { at: Date.now() });
   }
 
   await pruneCaptures(

@@ -622,6 +622,34 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
   });
 }
 
+/** Held by whoever runs an agent on the queue, with or without Leglas open. @public */
+export const AGENT_TURN_PATH = ".leglas/agent.lock";
+
+/**
+ * Takes the project's one agent turn, or null while another process has it. A
+ * turn whose holder died frees itself after ten seconds.
+ * @public
+ */
+export async function takeAgentTurn(cwd: string): Promise<(() => Promise<void>) | null> {
+  const path = join(cwd, AGENT_TURN_PATH);
+  await mkdir(dirname(path), { recursive: true });
+
+  try {
+    const release = await lockfile.lock(path, {
+      lockfilePath: path,
+      realpath: false,
+      stale: 10_000,
+      onCompromised: () => {},
+    });
+
+    return () => release().catch(() => {});
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ELOCKED") return null;
+
+    throw error;
+  }
+}
+
 /**
  * Records how a run ended so it outlives the process. The request stays so the
  * interface can show it, offer a rerun and let the user dismiss it; it just
