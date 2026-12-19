@@ -24,6 +24,10 @@ onlyBuiltDependencies:
 # is left alone: tsup declares ^0.27 and only uses the build API, and the one
 # open advisory on 0.27 is the development server on Windows.
 overrides:
-  hono: ">=4.13.5 <5"
+  hono: ">=4.13.16 <5"
+  "@hono/node-server": ">=2.1.6 <3"
+  ip-address: ">=10.7.4 <11"
+  "fast-uri@<4": ">=3.1.9 <4"
+  ws: ">=8.23.0 <9"
   qs: ">=6.16.0 <7"
   "nanoid@<4": ">=3.3.18 <4"

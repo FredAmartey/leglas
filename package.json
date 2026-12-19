@@ -23,11 +23,11 @@
   "devDependencies": {
     "@oxlint/plugins": "1.85.0",
     "@types/node": "^26.1.1",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "ajv": "^8.20.0",
     "oxlint": "1.85.0",
     "prettier": "^3.9.8",
     "typescript": "^7.0.2",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   }
 }
