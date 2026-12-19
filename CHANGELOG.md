@@ -12,6 +12,29 @@ Each entry ends with which of the three it reaches.
 
 ### Fixed
 
+- **`leglas watch` waits its turn.** Starting it while another agent was
+  working, in the interface, in another watcher or connected over MCP, could
+  put two agents on your project at once. It now says it is waiting and starts
+  once the other one is done. An agent connected over MCP counts as working
+  until two minutes after it last looked at the queue. The watcher also never
+  runs a request another agent took or you cancelled. Two watchers also take
+  turns when Leglas is closed. (`leglas`)
+
+- **Restarting Leglas no longer starts a second agent.** If a watcher was
+  working when Leglas came back, the interface could run the next request
+  beside it. (`leglas`)
+
+- **`leglas watch` finds your project's Leglas on any port.** It used to
+  assume port 4100, so with two projects open it could report to the wrong
+  one. (`leglas`)
+
+- **An agent connected over MCP reports to your project's Leglas.** With two
+  projects open it could tell the other one it was working, and yours could
+  start a second agent on the same request. (`leglas-mcp`)
+
+- **Stop works from the first moment of a new direction.** A click right as
+  the run appeared was ignored and the agent kept going. (`leglas`)
+
 - **Stopping a share always closes its public link.** Pressing stop while
   the link was being replaced, or replacing it twice in quick succession,
   could leave a tunnel running after the share had ended. (`leglas`)

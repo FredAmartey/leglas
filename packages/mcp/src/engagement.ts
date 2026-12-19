@@ -1,4 +1,8 @@
-import { DEFAULT_PORT, LEGLAS_PREFIX } from "leglas";
+import { randomUUID } from "node:crypto";
+
+import { DEFAULT_PORT, LEGLAS_PREFIX, readServerInfo } from "leglas";
+
+import type { Project } from "./project.js";
 
 const BEAT_MS = 2000;
 
@@ -6,18 +10,16 @@ const ENGAGEMENT_MS = 120_000;
 
 const POST_TIMEOUT_MS = 1000;
 
-function post(watching: boolean): Promise<void> {
-  const port = Number(process.env.LEGLAS_PORT ?? "") || DEFAULT_PORT;
+type Serving = { port: number; cwd: string };
 
-  return fetch(`http://localhost:${port}${LEGLAS_PREFIX}/api/watch`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ watching }),
-    signal: AbortSignal.timeout(POST_TIMEOUT_MS),
-  }).then(
-    () => {},
-    () => {},
-  );
+async function serving(project: Project): Promise<Serving | null> {
+  const located = await project.locate();
+
+  if (!located.ok) return null;
+  const cwd = located.directory;
+  const named = Number(process.env.LEGLAS_PORT ?? "");
+
+  return { port: named || ((await readServerInfo(cwd))?.port ?? DEFAULT_PORT), cwd };
 }
 
 export type Engagement = {
@@ -32,9 +34,34 @@ export type Engagement = {
   stop(): Promise<void>;
 };
 
-export function createEngagement(): Engagement {
+export function createEngagement(project: Project): Engagement {
   let timer: ReturnType<typeof setInterval> | null = null;
   let lastTouch = 0;
+  const host = randomUUID();
+  let found: Promise<Serving | null> | null = null;
+
+  const post = async (watching: boolean): Promise<void> => {
+    try {
+      const known = await (found ??= serving(project));
+
+      if (known === null) {
+        found = null;
+
+        return;
+      }
+
+      const response = await fetch(`http://localhost:${known.port}${LEGLAS_PREFIX}/api/watch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ watching, host, cwd: known.cwd }),
+        signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+      });
+
+      if (!response.ok) found = null;
+    } catch {
+      found = null;
+    }
+  };
 
   const quiet = () => {
     if (timer === null) return;

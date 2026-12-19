@@ -611,8 +611,7 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
   if (!existsSync(join(cwd, REQUESTS_PATH))) return false;
 
   return editQueue(cwd, async ({ requests }, save) => {
-    if (!requests.some((request) => request.id === id && request.status !== "picked-up"))
-      return false;
+    if (!requests.some((request) => request.id === id && request.status === "queued")) return false;
     await save(
       requests.map((request) =>
         request.id === id ? { ...request, status: "picked-up" as const } : request,
@@ -621,6 +620,34 @@ export async function markPickedUp(cwd: string, id: string): Promise<boolean> {
 
     return true;
   });
+}
+
+/** Held by whoever runs an agent on the queue, with or without Leglas open. @public */
+export const AGENT_TURN_PATH = ".leglas/agent.lock";
+
+/**
+ * Takes the project's one agent turn, or null while another process has it. A
+ * turn whose holder died frees itself after ten seconds.
+ * @public
+ */
+export async function takeAgentTurn(cwd: string): Promise<(() => Promise<void>) | null> {
+  const path = join(cwd, AGENT_TURN_PATH);
+  await mkdir(dirname(path), { recursive: true });
+
+  try {
+    const release = await lockfile.lock(path, {
+      lockfilePath: path,
+      realpath: false,
+      stale: 10_000,
+      onCompromised: () => {},
+    });
+
+    return () => release().catch(() => {});
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ELOCKED") return null;
+
+    throw error;
+  }
 }
 
 /**

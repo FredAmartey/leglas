@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
-  DEFAULT_PORT,
   KNOWN_AGENTS,
   LEGLAS_PREFIX,
   PROMPT_TOKEN,
@@ -12,18 +12,23 @@ import {
   markPickedUp,
   readAgentChoice,
   readRequests,
+  readServerInfo,
   removeRequest,
+  takeAgentTurn,
   type PendingRequest,
 } from "@leglas/server";
 
 import { WATCH_PATH, commandFor, nextRequest, parseTemplate, type WatchTemplate } from "./watch.js";
-import { isJsonObject, type JsonValue } from "./json.js";
+import { bodyOf, isJsonObject, type JsonValue } from "./json.js";
+import { findLeglas } from "./running.js";
 
 export type WatchDeps = { log(line: string): void; error(line: string): void };
 
 const POLL_MS = 2000;
 
 const HEARTBEAT_TIMEOUT_MS = 1000;
+
+const WRONG_PROJECT = 409;
 
 type SpawnOutcome = { ok: true; code: number } | { ok: false; error: string };
 
@@ -138,17 +143,65 @@ export async function runWatch(
 
   if (options.run !== undefined) await saveTemplate(options.cwd, options.run).catch(() => {});
 
-  const base = `http://localhost:${options.port ?? DEFAULT_PORT}`;
+  let base: string | null = null;
+  const watcher = randomUUID();
+  let inflight: Promise<void> | null = null;
+  let lastAnswer: "free" | "busy" = "free";
 
-  const heartbeat = async (watching: boolean): Promise<void> => {
+  const withoutLeglas = async (): Promise<"free" | "busy"> => {
+    if (lastAnswer === "free") return "free";
+    const requests = await readRequests(options.cwd);
+
+    return requests.some((request) => request.status === "picked-up") ? "busy" : "free";
+  };
+
+  const movedElsewhere = async (): Promise<boolean> => {
+    if (options.port !== undefined) return false;
+    const recorded = await readServerInfo(options.cwd);
+
+    return recorded !== null && base !== `http://127.0.0.1:${recorded.port}`;
+  };
+
+  const heartbeat = async (watching: boolean): Promise<"free" | "busy"> => {
+    if (base === null) {
+      const found = await findLeglas(options.cwd, options.port ?? null, fetch);
+
+      if (!found.ok) return withoutLeglas();
+      base = found.base;
+    }
+
     try {
-      await fetch(`${base}${LEGLAS_PREFIX}/api/watch`, {
+      const response = await fetch(`${base}${LEGLAS_PREFIX}/api/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching }),
+        body: JSON.stringify({
+          watching,
+          watcher,
+          working: inflight !== null,
+          cwd: options.cwd,
+        }),
         signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
       });
-    } catch {}
+
+      if (!response.ok) base = null;
+
+      if (response.status === WRONG_PROJECT) return "busy";
+
+      const body = await bodyOf(response);
+      lastAnswer = isJsonObject(body) && body.busy === true ? "busy" : "free";
+
+      return lastAnswer;
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") {
+        if (await movedElsewhere()) base = null;
+
+        return "busy";
+      }
+
+      base = null;
+
+      return withoutLeglas();
+    }
   };
 
   if (json) {
@@ -165,11 +218,12 @@ export async function runWatch(
   const failed = new Set<string>();
   let stopped = false;
   let busy = false;
-  let announced = false;
-  let inflight: Promise<void> | null = null;
+  let toldToWait = false;
 
   const handle = async (request: PendingRequest): Promise<void> => {
     const { id, title, intent, target } = request;
+
+    if (!(await markPickedUp(options.cwd, id))) return;
 
     if (json) {
       emit({ event: "started", id, title, intent, target });
@@ -179,8 +233,6 @@ export async function runWatch(
 
       if (target !== null) deps.log(`    ${target}`);
     }
-
-    await markPickedUp(options.cwd, request.id);
 
     const { command, args } = commandFor(template, request.prompt);
     const outcome = await spawnAgent(command, args, options.cwd, json);
@@ -213,24 +265,43 @@ export async function runWatch(
   };
 
   const tick = async (): Promise<void> => {
-    if (stopped) return;
+    if (stopped && inflight === null) return;
 
-    if (announced) {
+    if (busy) {
       void heartbeat(true);
-    } else {
-      await heartbeat(true);
-      announced = true;
+
+      return;
     }
 
-    if (busy) return;
     busy = true;
 
     try {
+      const answer = await heartbeat(true);
       const request = nextRequest(await readRequests(options.cwd), failed);
 
-      if (request !== null && !stopped) {
-        inflight = handle(request);
+      const endTurn =
+        answer === "free" && request !== null ? await takeAgentTurn(options.cwd) : null;
+
+      if (answer === "busy" || (request !== null && endTurn === null)) {
+        if (request !== null && !toldToWait && !json) {
+          deps.log("Another agent is connected to this project. Waiting for it.");
+        }
+
+        toldToWait = request !== null;
+
+        return;
+      }
+
+      toldToWait = false;
+
+      if (request === null || endTurn === null) return;
+
+      inflight = stopped ? null : handle(request);
+
+      try {
         await inflight;
+      } finally {
+        await endTurn();
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -249,11 +320,11 @@ export async function runWatch(
     const stop = () => {
       if (stopped) return;
       stopped = true;
-      clearInterval(timer);
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
       void Promise.resolve(inflight)
         .catch(() => {})
+        .then(() => clearInterval(timer))
         .then(() => heartbeat(false))
         .then(() => {
           if (json) emit({ event: "stopped" });

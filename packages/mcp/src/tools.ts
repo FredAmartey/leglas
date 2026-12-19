@@ -106,7 +106,7 @@ export function registerLeglasTools(
 
   let viewer: RunResult | null = null;
 
-  const engagement = options.engagement ?? createEngagement();
+  const engagement = options.engagement ?? createEngagement(project);
 
   server.registerTool(
     "start",

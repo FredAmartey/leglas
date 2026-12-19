@@ -145,6 +145,7 @@ export {
 } from "./requests/annotations.js";
 
 export {
+  AGENT_TURN_PATH,
   REQUESTS_PATH,
   appendRequest,
   clearRequests,
@@ -156,6 +157,7 @@ export {
   newRequestId,
   readRequests,
   removeRequest,
+  takeAgentTurn,
   targetFor,
 } from "./requests/requests.js";
 

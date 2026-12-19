@@ -1,6 +1,22 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { SERVER_INFO_PATH } from "leglas";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { createEngagement } from "./engagement.js";
+import { createEngagement as createEngagementIn } from "./engagement.js";
+import { fixedProject } from "./project.js";
+
+let directory = "";
+
+const createEngagement = () => createEngagementIn(fixedProject(directory));
+
+function recordServer(port: number): void {
+  const path = join(directory, SERVER_INFO_PATH);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ port, url: `http://localhost:${port}`, pid: 1 }));
+}
 
 let posts: boolean[] = [];
 
@@ -13,6 +29,8 @@ const watch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
 });
 
 beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "leglas-engagement-"));
+  recordServer(4100);
   vi.useFakeTimers();
   vi.stubEnv("LEGLAS_PORT", "");
   vi.stubGlobal("fetch", watch);
@@ -22,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(directory, { recursive: true, force: true });
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -30,10 +49,61 @@ afterEach(() => {
 const beating = () => vi.getTimerCount() > 0;
 
 describe("createEngagement", () => {
-  test("touch starts the beat and says watching at once, to this machine's Leglas", async () => {
+  test("tells the Leglas that serves this project, whichever port it took", async () => {
+    recordServer(4101);
+    await createEngagement().touch();
+    expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4101/leglas/api/watch");
+  });
+
+  test("tries the usual port when the server's record is missing", async () => {
+    rmSync(join(directory, SERVER_INFO_PATH));
+    await createEngagement().touch();
+    expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4100/leglas/api/watch");
+  });
+
+  test("names its project, and looks again when that Leglas serves another one", async () => {
+    const engagement = createEngagement();
+    answer = async () => new Response(null, { status: 409 });
+    await engagement.touch();
+    expect(JSON.parse(String(watch.mock.calls[0]?.[1]?.body)).cwd).toBe(directory);
+
+    answer = async () => new Response(null, { status: 204 });
+    recordServer(4102);
+    await engagement.stop();
+    expect(String(watch.mock.calls.at(-1)?.[0])).toBe("http://localhost:4102/leglas/api/watch");
+  });
+
+  test("keeps its own name apart from another host in the same project", async () => {
+    const engagement = createEngagement();
+    await engagement.touch();
+    await engagement.stop();
+    await createEngagement().touch();
+    const hosts = watch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).host);
+    expect(hosts).toEqual([expect.any(String), hosts[0], expect.any(String)]);
+    expect(hosts[2]).not.toBe(hosts[0]);
+  });
+
+  test("LEGLAS_PORT names the Leglas outright", async () => {
+    vi.stubEnv("LEGLAS_PORT", "4300");
+    await createEngagement().touch();
+    expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4300/leglas/api/watch");
+  });
+
+  test("finds Leglas again after it restarts on another port", async () => {
+    const engagement = createEngagement();
+    await engagement.touch();
+    answer = () => Promise.reject(new Error("server gone"));
+    await vi.advanceTimersByTimeAsync(2000);
+    answer = async () => new Response(null, { status: 204 });
+    recordServer(4102);
+    await engagement.stop();
+    expect(String(watch.mock.calls.at(-1)?.[0])).toBe("http://localhost:4102/leglas/api/watch");
+  });
+
+  test("touch starts the beat and says watching at once", async () => {
     const engagement = createEngagement();
 
-    void engagement.touch();
+    await engagement.touch();
 
     expect(posts).toEqual([true]);
     expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4100/leglas/api/watch");
@@ -59,8 +129,7 @@ describe("createEngagement", () => {
       settled = true;
     });
 
-    await Promise.resolve();
-    expect(posts).toEqual([true]);
+    await vi.waitFor(() => expect(posts).toEqual([true]));
     expect(settled).toBe(false);
     release();
     await first;

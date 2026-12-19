@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import {
 import net from "node:net";
 
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -27,7 +28,13 @@ import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./conf
 import { addLocalPreview } from "./config/local-previews.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
-import { appendRequest, markFailed, readRequests, removeRequest } from "./requests/requests.js";
+import {
+  appendRequest,
+  collectRequests,
+  markFailed,
+  readRequests,
+  removeRequest,
+} from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
 import { startTunnel as startTunnelProcess, type TunnelDeps } from "./share/tunnel.js";
@@ -1866,6 +1873,90 @@ describe("startServer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("refuses a heartbeat from another project", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-beat-"));
+    const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
+
+    const beat = async (from: string) => {
+      const response = await fetch(`${server.url}/leglas/api/watch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ watching: true, cwd: from }),
+      });
+
+      const requests = await fetch(`${server.url}/leglas/api/requests`);
+
+      return [response.status, JSON.parse(await requests.text()).agent.attached];
+    };
+
+    expect(await beat(tmpdir())).toEqual([409, false]);
+    expect(await beat(realpathSync(cwd))).toEqual([200, true]);
+  });
+
+  const beats = async (before: (cwd: string) => Promise<void> = async () => {}) => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-beat-"));
+    await before(cwd);
+    const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
+
+    return {
+      cwd,
+      async beat(body: { [key: string]: string | boolean }) {
+        const response = await fetch(`${server.url}/leglas/api/watch`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cwd, ...body }),
+        });
+
+        const answer: { busy?: boolean } = JSON.parse(await response.text());
+
+        return { status: response.status, busy: answer.busy };
+      },
+    };
+  };
+
+  test("knows its project in any letter case the disk accepts", async ({ skip }) => {
+    const { cwd, beat } = await beats();
+    const shouted = join(dirname(cwd), basename(cwd).toUpperCase());
+    skip(!existsSync(shouted), "this disk tells letter case apart");
+    expect((await beat({ watching: true, cwd: shouted })).status).toBe(200);
+  });
+
+  test("a watcher waits until every host connected over MCP has left", async () => {
+    const { beat } = await beats();
+    await beat({ watching: true, host: "a" });
+    await beat({ watching: true, host: "b" });
+    await beat({ watching: false, host: "b" });
+    expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: true });
+    await beat({ watching: false, host: "a" });
+    expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: false });
+  });
+
+  test("an older client leaving does not end the wait for work Leglas found claimed", async () => {
+    const { beat } = await beats(async (cwd) => {
+      await appendRequest(cwd, {
+        title: "Sign in",
+        url: "/",
+        intent: "make it calmer",
+        target: null,
+        prompt: "make it calmer",
+      });
+      await collectRequests(cwd);
+    });
+
+    await beat({ watching: true });
+    await beat({ watching: false });
+    expect(await beat({ watching: true, watcher: "w" })).toMatchObject({ busy: true });
+  });
+
+  test("a watcher whose agent is running goes before one that reported first", async () => {
+    const { beat } = await beats();
+    await beat({ watching: true, watcher: "idle" });
+    await beat({ watching: true, watcher: "working", working: true });
+    expect(await beat({ watching: true, watcher: "idle" })).toMatchObject({ busy: true });
+    await beat({ watching: false, watcher: "working" });
+    expect(await beat({ watching: true, watcher: "idle" })).toMatchObject({ busy: false });
   });
 
   test("refuses a heartbeat that says nothing about watching", async () => {
