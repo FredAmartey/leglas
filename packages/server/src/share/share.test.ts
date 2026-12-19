@@ -570,6 +570,25 @@ describe("how far a viewer reaches", () => {
     expect(manager.status()?.refused).toEqual(["/api/internal/keys"]);
   });
 
+  test("neither reach forwards a module id that carries code", async () => {
+    for (const reach of ["open", "listed"]) {
+      const { port, cookie, manager } = await startWith({
+        reach,
+        routes: ["/@id/__vite-browser-external:crypto"],
+      });
+
+      const normal = raw(port, "/@id/__vite-browser-external:crypto", cookie);
+      expect(await normal.status).toBe(200);
+
+      for (const suffix of ["?x`", "?x%60", "?x${0}"]) {
+        const carrying = raw(port, `/@id/__vite-browser-external:crypto${suffix}`, cookie);
+        expect(await carrying.status, suffix).toBe(403);
+      }
+
+      await manager.stop();
+    }
+  });
+
   test("a refusal is remembered as what it named, not as it was spelled", async () => {
     const { manager, port, cookie } = await startWith({ reach: "listed", routes: [] });
 
@@ -764,6 +783,42 @@ describe("isDevControlRequest", () => {
     expect(isDevControlRequest("/any/app/route?__debugger__=yes&cmd=resource")).toBe(true);
     expect(isDevControlRequest("/?__debugger__=yes")).toBe(true);
     expect(isDevControlRequest("/?v-hero=table")).toBe(false);
+  });
+
+  test("refuses a Vite module id that carries code, however it is spelled", () => {
+    for (const route of [
+      "/@id/__vite-browser-external:x`",
+      "/@id/__vite-browser-external:crypto?x`",
+      "/@id/__vite-optional-peer-dep:x`:b:c",
+      "/@id/node:x`",
+      "/@id/node:x${0}",
+      "/@id/node:x%60",
+      "/@id/node:x%2560",
+      "/@id/node:x$%7B0%7D",
+      "/@id/node:x%24{0}",
+      "/%40id/node:x%60",
+      "/base/@id/node:x`",
+      "/t=1234567890123@id/node:x`",
+      "/@id/node:x$t=1234567890123{0}",
+      "/@id/node:x%t=1234567890123&60",
+    ]) {
+      expect(isDevControlRequest(route), route).toBe(true);
+    }
+  });
+
+  test("leaves the module ids an app loads alone", () => {
+    for (const route of [
+      "/@id/__vite-browser-external:crypto",
+      "/@id/__vite-browser-external:node:fs/promises?import",
+      "/@id/__x00__react/jsx-dev-runtime?t=1234567890123",
+      "/@id/__x00__virtual:$env/static/public",
+      '/@id/__x00__virtual:$env/x?o={"a":1}',
+      "/@id/@scope/pkg/file.js?v=1a2b3c4d",
+      "/search?q=`code`",
+      '/api/items?where={"price":{"$gt":{"n":5}}}',
+    ]) {
+      expect(isDevControlRequest(route), route).toBe(false);
+    }
   });
 
   test("leaves the app alone, including paths that merely start alike", () => {
