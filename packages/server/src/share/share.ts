@@ -244,7 +244,11 @@ export const VIEWER_DEADLINE_MS = 30_000;
  * Left out on purpose: Metro and Expo's `/open-url` and `/open-stack-frame`
  * (words an app could own; Leglas previews web pages), and the paths an app
  * needs to run, like `/@fs/`, `/@id/`, `/_next/`, `/_nuxt/`, `/_app/` and
- * `/_astro/`.
+ * `/_astro/`. One kind of `/@id/` request is refused: Vite before 6.4.6, 7.3.8,
+ * 8.1.7, 8.2.5 and 8.3.7 writes some ids into a template literal unescaped, so
+ * an id that could end the literal or open `${` in it doesn't pass. The check reads characters, not
+ * module names, because `/@id/node:` ids reach the same code, and it drops `t=`
+ * timestamps because Vite removes them from anywhere in the url.
  * @public
  */
 export const DEV_CONTROL_ROUTES: readonly string[] = [
@@ -327,8 +331,40 @@ function spellings(path: string): string[] {
   return [...seen];
 }
 
-/** Takes the whole url, not the path, because one of these hides in the query. @public */
+const VITE_DECODE_PASSES = 4;
+
+function viteSpellings(url: string): string[] {
+  const forms: string[] = [];
+  let form = url;
+
+  for (let pass = 0; pass < VITE_DECODE_PASSES; pass += 1) {
+    form = form.replace(/\bt=\d{13}&?/g, "");
+    forms.push(form);
+
+    form = form.replace(/%[0-7][0-9a-f]/gi, (escape) =>
+      String.fromCharCode(Number.parseInt(escape.slice(1), 16)),
+    );
+    forms.push(form);
+  }
+
+  return forms;
+}
+
+// External: https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7
+function carriesModuleCode(url: string): boolean {
+  return viteSpellings(url).some((form) => {
+    const at = form.indexOf("/@id/");
+
+    if (at === -1) return false;
+    const id = form.slice(at);
+
+    return id.includes("`") || id.includes("${");
+  });
+}
+
+/** Takes the whole url, not the path, because some of these hide in the query. @public */
 export function isDevControlRequest(url: string): boolean {
+  if (carriesModuleCode(url)) return true;
   const [rawPath = "/", query] = url.split("?", 2);
 
   for (const path of spellings(rawPath)) {

@@ -8,7 +8,7 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
-## Unreleased
+## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed
 
@@ -38,6 +38,15 @@ Each entry ends with which of the three it reaches.
 - **Stopping a share always closes its public link.** Pressing stop while
   the link was being replaced, or replacing it twice in quick succession,
   could leave a tunnel running after the share had ended. (`leglas`)
+
+### Security
+
+- **A share link refuses requests that run code through an older Vite.** Vite
+  before 6.4.6, 7.3.8, 8.1.7, 8.2.5 and 8.3.7 can be made to return code of
+  a visitor's choosing from your dev server's address. Leglas now refuses
+  those requests for anyone on a share link, whichever reach you chose.
+  Update Vite as well: this covers the link, not your own machine.
+  (`leglas`)
 
 ## 1.5.0 (2026-12-13): Live drafts, faster search and undo for Keep
 
