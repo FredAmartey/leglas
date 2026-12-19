@@ -55,10 +55,22 @@ describe("createEngagement", () => {
     expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4101/leglas/api/watch");
   });
 
-  test("says nothing to another project's Leglas when none serves this one", async () => {
+  test("tries the usual port when the server's record is missing", async () => {
     rmSync(join(directory, SERVER_INFO_PATH));
     await createEngagement().touch();
-    expect(posts).toEqual([]);
+    expect(String(watch.mock.calls[0]?.[0])).toBe("http://localhost:4100/leglas/api/watch");
+  });
+
+  test("names its project, and looks again when that Leglas serves another one", async () => {
+    const engagement = createEngagement();
+    answer = async () => new Response(null, { status: 409 });
+    await engagement.touch();
+    expect(JSON.parse(String(watch.mock.calls[0]?.[1]?.body)).cwd).toBe(directory);
+
+    answer = async () => new Response(null, { status: 204 });
+    recordServer(4102);
+    await engagement.stop();
+    expect(String(watch.mock.calls.at(-1)?.[0])).toBe("http://localhost:4102/leglas/api/watch");
   });
 
   test("LEGLAS_PORT names the Leglas outright", async () => {

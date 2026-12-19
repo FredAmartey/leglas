@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -24,6 +25,8 @@ export type WatchDeps = { log(line: string): void; error(line: string): void };
 const POLL_MS = 2000;
 
 const HEARTBEAT_TIMEOUT_MS = 1000;
+
+const WRONG_PROJECT = 409;
 
 type SpawnOutcome = { ok: true; code: number } | { ok: false; error: string };
 
@@ -139,6 +142,7 @@ export async function runWatch(
   if (options.run !== undefined) await saveTemplate(options.cwd, options.run).catch(() => {});
 
   let base: string | null = null;
+  const watcher = randomUUID();
 
   const heartbeat = async (watching: boolean): Promise<"free" | "busy"> => {
     if (base === null) {
@@ -152,17 +156,24 @@ export async function runWatch(
       const response = await fetch(`${base}${LEGLAS_PREFIX}/api/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching }),
+        body: JSON.stringify({ watching, watcher, cwd: options.cwd }),
         signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
       });
+
+      if (response.status === WRONG_PROJECT) {
+        base = null;
+
+        return "busy";
+      }
 
       const body = await bodyOf(response);
 
       return isJsonObject(body) && body.busy === true ? "busy" : "free";
     } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") return "busy";
       base = null;
 
-      return error instanceof Error && error.name === "TimeoutError" ? "busy" : "free";
+      return "free";
     }
   };
 

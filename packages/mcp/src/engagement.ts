@@ -1,4 +1,4 @@
-import { LEGLAS_PREFIX, readServerInfo } from "leglas";
+import { DEFAULT_PORT, LEGLAS_PREFIX, readServerInfo } from "leglas";
 
 import type { Project } from "./project.js";
 
@@ -8,15 +8,16 @@ const ENGAGEMENT_MS = 120_000;
 
 const POST_TIMEOUT_MS = 1000;
 
-async function portServing(project: Project): Promise<number | null> {
-  const named = Number(process.env.LEGLAS_PORT ?? "");
+type Serving = { port: number; cwd: string };
 
-  if (named) return named;
+async function serving(project: Project): Promise<Serving | null> {
   const located = await project.locate();
 
   if (!located.ok) return null;
+  const cwd = located.directory;
+  const named = Number(process.env.LEGLAS_PORT ?? "");
 
-  return (await readServerInfo(located.directory))?.port ?? null;
+  return { port: named || ((await readServerInfo(cwd))?.port ?? DEFAULT_PORT), cwd };
 }
 
 export type Engagement = {
@@ -34,26 +35,28 @@ export type Engagement = {
 export function createEngagement(project: Project): Engagement {
   let timer: ReturnType<typeof setInterval> | null = null;
   let lastTouch = 0;
-  let port: Promise<number | null> | null = null;
+  let found: Promise<Serving | null> | null = null;
 
   const post = async (watching: boolean): Promise<void> => {
     try {
-      const known = await (port ??= portServing(project));
+      const known = await (found ??= serving(project));
 
       if (known === null) {
-        port = null;
+        found = null;
 
         return;
       }
 
-      await fetch(`http://localhost:${known}${LEGLAS_PREFIX}/api/watch`, {
+      const response = await fetch(`http://localhost:${known.port}${LEGLAS_PREFIX}/api/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching }),
+        body: JSON.stringify({ watching, cwd: known.cwd }),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
+
+      if (!response.ok) found = null;
     } catch {
-      port = null;
+      found = null;
     }
   };
 

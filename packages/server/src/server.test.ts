@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -1866,6 +1867,26 @@ describe("startServer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("refuses a heartbeat from another project", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-beat-"));
+    const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
+
+    const beat = async (from: string) => {
+      const response = await fetch(`${server.url}/leglas/api/watch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ watching: true, cwd: from }),
+      });
+
+      const requests = await fetch(`${server.url}/leglas/api/requests`);
+
+      return [response.status, JSON.parse(await requests.text()).agent.attached];
+    };
+
+    expect(await beat(tmpdir())).toEqual([409, false]);
+    expect(await beat(realpathSync(cwd))).toEqual([200, true]);
   });
 
   test("refuses a heartbeat that says nothing about watching", async () => {

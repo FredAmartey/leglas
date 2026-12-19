@@ -1,6 +1,7 @@
 import {
   createReadStream,
   existsSync,
+  realpathSync,
   statSync,
   unwatchFile,
   watch as watchFs,
@@ -475,6 +476,18 @@ function fileStamp(path: string): string | null {
   }
 }
 
+function realDirectory(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+function sameDirectory(left: string, right: string): boolean {
+  return realDirectory(left) === realDirectory(right);
+}
+
 function watchLiveFiles(cwd: string, configPath: string | null, live: LiveHub): LiveFiles {
   const leglasDir = join(cwd, ".leglas");
 
@@ -863,8 +876,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const bootConfigPath = findConfigFile(cwd);
   const bootConfigSnapshot = snapshotConfig(cwd);
 
-  let lastSeen: number | null = null;
-  const externallyAttached = () => lastSeen !== null && Date.now() - lastSeen < ATTACHED_WINDOW_MS;
+  let hostSeen: number | null = null;
+  const watchersSeen = new Map<string, number>();
+  const recent = (at: number | null) => at !== null && Date.now() - at < ATTACHED_WINDOW_MS;
+
+  const firstWatcher = (): string | null => {
+    for (const [id, at] of watchersSeen) {
+      if (recent(at)) return id;
+      watchersSeen.delete(id);
+    }
+
+    return null;
+  };
+
+  const externallyAttached = () => recent(hostSeen) || firstWatcher() !== null;
   let runner: RunningAgent | null = null;
   let generations: Generations | null = null;
 
@@ -2130,8 +2155,23 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Body needs a watching boolean." });
         }
 
-        lastSeen = parsed.watching ? Date.now() : null;
-        sendJson(res, 200, { ok: true, busy: runner?.busy() ?? false });
+        if (isString(parsed.cwd) && !sameDirectory(parsed.cwd, cwd)) {
+          return sendJson(res, 409, { ok: false, error: "This Leglas serves another project." });
+        }
+
+        const watcher = isString(parsed.watcher) ? parsed.watcher : null;
+        firstWatcher();
+
+        if (watcher === null) hostSeen = parsed.watching ? Date.now() : null;
+        else if (parsed.watching) watchersSeen.set(watcher, Date.now());
+        else watchersSeen.delete(watcher);
+
+        sendJson(res, 200, {
+          ok: true,
+          busy:
+            (runner?.busy() ?? false) ||
+            (watcher !== null && (recent(hostSeen) || firstWatcher() !== watcher)),
+        });
       });
     }
 
@@ -2593,9 +2633,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   options.updates?.setPort(port);
   const liveFiles = watchLiveFiles(cwd, bootConfigPath, live);
   liveHealth = watchHealth(target, live, healthProbeMs);
+  const waiting = await readRequests(cwd).catch(() => []);
+
+  if (waiting.some((request) => request.status === "picked-up")) hostSeen = Date.now();
+
   await pruneCaptures(
     cwd,
-    (await readRequests(cwd).catch(() => [])).map((request) => request.id),
+    waiting.map((request) => request.id),
   ).catch(() => {});
   await writeServerInfo(cwd, {
     port,
