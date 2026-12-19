@@ -73,6 +73,16 @@ describe("createEngagement", () => {
     expect(String(watch.mock.calls.at(-1)?.[0])).toBe("http://localhost:4102/leglas/api/watch");
   });
 
+  test("keeps its own name apart from another host in the same project", async () => {
+    const engagement = createEngagement();
+    await engagement.touch();
+    await engagement.stop();
+    await createEngagement().touch();
+    const hosts = watch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).host);
+    expect(hosts).toEqual([expect.any(String), hosts[0], expect.any(String)]);
+    expect(hosts[2]).not.toBe(hosts[0]);
+  });
+
   test("LEGLAS_PORT names the Leglas outright", async () => {
     vi.stubEnv("LEGLAS_PORT", "4300");
     await createEngagement().touch();

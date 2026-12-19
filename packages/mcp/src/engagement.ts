@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { DEFAULT_PORT, LEGLAS_PREFIX, readServerInfo } from "leglas";
 
 import type { Project } from "./project.js";
@@ -35,6 +37,7 @@ export type Engagement = {
 export function createEngagement(project: Project): Engagement {
   let timer: ReturnType<typeof setInterval> | null = null;
   let lastTouch = 0;
+  const host = randomUUID();
   let found: Promise<Serving | null> | null = null;
 
   const post = async (watching: boolean): Promise<void> => {
@@ -50,7 +53,7 @@ export function createEngagement(project: Project): Engagement {
       const response = await fetch(`http://localhost:${known.port}${LEGLAS_PREFIX}/api/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching, cwd: known.cwd }),
+        body: JSON.stringify({ watching, host, cwd: known.cwd }),
         signal: AbortSignal.timeout(POST_TIMEOUT_MS),
       });
 

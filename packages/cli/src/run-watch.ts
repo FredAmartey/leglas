@@ -12,6 +12,7 @@ import {
   markPickedUp,
   readAgentChoice,
   readRequests,
+  readServerInfo,
   removeRequest,
   type PendingRequest,
 } from "@leglas/server";
@@ -143,12 +144,28 @@ export async function runWatch(
 
   let base: string | null = null;
   const watcher = randomUUID();
+  let inflight: Promise<void> | null = null;
+  let lastAnswer: "free" | "busy" = "free";
+
+  const withoutLeglas = async (): Promise<"free" | "busy"> => {
+    if (lastAnswer === "free") return "free";
+    const requests = await readRequests(options.cwd);
+
+    return requests.some((request) => request.status === "picked-up") ? "busy" : "free";
+  };
+
+  const movedElsewhere = async (): Promise<boolean> => {
+    if (options.port !== undefined) return false;
+    const recorded = await readServerInfo(options.cwd);
+
+    return recorded !== null && base !== `http://127.0.0.1:${recorded.port}`;
+  };
 
   const heartbeat = async (watching: boolean): Promise<"free" | "busy"> => {
     if (base === null) {
       const found = await findLeglas(options.cwd, options.port ?? null, fetch);
 
-      if (!found.ok) return "free";
+      if (!found.ok) return withoutLeglas();
       base = found.base;
     }
 
@@ -156,24 +173,33 @@ export async function runWatch(
       const response = await fetch(`${base}${LEGLAS_PREFIX}/api/watch`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching, watcher, cwd: options.cwd }),
+        body: JSON.stringify({
+          watching,
+          watcher,
+          working: inflight !== null,
+          cwd: options.cwd,
+        }),
         signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
       });
 
-      if (response.status === WRONG_PROJECT) {
-        base = null;
+      if (!response.ok) base = null;
+
+      if (response.status === WRONG_PROJECT) return "busy";
+
+      const body = await bodyOf(response);
+      lastAnswer = isJsonObject(body) && body.busy === true ? "busy" : "free";
+
+      return lastAnswer;
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") {
+        if (await movedElsewhere()) base = null;
 
         return "busy";
       }
 
-      const body = await bodyOf(response);
-
-      return isJsonObject(body) && body.busy === true ? "busy" : "free";
-    } catch (error) {
-      if (error instanceof Error && error.name === "TimeoutError") return "busy";
       base = null;
 
-      return "free";
+      return withoutLeglas();
     }
   };
 
@@ -191,7 +217,7 @@ export async function runWatch(
   const failed = new Set<string>();
   let stopped = false;
   let busy = false;
-  let inflight: Promise<void> | null = null;
+  let toldToWait = false;
 
   const handle = async (request: PendingRequest): Promise<void> => {
     const { id, title, intent, target } = request;
@@ -238,7 +264,7 @@ export async function runWatch(
   };
 
   const tick = async (): Promise<void> => {
-    if (stopped) return;
+    if (stopped && inflight === null) return;
 
     if (busy) {
       void heartbeat(true);
@@ -249,9 +275,20 @@ export async function runWatch(
     busy = true;
 
     try {
-      if ((await heartbeat(true)) === "busy") return;
-
+      const turn = await heartbeat(true);
       const request = nextRequest(await readRequests(options.cwd), failed);
+
+      if (turn === "busy") {
+        if (request !== null && !toldToWait && !json) {
+          deps.log("Another agent is connected to this project. Waiting for it.");
+        }
+
+        toldToWait = request !== null;
+
+        return;
+      }
+
+      toldToWait = false;
 
       if (request !== null && !stopped) {
         inflight = handle(request);
@@ -274,11 +311,11 @@ export async function runWatch(
     const stop = () => {
       if (stopped) return;
       stopped = true;
-      clearInterval(timer);
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
       void Promise.resolve(inflight)
         .catch(() => {})
+        .then(() => clearInterval(timer))
         .then(() => heartbeat(false))
         .then(() => {
           if (json) emit({ event: "stopped" });

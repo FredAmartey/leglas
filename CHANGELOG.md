@@ -14,8 +14,10 @@ Each entry ends with which of the three it reaches.
 
 - **`leglas watch` waits its turn.** Starting it while another agent was
   working, in the interface, in another watcher or connected over MCP, could
-  put two agents on your project at once. It now waits for the other one, and
-  never runs a request another agent took or you cancelled. (`leglas`)
+  put two agents on your project at once. It now says it is waiting and starts
+  once the other one is done. An agent connected over MCP counts as working
+  until two minutes after it last looked at the queue. The watcher also never
+  runs a request another agent took or you cancelled. (`leglas`)
 
 - **Restarting Leglas no longer starts a second agent.** If a watcher was
   working when Leglas came back, the interface could run the next request

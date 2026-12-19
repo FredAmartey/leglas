@@ -8,12 +8,13 @@ import {
   rmdirSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  SERVER_INFO_PATH,
   appendRequest,
   readRequests,
   saveAgentChoice,
@@ -21,7 +22,7 @@ import {
   type RunningServer,
 } from "@leglas/server";
 
-import { isString, type JsonValue } from "./json.js";
+import type { JsonValue } from "./json.js";
 import { runWatch } from "./run-watch.js";
 
 const DEAD_PORT = 4399;
@@ -49,6 +50,14 @@ function deps() {
 function writeWatchConfig(root: string, config: { [key: string]: JsonValue }): void {
   mkdirSync(join(root, ".leglas"), { recursive: true });
   writeFileSync(join(root, ".leglas/watch.json"), `${JSON.stringify(config, null, 2)}\n`);
+}
+
+function portOf(server: Server): number {
+  const address = server.address();
+
+  if (!(address instanceof Object)) throw new Error("Expected a listening TCP server.");
+
+  return address.port;
 }
 
 const EVENTUALLY_MS = 15_000;
@@ -541,10 +550,7 @@ describe("runWatch beside a running Leglas", () => {
     });
 
     await once(server.listen(0, "127.0.0.1"), "listening");
-    const address = server.address();
-
-    if (address === null || isString(address)) throw new Error("no port");
-    const { port } = address;
+    const port = portOf(server);
     await appendRequest(root, input);
     const stop = watch(root, agent.command("watcher"), port);
     await until(() => beats > 1);
@@ -553,6 +559,84 @@ describe("runWatch beside a running Leglas", () => {
     await stop();
     server.closeAllConnections();
     server.close();
+  }, 30_000);
+
+  test.each([
+    ["stops answering", () => {}],
+    ["is not Leglas", (response: ServerResponse) => response.writeHead(404).end("<html>")],
+  ])("moves to this project's Leglas when the one it found %s", async (_, answerBeat) => {
+    const root = cwd();
+
+    const impostor = createServer((request, response) => {
+      if (request.url?.endsWith("/api/watch") === true) answerBeat(response);
+      else response.end(JSON.stringify({ cwd: root }));
+    });
+
+    await once(impostor.listen(0, "127.0.0.1"), "listening");
+    const port = portOf(impostor);
+    mkdirSync(join(root, ".leglas"), { recursive: true });
+    writeFileSync(
+      join(root, SERVER_INFO_PATH),
+      JSON.stringify({ port, url: `http://localhost:${port}`, pid: 1 }),
+    );
+    const beaten = once(impostor, "request");
+    const stop = watch(root, "agent {prompt}", undefined);
+    await beaten;
+    await settle(500);
+    const server = await serve(root);
+    await until(() => attached(server));
+    await stop();
+    impostor.closeAllConnections();
+    impostor.close();
+  });
+
+  test("keeps waiting for the other watcher's agent when Leglas closes", async () => {
+    const root = cwd();
+    const agent = heldAgent(root);
+    const server = await serve(root);
+    await appendRequest(root, input);
+    const stopFirst = watch(root, agent.command("first"), undefined);
+    await until(() => agent.events().length === 1);
+    await appendRequest(root, { ...input, title: "Ledger" });
+    const waiting = new AbortController();
+    const d = deps();
+
+    const second = runWatch(
+      {
+        run: agent.command("second"),
+        port: undefined,
+        cwd: root,
+        signal: waiting.signal,
+      },
+      d,
+    );
+
+    await until(() => d.lines.some((line) => line.includes("Waiting")));
+    await server.close();
+    await settle(SEVERAL_BEATS_MS);
+    expect(agent.events()).toEqual(["start first"]);
+
+    agent.release("first");
+    agent.release("second");
+    await until(async () => (await readRequests(root)).length === 0);
+    waiting.abort();
+    await Promise.all([stopFirst(), second]);
+  }, 30_000);
+
+  test("holds its place until its agent has finished, also once told to stop", async () => {
+    const root = cwd();
+    const agent = heldAgent(root);
+    const server = await serve(root);
+    await appendRequest(root, input);
+    const stop = watch(root, agent.command("watcher"), server.port);
+    await until(() => agent.events().length === 1);
+    const stopping = stop();
+    await settle(7_000);
+    expect(await attached(server)).toBe(true);
+
+    agent.release("watcher");
+    await stopping;
+    expect(await attached(server)).toBe(false);
   }, 30_000);
 
   test("finds this project's Leglas on whatever port it took", async () => {

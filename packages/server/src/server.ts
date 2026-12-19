@@ -130,6 +130,8 @@ const REFERENCE_MAX_BYTES = 10_000_000;
 
 const ATTACHED_WINDOW_MS = 6000;
 
+const UNNAMED_HOST = "";
+
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -478,7 +480,7 @@ function fileStamp(path: string): string | null {
 
 function realDirectory(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return path;
   }
@@ -876,20 +878,25 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const bootConfigPath = findConfigFile(cwd);
   const bootConfigSnapshot = snapshotConfig(cwd);
 
-  let hostSeen: number | null = null;
-  const watchersSeen = new Map<string, number>();
-  const recent = (at: number | null) => at !== null && Date.now() - at < ATTACHED_WINDOW_MS;
+  const hostsSeen = new Map<string, { at: number }>();
+  const watchersSeen = new Map<string, { at: number; working: boolean }>();
 
-  const firstWatcher = (): string | null => {
-    for (const [id, at] of watchersSeen) {
-      if (recent(at)) return id;
-      watchersSeen.delete(id);
+  const present = <T extends { at: number }>(seen: Map<string, T>): [string, T][] => {
+    for (const [id, { at }] of seen) {
+      if (Date.now() - at >= ATTACHED_WINDOW_MS) seen.delete(id);
     }
 
-    return null;
+    return [...seen];
   };
 
-  const externallyAttached = () => recent(hostSeen) || firstWatcher() !== null;
+  const watcherInTurn = (): string | null => {
+    const watchers = present(watchersSeen);
+
+    return (watchers.find(([, { working }]) => working) ?? watchers[0])?.[0] ?? null;
+  };
+
+  const hostAttached = () => present(hostsSeen).length > 0;
+  const externallyAttached = () => hostAttached() || watcherInTurn() !== null;
   let runner: RunningAgent | null = null;
   let generations: Generations | null = null;
 
@@ -2160,17 +2167,21 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         }
 
         const watcher = isString(parsed.watcher) ? parsed.watcher : null;
-        firstWatcher();
+        const host = isString(parsed.host) ? parsed.host : UNNAMED_HOST;
+        const at = Date.now();
+        present(watchersSeen);
 
-        if (watcher === null) hostSeen = parsed.watching ? Date.now() : null;
-        else if (parsed.watching) watchersSeen.set(watcher, Date.now());
-        else watchersSeen.delete(watcher);
+        if (watcher !== null) {
+          if (parsed.watching) watchersSeen.set(watcher, { at, working: parsed.working === true });
+          else watchersSeen.delete(watcher);
+        } else if (parsed.watching) hostsSeen.set(host, { at });
+        else hostsSeen.delete(host);
 
         sendJson(res, 200, {
           ok: true,
           busy:
             (runner?.busy() ?? false) ||
-            (watcher !== null && (recent(hostSeen) || firstWatcher() !== watcher)),
+            (watcher !== null && (hostAttached() || watcherInTurn() !== watcher)),
         });
       });
     }
@@ -2635,7 +2646,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   liveHealth = watchHealth(target, live, healthProbeMs);
   const waiting = await readRequests(cwd).catch(() => []);
 
-  if (waiting.some((request) => request.status === "picked-up")) hostSeen = Date.now();
+  if (waiting.some((request) => request.status === "picked-up")) {
+    hostsSeen.set(UNNAMED_HOST, { at: Date.now() });
+  }
 
   await pruneCaptures(
     cwd,
