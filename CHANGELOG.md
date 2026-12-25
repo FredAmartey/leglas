@@ -19,6 +19,9 @@ Each entry ends with which of the three it reaches.
 
 ### Fixed
 
+- **Two watchers no longer stall after the first request.** The first
+  `leglas watch` keeps working while the second waits its turn. (`leglas`)
+
 - **Parallel saves spend less time waiting.** When one Leglas process adds
   directions or queues requests at once, writes to the same file take turns
   in the order they reach the file queue. Each writer can start as soon as
