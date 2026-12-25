@@ -554,6 +554,29 @@ describe("startServer", () => {
     expect(second).toEqual(first);
   });
 
+  test("keeps a long request intact across UTF-8 boundaries", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-request-api-"));
+
+    const server = await start({
+      config: configFor(await startOrigin(), [{ title: "Aurora", url: "/" }]),
+      port: 0,
+      cwd,
+    });
+
+    const intent = "é東京🌊".repeat(20_000);
+
+    const posted = await fetch(`${server.url}/leglas/api/request`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Aurora", intent }),
+    });
+
+    expect(posted.status).toBe(200);
+    const [queued] = await readRequests(cwd);
+
+    expect(queued?.intent).toBe(intent);
+  });
+
   test("uploads a PNG reference with its measured dimensions", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-reference-upload-"));
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
@@ -3700,31 +3723,19 @@ describe("a body that is not an object", () => {
       }
     }
 
-    const readers =
-      (source.match(/req\.on\("data"/g) ?? []).length -
-      2 +
-      (source.match(/readShareBody\(req,/g) ?? []).length +
-      (source.match(/readGenerationBody\(req,/g) ?? []).length;
-
-    const takesNothing = new Set(
-      Object.entries(NOT_A_JSON_OBJECT)
-        .filter(([, why]) => why === "takes nothing at all")
-        .map(([route]) => route),
-    );
+    const jsonRoutes = found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    const readers = source.match(/return (?:void )?\w+\(req, res, (?:async )?\(/g) ?? [];
 
     expect(
       Object.keys(NOT_A_JSON_OBJECT).filter((route) => !found.includes(route)),
       "a stale exemption",
     ).toEqual([]);
-    expect(
-      found.filter((route) => !takesNothing.has(route)),
-      "a body reader the scan cannot see",
-    ).toHaveLength(readers);
+    expect(jsonRoutes, "a body reader the scan cannot see").toHaveLength(readers.length);
 
     source = source.replace(single, "").replace(grouped, "");
     expect(source.match(/req\.method === "POST"/g), "a POST route the scan cannot read").toBeNull();
 
-    return found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    return jsonRoutes;
   };
 
   test("is refused by every route that takes one, and none of them fall over", async () => {

@@ -385,6 +385,22 @@ function jsonBody(body: string): JsonRecord | null {
   }
 }
 
+function readJsonBody(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  run: (body: JsonRecord) => void | Promise<void>,
+): void {
+  let body = "";
+  req.setEncoding("utf8");
+  req.on("data", (chunk: string) => (body += chunk));
+  req.once("end", () => {
+    const parsed = jsonBody(body);
+
+    if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
+    void run(parsed);
+  });
+}
+
 function requestIntent(value: JsonValue | undefined): string | null {
   if (value === null || value === undefined) return "";
 
@@ -1024,12 +1040,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     res: http.ServerResponse,
     run: (body: JsonRecord) => ShareResult | Promise<ShareResult> | undefined,
   ): void => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const parsed = jsonBody(body);
-
-      if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
+    readJsonBody(req, res, (parsed) => {
       void Promise.resolve(run(parsed)).then((result) => {
         if (result === undefined) {
           return sendJson(res, 500, { ok: false, error: "Sharing is not available." });
@@ -1051,13 +1062,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return sendJson(res, 400, { ok: false, error: "A generation request must be JSON." });
     }
 
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const parsed = jsonBody(body);
-
-      if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-
+    readJsonBody(req, res, (parsed) => {
       if (generations === null)
         return sendJson(res, 503, { ok: false, error: "Leglas is still starting." });
       void run(parsed, generations);
@@ -1294,14 +1299,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       }
 
       if (!hasJsonBody(req)) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
 
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isString(parsed.version) || parsed.version.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs a version." });
         }
@@ -1353,16 +1352,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Share details must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (
           parsed.discoverAssets === true &&
           parsed.reach === "listed" &&
@@ -1440,26 +1430,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Share details must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
-        const result = await shares?.update(parsed);
-
-        if (result === undefined) {
-          return sendJson(res, 500, { ok: false, error: "Sharing is not available." });
-        }
-
-        return result.ok
-          ? sendJson(res, 200, result)
-          : sendJson(res, result.status, { ok: false, error: result.error });
-      });
+      return readShareBody(req, res, (body) => shares?.update(body));
     }
 
     if (!context.remote && path === `${LEGLAS_PREFIX}/api/share/grants` && req.method === "POST") {
@@ -1547,16 +1518,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/start` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs a direction title." });
         }
@@ -1595,16 +1557,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/delete` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         const titles = parsed.titles;
 
         if (
@@ -1721,16 +1674,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/request` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (parsed.mode !== undefined && parsed.mode !== "variant" && parsed.mode !== "replace") {
           return sendJson(res, 400, {
             ok: false,
@@ -1959,16 +1903,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Capture must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title === "") {
           return sendJson(res, 400, { ok: false, error: "Capture needs a direction title." });
         }
@@ -2124,16 +2059,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Agent choice must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isKnownAgent(parsed.agent) && parsed.agent !== "custom") {
           return sendJson(res, 400, { ok: false, error: "Body needs a known agent." });
         }
@@ -2204,16 +2130,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/watch` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isBoolean(parsed.watching)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a watching boolean." });
         }
@@ -2290,16 +2207,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 200, { ok: true, cancelled: runner?.cancel() ?? false });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (parsed.id !== undefined && !isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "The request id must be a string." });
         }
@@ -2313,16 +2221,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Retry must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a request id." });
         }
@@ -2403,16 +2302,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "A note must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "A note needs a direction." });
         }
@@ -2442,16 +2332,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "A note must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id) || parsed.id === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs the note to reword." });
         }
@@ -2479,16 +2360,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Delete must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         const ids = Array.isArray(parsed.ids)
           ? parsed.ids.filter((entry): entry is string => isString(entry))
           : [];
@@ -2510,16 +2382,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Dismiss must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a request id." });
         }
@@ -2552,16 +2415,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/renames` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isJsonRecord(parsed.renames) && !Array.isArray(parsed.renames)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a renames object." });
         }
