@@ -8,7 +8,7 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
-## Unreleased
+## 1.5.2 (2026-12-25): Faster saves and repeat visits
 
 ### Changed
 
