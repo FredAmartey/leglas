@@ -7,7 +7,13 @@ import { PassThrough } from "node:stream";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { detectTunnels, startTunnel, type TunnelDeps, type TunnelState } from "./tunnel.js";
+import {
+  detectTunnels,
+  startTunnel,
+  type TunnelDeps,
+  type TunnelProviderId,
+  type TunnelState,
+} from "./tunnel.js";
 
 class FakeChild extends ChildProcess {
   readonly stdout = new PassThrough();
@@ -23,7 +29,13 @@ class FakeChild extends ChildProcess {
   }
 }
 
-function spawnHarness(closeOnSignal = true) {
+function startTestTunnel(
+  provider: TunnelProviderId,
+  port: number,
+  deps: Pick<TunnelDeps, "probe" | "probeDeadlineMs" | "urlDeadlineMs">,
+  closeOnSignal = true,
+) {
+  const states: TunnelState[] = [];
   const children: FakeChild[] = [];
 
   const spawn = vi.fn<NonNullable<TunnelDeps["spawn"]>>(() => {
@@ -33,7 +45,12 @@ function spawnHarness(closeOnSignal = true) {
     return child;
   });
 
-  return { children, spawn };
+  const tunnel = startTunnel(
+    { provider, port, entryPath: "/leglas/s/token", onState: (state) => states.push(state) },
+    { spawn, ...deps },
+  );
+
+  return { children, spawn, states, tunnel };
 }
 
 afterEach(() => {
@@ -42,21 +59,11 @@ afterEach(() => {
 
 describe("startTunnel", () => {
   test("reads a cloudflared URL from stderr and becomes ready after the probe", async () => {
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
     const probe = vi.fn(async () => true);
 
-    const tunnel = startTunnel(
-      {
-        provider: "cloudflared",
-        port: 4321,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe },
-    );
+    const { children, spawn, states, tunnel } = startTestTunnel("cloudflared", 4321, { probe });
 
-    spawned.children[0]?.stderr.write("| https://example-share.trycloudflare.com |\n");
+    children[0]?.stderr.write("| https://example-share.trycloudflare.com |\n");
     await vi.waitFor(() => expect(states.at(-1)?.status).toBe("ready"));
 
     expect(states).toEqual([
@@ -73,7 +80,7 @@ describe("startTunnel", () => {
       },
     ]);
     expect(probe).toHaveBeenCalledWith("https://example-share.trycloudflare.com");
-    expect(spawned.spawn).toHaveBeenCalledWith(
+    expect(spawn).toHaveBeenCalledWith(
       "cloudflared",
       ["tunnel", "--url", "http://127.0.0.1:4321", "--no-autoupdate"],
       expect.objectContaining({
@@ -86,20 +93,11 @@ describe("startTunnel", () => {
   });
 
   test("reads ngrok's JSON line and accepts its https fallback", async () => {
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
+    const { children, spawn, states, tunnel } = startTestTunnel("ngrok", 4322, {
+      probe: async () => true,
+    });
 
-    const tunnel = startTunnel(
-      {
-        provider: "ngrok",
-        port: 4322,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe: async () => true },
-    );
-
-    spawned.children[0]?.stdout.write(
+    children[0]?.stdout.write(
       `${JSON.stringify({ msg: "started tunnel", url: "https://share.example.test" })}\n`,
     );
     await vi.waitFor(() => expect(states.at(-1)?.status).toBe("ready"));
@@ -114,7 +112,7 @@ describe("startTunnel", () => {
       provider: "ngrok",
       url: "https://share.example.test",
     });
-    expect(spawned.spawn).toHaveBeenCalledWith(
+    expect(spawn).toHaveBeenCalledWith(
       "ngrok",
       ["http", "4322", "--log", "stdout", "--log-format", "json"],
       expect.any(Object),
@@ -124,20 +122,13 @@ describe("startTunnel", () => {
 
   test("fails when no URL arrives before the deadline", async () => {
     vi.useFakeTimers();
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
 
-    const tunnel = startTunnel(
-      {
-        provider: "cloudflared",
-        port: 4323,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe: async () => false, urlDeadlineMs: 10 },
-    );
+    const { children, states, tunnel } = startTestTunnel("cloudflared", 4323, {
+      probe: async () => false,
+      urlDeadlineMs: 10,
+    });
 
-    spawned.children[0]?.stderr.write("waiting for an edge\n");
+    children[0]?.stderr.write("waiting for an edge\n");
 
     await vi.advanceTimersByTimeAsync(10);
     expect(states.at(-1)).toEqual({
@@ -149,21 +140,12 @@ describe("startTunnel", () => {
   });
 
   test("fails when the process exits before reporting a URL", async () => {
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
+    const { children, states, tunnel } = startTestTunnel("ngrok", 4324, {
+      probe: async () => false,
+    });
 
-    const tunnel = startTunnel(
-      {
-        provider: "ngrok",
-        port: 4324,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe: async () => false },
-    );
-
-    spawned.children[0]?.stdout.write("authentication failed\n");
-    spawned.children[0]?.emit("exit", 1, null);
+    children[0]?.stdout.write("authentication failed\n");
+    children[0]?.emit("exit", 1, null);
 
     expect(states.at(-1)).toEqual({
       status: "failed",
@@ -175,22 +157,15 @@ describe("startTunnel", () => {
 
   test("says the link is slow past the probe deadline and keeps asking until it answers", async () => {
     vi.useFakeTimers();
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
     let answering = false;
     const probe = vi.fn(async () => answering);
 
-    const tunnel = startTunnel(
-      {
-        provider: "cloudflared",
-        port: 4325,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe, probeDeadlineMs: 10 },
-    );
+    const { children, states, tunnel } = startTestTunnel("cloudflared", 4325, {
+      probe,
+      probeDeadlineMs: 10,
+    });
 
-    spawned.children[0]?.stderr.write("https://example-share.trycloudflare.com\n");
+    children[0]?.stderr.write("https://example-share.trycloudflare.com\n");
 
     await vi.advanceTimersByTimeAsync(10);
     expect(states.at(-1)).toEqual({
@@ -215,23 +190,13 @@ describe("startTunnel", () => {
 
   test("settle reports the link ready on outside evidence and stops asking", async () => {
     vi.useFakeTimers();
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
     const probe = vi.fn(async () => false);
 
-    const tunnel = startTunnel(
-      {
-        provider: "cloudflared",
-        port: 4327,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe },
-    );
+    const { children, states, tunnel } = startTestTunnel("cloudflared", 4327, { probe });
 
     tunnel.settle();
     expect(states.at(-1)?.status).toBe("starting");
-    spawned.children[0]?.stderr.write("https://example-share.trycloudflare.com\n");
+    children[0]?.stderr.write("https://example-share.trycloudflare.com\n");
     await vi.advanceTimersByTimeAsync(0);
     tunnel.settle();
     expect(states.at(-1)).toEqual({
@@ -246,20 +211,11 @@ describe("startTunnel", () => {
   });
 
   test("never takes cloudflared's API host for the link", async () => {
-    const spawned = spawnHarness();
-    const states: TunnelState[] = [];
+    const { children, states, tunnel } = startTestTunnel("cloudflared", 4328, {
+      probe: async () => true,
+    });
 
-    const tunnel = startTunnel(
-      {
-        provider: "cloudflared",
-        port: 4328,
-        entryPath: "/leglas/s/token",
-        onState: (state) => states.push(state),
-      },
-      { spawn: spawned.spawn, probe: async () => true },
-    );
-
-    spawned.children[0]?.stderr.write(
+    children[0]?.stderr.write(
       'ERR Post "https://api.trycloudflare.com/tunnel": dial tcp: lookup failed\n',
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -269,22 +225,18 @@ describe("startTunnel", () => {
 
   test("stop sends SIGTERM, escalates and resolves on its own deadline", async () => {
     vi.useFakeTimers();
-    const spawned = spawnHarness(false);
 
-    const tunnel = startTunnel(
-      {
-        provider: "ngrok",
-        port: 4326,
-        entryPath: "/leglas/s/token",
-        onState: () => {},
-      },
-      { spawn: spawned.spawn, probe: async () => false },
+    const { children, tunnel } = startTestTunnel(
+      "ngrok",
+      4326,
+      { probe: async () => false },
+      false,
     );
 
     const stopped = tunnel.stop();
-    expect(spawned.children[0]?.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(children[0]?.kill).toHaveBeenCalledWith("SIGTERM");
     await vi.advanceTimersByTimeAsync(3000);
-    expect(spawned.children[0]?.kill).toHaveBeenCalledWith("SIGKILL");
+    expect(children[0]?.kill).toHaveBeenCalledWith("SIGKILL");
     await vi.advanceTimersByTimeAsync(2000);
     await expect(stopped).resolves.toBeUndefined();
   });
