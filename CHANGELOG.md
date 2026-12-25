@@ -12,6 +12,10 @@ Each entry ends with which of the three it reaches.
 
 ### Fixed
 
+- **Two previews can use the same branch.** Opening or stopping one
+  leaves the other checkout alone. After a crash, follow the
+  [cleanup steps](docs/configuration.md#comparing-branches). (`leglas`)
+
 - **Leglas leaves broken watch settings alone.** If picking an agent fails
   or `watch --run` only remembers the command for one session, check that
   `.leglas/watch.json` contains a valid JSON object and try again. (`leglas`)
