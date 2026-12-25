@@ -316,6 +316,47 @@ describe("runWatch", () => {
 });
 
 describe("leglas watch --json, as a process", () => {
+  test("--run works for this session without replacing broken watch settings", async () => {
+    const root = cwd();
+    const path = join(root, ".leglas/watch.json");
+    const contents = '{"agent":"claude","efforts":{"claude":"high"},}\n';
+    const run = "fixture {prompt}";
+    mkdirSync(join(root, ".leglas"));
+    writeFileSync(path, contents);
+
+    const child = spawn(
+      process.execPath,
+      [join(import.meta.dirname, "../dist/bin.js"), "watch", "--port", "1", "--json", "--run", run],
+      { cwd: root },
+    );
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    const closed = once(child, "close");
+
+    try {
+      await until(() => stdout.includes("\n") || child.exitCode !== null);
+    } finally {
+      child.kill("SIGTERM");
+    }
+
+    expect((await closed)[0]).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(contents);
+    expect(stderr).toContain("watch.json");
+
+    const events = stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    expect(events).toEqual([
+      { event: "watching", command: run, agent: null },
+      { event: "stopped" },
+    ]);
+  });
+
   test("stdout is JSON lines while the agent's output goes to stderr", async () => {
     const root = cwd();
     await appendRequest(root, input);

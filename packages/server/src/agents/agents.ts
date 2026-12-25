@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { constants, readdirSync, realpathSync } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { types } from "node:util";
 
 import { WATCH_PATH } from "./agent-command.js";
 import type { RetryNotice } from "./failure.js";
@@ -706,14 +707,19 @@ async function readWatchConfig(cwd: string): Promise<JsonRecord> {
   try {
     const parsed = parseJson(await readFile(join(cwd, WATCH_PATH), "utf8"));
 
-    return record(parsed) ?? {};
-  } catch {
-    return {};
+    if (isJsonRecord(parsed)) return parsed;
+  } catch (error) {
+    if (types.isNativeError(error) && "code" in error && error.code === "ENOENT") return {};
+    throw new Error(`Check that ${WATCH_PATH} is readable and contains a JSON object.`, {
+      cause: error,
+    });
   }
+
+  throw new Error(`${WATCH_PATH} must contain a JSON object.`);
 }
 
 export async function readAgentChoice(cwd: string): Promise<SavedAgentChoice> {
-  const config = await readWatchConfig(cwd);
+  const config = await readWatchConfig(cwd).catch((): JsonRecord => ({}));
   const agent = isAgentChoice(config.agent) ? config.agent : null;
   const efforts = record(config.efforts);
 
@@ -744,6 +750,16 @@ export async function saveAgentChoice(cwd: string, choice: AgentChoiceInput): Pr
 
   if (choice.run !== undefined) config.run = choice.run;
 
+  await writeWatchConfig(cwd, config);
+}
+
+export async function saveWatchTemplate(cwd: string, run: string): Promise<void> {
+  const config = await readWatchConfig(cwd);
+  config.run = run;
+  await writeWatchConfig(cwd, config);
+}
+
+async function writeWatchConfig(cwd: string, config: JsonRecord): Promise<void> {
   const path = join(cwd, WATCH_PATH);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");

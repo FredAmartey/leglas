@@ -22,6 +22,7 @@ export {
   readAgentChoice,
   retryFrom,
   saveAgentChoice,
+  saveWatchTemplate,
 } from "./agents/agents.js";
 
 export type {
