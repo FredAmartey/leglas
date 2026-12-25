@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +18,7 @@ import { runShow } from "./run-show.js";
 import { runWatch } from "./run-watch.js";
 import { startViewer } from "./bin-start.js";
 import { HELP } from "./help.js";
+import { openBrowser } from "./open-browser.js";
 
 function version(): string {
   const require = createRequire(import.meta.url);
@@ -26,15 +26,6 @@ function version(): string {
   const pkg = require("../package.json") as { version: string };
 
   return pkg.version;
-}
-
-async function openBrowser(url: string): Promise<void> {
-  const command =
-    process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-
-  try {
-    spawn(command, [url], { detached: true, stdio: "ignore" }).unref();
-  } catch {}
 }
 
 function quietModuleTypeWarning(): void {
