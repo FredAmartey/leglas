@@ -443,6 +443,8 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   });
 }
 
+const FILE_CLOCK_LAG_MS = 50;
+
 const BUNDLED_ASSET = /^[/\\]?assets[/\\](?:index-[\w-]{8}\.(?:js|css)|[^/\\]+-[\w-]{8}\.woff2?)$/;
 
 async function sendBundledAsset(
@@ -925,7 +927,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   } = options;
 
   const browserPool = options.pool ?? createBrowserPool();
-  const bundledBefore = options.bundledShell ? Date.now() : undefined;
+  const bundledBefore = options.bundledShell ? Date.now() - FILE_CLOCK_LAG_MS : undefined;
   let shares: ReturnType<typeof createShareManager> | null = null;
   let liveHealth: HealthWatch | null = null;
   const live: LiveHub = options.live ?? createLiveHub();
