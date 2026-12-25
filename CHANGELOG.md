@@ -10,6 +10,12 @@ Each entry ends with which of the three it reaches.
 
 ## Unreleased
 
+### Changed
+
+- **Refreshing keeps your place.** The direction you had open is still
+  open after a refresh, along with its comparison. Each browser tab
+  remembers its own, and a new tab starts on the first direction. (`leglas`)
+
 ### Fixed
 
 - **Two previews can use the same branch.** Opening or stopping one

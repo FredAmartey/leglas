@@ -248,6 +248,7 @@ beforeEach(() => {
     .happyDOM;
 
   if (happy) happy.settings.disableIframePageLoading = true;
+  sessionStorage.clear();
   const memory = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     clear: () => memory.clear(),
@@ -873,6 +874,101 @@ describe("a link into the interface", () => {
   });
 });
 
+describe("refreshing the page", () => {
+  const refresh = async (props: Parameters<typeof mount>[0] = {}) => {
+    await after(() => root.unmount());
+    await mount(props);
+  };
+
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  test("stays on the direction and comparison that were open", async () => {
+    await mount({});
+    await after(() => click(row("Menu")));
+    await refresh();
+
+    expect(row("Menu").getAttribute("aria-pressed")).toBe("true");
+    expect(onStage()).toEqual(["Menu"]);
+
+    await after(() => key("c"));
+    const pair = onStage();
+    expect(pair).toHaveLength(2);
+    await refresh();
+    expect(onStage()).toEqual(pair);
+
+    await after(() => key("c"));
+    await refresh();
+    expect(onStage()).toEqual(["Menu"]);
+  });
+
+  test("a new tab starts at the top, and a link still wins", async () => {
+    await mount({});
+    await after(() => click(row("Menu")));
+    window.history.replaceState(null, "", "/leglas?direction=Olive");
+    await refresh();
+    expect(onStage()).toEqual(["Olive"]);
+
+    await after(() => root.unmount());
+    sessionStorage.clear();
+    await mount({});
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("falls back to the first direction when the open one is gone", async () => {
+    await mount({});
+    await after(() => click(row("Menu")));
+    await refresh({ previews: PREVIEWS.filter((preview) => preview.title !== "Menu") });
+
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("opens the direction alone when its comparison was hidden in another tab", async () => {
+    await mount({});
+    await after(() => click(row("Menu")));
+    await after(() => key("c"));
+    expect(onStage()).toEqual(["Menu", "Table"]);
+    await after(() => root.unmount());
+    localStorage.setItem("leglas:a-project", JSON.stringify({ hidden: ["Table"] }));
+    await mount({});
+
+    expect(onStage()).toEqual(["Menu"]);
+  });
+
+  test("opens the first direction when the open one was removed from the list", async () => {
+    await mount({});
+    await after(() => click(row("Menu")));
+    await after(() => root.unmount());
+    localStorage.setItem("leglas:a-project", JSON.stringify({ hidden: ["Menu"] }));
+    await mount({});
+
+    expect(onStage()).toEqual(["Table"]);
+  });
+
+  test("works for owners and viewers when the browser blocks session storage", async () => {
+    const blocked = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+
+    vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+
+    for (const viewer of [undefined, VIEWER]) {
+      await mount(viewer === undefined ? {} : { viewer });
+      await after(() => click(row("Menu")));
+      expect(onStage()).toEqual(["Menu"]);
+
+      if (viewer === undefined) await after(() => root.unmount());
+    }
+  });
+
+  test("keeps a viewer on the direction they were looking at", async () => {
+    await mount({ viewer: VIEWER });
+    await after(() => click(row("Menu")));
+    await refresh({ viewer: VIEWER });
+
+    expect(row("Menu").getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
 describe("the keys", () => {
   const commands = () =>
     after(() =>
@@ -1129,6 +1225,7 @@ describe("asking for a change", () => {
     expect(document.querySelector('button[aria-label="Remove uploaded.png"]')).toBeNull();
     await after(() => root.unmount());
     const sent = await mount({});
+    await after(() => click(row("Table")));
     expect(document.body.textContent).toContain("Reattach image");
     await submit();
     expect(sent.some((entry) => entry.path.endsWith("/request"))).toBe(false);
@@ -1171,6 +1268,8 @@ describe("asking for a change", () => {
       JSON.stringify({ ...prefs, renames: { Table: "Dinner" } }),
     );
     const sent = await mount({});
+    expect(field().value).toBe("Menu only");
+    await after(() => click(row("Table")));
     expect(field().value).toBe("Table only");
     const move = find<HTMLSelectElement>('select[aria-label="Move draft"]');
     expect([...move.options].find((option) => option.value === "Menu")?.disabled).toBe(true);

@@ -55,6 +55,7 @@ import { PALETTE, Trail } from "./lineage/Trail.js";
 import { TOAST_TTL } from "./ui/toasts.js";
 import { useShellState } from "./useShellState.js";
 import { readLink } from "./link.js";
+import { savePlace } from "./place.js";
 import { provenanceLine, provenanceOf } from "./lineage/provenance.js";
 import { AnnotateLayer } from "./annotate/AnnotateLayer.js";
 import { useChangeDraft } from "./agents/useChangeDraft.js";
@@ -1244,6 +1245,10 @@ export function Shell({
     parent: st.parentOf(st.active),
     rows: st.available,
   });
+
+  useEffect(() => {
+    savePlace(project, { direction: st.active, compare: split ? compare : null });
+  }, [project, st.active, split, compare]);
 
   const compareWith = (title: string) => {
     setGrid(null);
