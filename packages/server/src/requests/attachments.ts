@@ -403,20 +403,38 @@ export async function removeCaptures(cwd: string, requestId: string): Promise<vo
   await rm(directory, { recursive: true, force: true });
 }
 
-/** Move a failed request's already-captured images under its fresh retry id. @public */
-export async function rehomeCaptures(
+export async function copyRetryCaptures(
   cwd: string,
   from: string,
   to: string,
   attachments: readonly Attachment[],
 ): Promise<Attachment[]> {
-  if (attachments.length === 0) return [];
   const source = captureDirectory(cwd, from);
   const destination = captureDirectory(cwd, to);
 
-  if (source === null || destination === null) return [...attachments];
-  await mkdir(join(cwd, CAPTURES_DIR), { recursive: true });
-  await rename(source, destination);
+  if (!source || !destination) throw new Error("Invalid capture directory.");
+
+  try {
+    if (!(await lstat(source)).isDirectory() || !(await ownCapturesRoot(cwd))) {
+      throw new Error("Invalid capture directory.");
+    }
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+
+  await mkdir(destination);
+
+  try {
+    for (const file of await readdir(source, { withFileTypes: true })) {
+      if (!file.isFile()) throw new Error("Unexpected entry in capture directory.");
+      await copyFile(join(source, file.name), join(destination, file.name));
+    }
+  } catch (error) {
+    await removeCaptures(cwd, to).catch(() => {});
+    throw error;
+  }
+
   const prefix = `${CAPTURES_DIR}/${from}/`;
 
   return attachments.map((attachment) => ({

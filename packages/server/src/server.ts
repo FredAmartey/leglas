@@ -23,11 +23,8 @@ import {
   REFERENCES_DIR,
   attachRequest,
   previewUrl,
-  pruneCaptures,
   pruneReferences,
   removeCaptures,
-  rehomeCaptures,
-  rehomeText,
   sniffImage,
 } from "./requests/attachments.js";
 import {
@@ -84,9 +81,10 @@ import {
   priorSubmission,
   submitRequest,
   composeRequest,
-  isTerminal,
+  isEnded,
+  retryRequest,
   newRequestId,
-  readQueue,
+  readRequestsAtStartup,
   readRequests,
   removeRequest,
   type PendingRequest,
@@ -370,10 +368,6 @@ export function isTrustedMutation(req: http.IncomingMessage): boolean {
   } catch {
     return false;
   }
-}
-
-function isEnded(request: PendingRequest, failedIds: readonly string[]): boolean {
-  return isTerminal(request.status) || failedIds.includes(request.id);
 }
 
 function jsonBody(body: string): JsonRecord | null {
@@ -2328,56 +2322,24 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           return sendJson(res, 400, { ok: false, error: "Body needs a request id." });
         }
 
-        const request = (await readRequests(cwd)).find((entry) => entry.id === parsed.id);
-
-        if (request === undefined) {
-          return sendJson(res, 404, { ok: false, error: "No such request." });
-        }
-
-        if (!isEnded(request, runner?.snapshot().failedIds ?? [])) {
-          return sendJson(res, 400, {
-            ok: false,
-            error: "Only an ended request can be run again.",
-          });
-        }
-
         try {
-          const retryId = newRequestId();
-
-          const attachments = await rehomeCaptures(
+          const result = await retryRequest(
             cwd,
-            request.id,
-            retryId,
-            request.attachments ?? [],
-          ).catch(() => []);
+            parsed.id,
+            () => runner?.snapshot().failedIds ?? [],
+          );
 
-          if (!(await removeRequest(cwd, request.id))) {
+          if (result === "missing") {
             return sendJson(res, 404, { ok: false, error: "No such request." });
           }
 
-          const retry: Parameters<typeof appendRequest>[1] = {
-            title: request.title,
-            url: request.url,
-            intent: request.intent,
-            target: request.target,
-            prompt:
-              attachments.length === 0
-                ? request.prompt
-                : rehomeText(request.prompt, request.id, retryId),
-          };
+          if (result === "active") {
+            return sendJson(res, 400, {
+              ok: false,
+              error: "Only an ended request can be run again.",
+            });
+          }
 
-          if (request.mode !== undefined) retry.mode = request.mode;
-
-          if (request.notes !== undefined) retry.notes = request.notes;
-
-          if (attachments.length > 0) retry.attachments = attachments;
-
-          if (request.captureNote !== undefined) retry.captureNote = request.captureNote;
-
-          if (request.compare !== undefined) retry.compare = request.compare;
-
-          if (request.references !== undefined) retry.references = request.references;
-          await appendRequest(cwd, retry, retryId);
           runner?.nudge();
 
           return sendJson(res, 200, { ok: true });
@@ -2713,19 +2675,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   options.updates?.setPort(port);
   const liveFiles = watchLiveFiles(cwd, bootConfigPath, live);
   liveHealth = watchHealth(target, live, healthProbeMs);
-  const queue = await readQueue(cwd).catch(() => null);
+  const waiting = await readRequestsAtStartup(cwd);
 
-  if (queue?.requests.some((request) => request.status === "picked-up")) {
+  if (waiting.some((request) => request.status === "picked-up")) {
     hostsSeen.set(HOST_BEFORE_START, { at: Date.now() });
-  }
-
-  if (queue?.canPruneCaptures) {
-    await pruneCaptures(
-      cwd,
-      queue.requests.map((request) => request.id),
-    ).catch(() => {});
-  } else {
-    await pruneReferences(cwd).catch(() => {});
   }
 
   await writeServerInfo(cwd, {
