@@ -41,6 +41,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/server/src/file-lock.test.ts
       - run: pnpm exec vitest run packages/server/src/branches/worktree.test.ts -t startAppProcess
       - name: Check a custom shell with Git Bash
         run: |

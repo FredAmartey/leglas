@@ -1,5 +1,5 @@
-import { link, lstat, mkdir, unlink, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, mkdir, readlink, symlink, unlink } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { types } from "node:util";
 
@@ -46,28 +46,46 @@ async function inspect(path: string) {
   }
 }
 
-async function claim(lock: string, token: string): Promise<boolean> {
+export class LockPermissionError extends Error {
+  readonly hint =
+    "Use a writable local folder with permission to create file symlinks. On Windows, ask your administrator for symbolic link permission.";
+
+  constructor(lock: string, cause: Error) {
+    super(undefined, { cause });
+    this.message = `Cannot create the lock at ${lock}. ${this.hint}`;
+  }
+}
+
+async function claim(lock: string): Promise<boolean> {
+  const missing = lock + ".leglas-writer";
+  const target = basename(missing);
+
+  if (await inspect(missing)) {
+    throw new Error(`Unexpected file at ${missing}. Check the file before retrying.`);
+  }
+
   try {
-    await link(token, lock);
+    await symlink(target, lock, "file");
 
     return true;
   } catch (error) {
-    if (!types.isNativeError(error) || !("code" in error) || error.code !== "EEXIST") throw error;
+    if (!types.isNativeError(error) || !("code" in error)) throw error;
+
+    if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOTSUP") {
+      throw new LockPermissionError(lock, error);
+    }
+
+    if (error.code !== "EEXIST") throw error;
   }
 
-  const marker = await inspect(lock);
+  if (!(await inspect(lock))?.isSymbolicLink()) return false;
 
-  if (!marker?.isFile()) return false;
-
-  const identity = await lstat(token, { bigint: true });
-
-  return marker.dev === identity.dev && marker.ino === identity.ino;
+  return (await readlink(lock)) === target;
 }
 
 async function acquire(path: string, patienceMs: number) {
   const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
   const lock = path + ".lock";
-  const token = path + ".writer";
   const guard = path + ".guard";
   const existing = await inspect(guard);
 
@@ -88,19 +106,7 @@ async function acquire(path: string, patienceMs: number) {
         throw error;
       }
 
-      try {
-        await writeFile(token, "", { flag: "wx" });
-      } catch (error) {
-        if (!types.isNativeError(error) || !("code" in error) || error.code !== "EEXIST")
-          throw error;
-        const identity = await lstat(token);
-
-        if (!identity.isFile() || identity.size !== 0) {
-          throw new Error(`Unexpected writer marker at ${token}. Check the file before retrying.`);
-        }
-      }
-
-      if (await claim(lock, token)) {
+      if (await claim(lock)) {
         return async () => {
           try {
             await unlink(lock);

@@ -24,7 +24,9 @@ The CLI, the MCP server and a running Leglas share files. Inside each process, [
 
 A SQLite transaction on a separate empty `.guard` file gives each process one turn. SQLite releases the turn when the process exits. The queue and registry stay in JSON. The 60 retries wait 200 ms each for previews or 40 ms for requests. The transaction never waits on a busy database synchronously.
 
-While holding the turn, the writer links an empty `.writer` file at the old `.lock` path. This keeps older versions from making their lock directory there. A delayed directory removal cannot remove a file. If the writer dies, the next updated writer can reuse the link after matching the device and inode. This needs local storage with hard links and SQLite file locking. Leave the two empty files in place. The preview server returns an empty body for zero-byte files without opening them. This covers the guard under any file name. On POSIX, closing another descriptor for the guard in the same process can drop its SQLite lock. Never open the guard from other code in a writer process.
+While holding the turn, the writer creates a file symlink at the old `.lock` path. Its target deliberately does not exist. This blocks an older writer’s directory creation. A delayed heartbeat has nothing to timestamp. An older client sees a missing target and retries directory creation instead of trying to remove a stale directory. After a crash the next updated writer checks the link target under the SQLite transaction before reusing the marker. Use local storage with SQLite locking and permission to create file symlinks. On Windows, ask your administrator for that permission before upgrading. A directory junction could be removed by an older writer. Leave the empty guard file in place.
+
+The preview server returns an empty body for zero-byte files without opening them. This covers the guard under any file name. On POSIX, closing another descriptor for the guard in the same process can drop its SQLite lock. Never open the guard from other code in a writer process.
 
 ### Recovering after a crash
 

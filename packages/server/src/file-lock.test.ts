@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -11,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, test } from "vitest";
+import lockfile from "proper-lockfile";
+import { expect, test, vi } from "vitest";
 
 import { withFileLock } from "./file-lock.js";
 
@@ -121,9 +123,37 @@ test("the next process can write immediately after a writer dies", async () => {
   );
 
   expect(child.error).toBeUndefined();
-  expect(child.signal).toBe("SIGKILL");
+
+  if (process.platform !== "win32") expect(child.signal).toBe("SIGKILL");
+  else expect(child.status).not.toBe(0);
+  expect(lstatSync(file + ".lock").isSymbolicLink()).toBe(true);
 
   await withFileLock(file, 100, async () => writeFileSync(file, "saved"));
   expect(readFileSync(file, "utf8")).toBe("saved");
-  expect(existsSync(file + ".lock")).toBe(false);
+  expect(lstatSync(file + ".lock", { throwIfNoEntry: false })).toBeUndefined();
+});
+
+test("a delayed older client still treats the updated lock as busy", async () => {
+  const file = scratchFile();
+
+  await withFileLock(file, 500, async () => {
+    expect(() => rmdirSync(file + ".lock")).toThrow();
+    const now = new Date();
+
+    try {
+      utimesSync(file + ".lock", now, now);
+    } catch (error) {
+      expect(error).toMatchObject({ code: "ENOENT" });
+    }
+
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+
+    try {
+      await expect(lockfile.lock(file, { realpath: false })).rejects.toMatchObject({
+        code: "ELOCKED",
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
