@@ -10,12 +10,19 @@ Each entry ends with which of the three it reaches.
 
 ## Unreleased
 
+### Changed
+
+- **Opening Leglas again is quicker over a slow connection.** Your browser now
+  keeps the interface's script, styles and fonts, so reloading or reopening a
+  share link downloads about 2 KB instead of 660 KB. The first visit costs the
+  same as before. (`leglas`)
+
 ### Fixed
 
-- **Parallel adds keep their order.** When one Leglas process adds several
-  directions or queues several requests at once, they now take turns in the
-  order they arrived. Each writer can start as soon as the previous one
-  finishes. (`leglas`, `leglas-mcp`)
+- **Parallel saves spend less time waiting.** When one Leglas process adds
+  directions or queues requests at once, writes to the same file take turns
+  in the order they reach the file queue. Each writer can start as soon as
+  the previous one finishes. (`leglas`, `leglas-mcp`)
 
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
