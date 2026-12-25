@@ -72,6 +72,8 @@ async function claim(lock: string): Promise<boolean> {
     if (!types.isNativeError(error) || !("code" in error)) throw error;
 
     if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOTSUP") {
+      if ((await inspect(lock))?.isDirectory()) return false;
+
       throw new LockPermissionError(lock, error);
     }
 
