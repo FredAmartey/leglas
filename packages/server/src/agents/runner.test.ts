@@ -377,11 +377,22 @@ describe("startRunner", () => {
       externallyAttached: () => attached,
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => !runner.busy());
+    clock.tick();
+    expect(runner.busy()).toBe(false);
+
+    attached = false;
+    clock.tick();
+    attached = true;
+    await until(() => !runner.busy() || spawned.calls.length > 0);
     expect(spawned.calls).toHaveLength(0);
+
     attached = false;
     await tickUntil(clock, () => spawned.calls.length === 1);
 
+    attached = true;
+    clock.tick();
+    expect(runner.busy()).toBe(true);
     spawned.children[0]?.close(0);
     await runner.stop();
   });

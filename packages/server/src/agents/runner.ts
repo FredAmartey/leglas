@@ -772,6 +772,8 @@ export function startRunner(options: RunnerOptions): RunningAgent {
       return;
     }
 
+    if (options.externallyAttached()) return;
+
     const task = tick();
     ticking = task;
     void task
