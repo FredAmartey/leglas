@@ -190,6 +190,8 @@ export type Generations = {
 
 type Outcome = { code: number | null; lines: string[]; error: string | null; timedOut: boolean };
 
+type Strayed = { failure: GenerationFailure; putBack: boolean };
+
 type Guard = { kept: Map<string, string>; strays: Set<string>; paused?: string };
 
 const guardKey = (slot: GenerationSlot, attempt: number): string => `${slot.key}#${attempt}`;
@@ -708,7 +710,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
     if (OWN_FAILURES.has(failure.code)) return;
 
-    const same = live.job.slots.filter((other) => other.failure?.code === failure.code).length;
+    const same = live.job.slots.filter(
+      (other) => other.state === "failed" && other.failure?.code === failure.code,
+    ).length;
 
     if (same >= 2) {
       const reason = `Two directions failed the same way. ${failure.message}`;
@@ -753,7 +757,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
     live: Live,
     slot: GenerationSlot,
     attempt: number,
-  ): Promise<{ failure: GenerationFailure; putBack: boolean } | null> => {
+  ): Promise<Strayed | null> => {
     const guard = live.guards.get(guardKey(slot, attempt));
 
     if (guard === undefined || guard.strays.size === 0) return null;
@@ -791,6 +795,22 @@ export function createGenerations(deps: GenerationDeps): Generations {
       failure: { code: "outside-file", message: strayMessage(paths, restored, named) },
       putBack: named.length === 0,
     };
+  };
+
+  const warnAfterStop = (
+    live: Live,
+    slot: GenerationSlot,
+    attempt: number,
+    outside: Strayed | null,
+  ): void => {
+    const stoppedHere = slot.state === "stopped" && live.attempts.get(slot.key) === attempt + 1;
+
+    if (outside === null || !stoppedHere) return;
+
+    if (outside.putBack && slot.failure === null) return;
+    slot.failure = outside.failure;
+    changed();
+    saveRecord(live);
   };
 
   const pendingStrays = (except?: GenerationSlot): Map<string, string> => {
@@ -1008,10 +1028,12 @@ export function createGenerations(deps: GenerationDeps): Generations {
     saveRecord(live);
     const outside = await strayed(live, slot, attempt);
 
-    if (!owns(live, slot, attempt)) return;
+    if (!owns(live, slot, attempt)) return warnAfterStop(live, slot, attempt, outside);
 
     if (live.runs.get(slot.key) === building) live.runs.delete(slot.key);
-    const written = await readFile(join(deps.cwd, slot.file), "utf8").catch(() => "");
+
+    const written =
+      outside === null ? await readFile(join(deps.cwd, slot.file), "utf8").catch(() => "") : null;
 
     if (!owns(live, slot, attempt)) return;
 
@@ -1156,7 +1178,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
       ended(live.agent, fixRun, outcome);
       const outside = await strayed(live, slot, attempt);
 
-      if (!owns(live, slot, attempt)) return;
+      if (!owns(live, slot, attempt)) return warnAfterStop(live, slot, attempt, outside);
       slot.activity = null;
       changed();
 

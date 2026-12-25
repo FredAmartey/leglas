@@ -1919,6 +1919,75 @@ describe("a generation's lifecycle", () => {
     expect(await readFile(switchFile, "utf8")).toBe(planned);
   });
 
+  test.each(["two others fail the same way", "you stop it"])(
+    "a build that changed another file still says which one when %s",
+    async (cause) => {
+      const cwd = await project("claude");
+
+      const { generations, builds } = orchestrator(
+        cwd,
+        [
+          { key: "ledger", title: "Ledger", idea: "Ruled lines." },
+          { key: "steam", title: "Steam", idea: "A pan." },
+          { key: "timer", title: "Timer", idea: "Thirty minutes." },
+        ],
+        ["hang"],
+        clean,
+      );
+
+      const set = await startSet(generations, { count: 3 });
+      await settled(() => builds[2]);
+
+      const strays = builds[2]!;
+      strays.exitAfterKillMs = 100;
+      strays.stdout.write(uses("Edit", join(cwd, "src", "styles.css")));
+
+      if (cause === "you stop it") await generations.stop(set.id, "hero-timer");
+      else for (const build of builds.slice(0, 2)) build.finish(1);
+
+      const slot = await settled(
+        () => generations.snapshot()[0]?.slots[2],
+        (value) => value.failure?.code === "outside-file",
+      );
+
+      expect(slot.failure?.message).toContain("Check src/styles.css before trying again.");
+      await generations.close();
+    },
+  );
+
+  test("a build you stopped does not count as a failure that stops the others", async () => {
+    const cwd = await project("claude");
+
+    const { generations, builds } = orchestrator(
+      cwd,
+      [
+        { key: "ledger", title: "Ledger", idea: "Ruled lines." },
+        { key: "steam", title: "Steam", idea: "A pan." },
+        { key: "timer", title: "Timer", idea: "Thirty minutes." },
+      ],
+      ["hang"],
+      clean,
+    );
+
+    const set = await startSet(generations, { count: 3 });
+    await settled(() => builds[2]);
+
+    const edit = uses("Edit", join(cwd, "src", "styles.css"));
+    const stopping = generations.stop(set.id, "hero-ledger");
+    builds[0]!.stdout.write(edit);
+    await stopping;
+    await firstSlot(generations, (value) => value.failure?.code === "outside-file");
+
+    builds[1]!.stdout.write(edit);
+    await settled(
+      () => generations.snapshot()[0]?.slots[1],
+      (value) => value.state === "failed",
+    );
+
+    expect(generations.snapshot()[0]?.slots[2]?.state).toBe("building");
+    await generations.close();
+  });
+
   test("a stray into a direction another set is building is named, not put back", async () => {
     const cwd = await project("claude");
 
