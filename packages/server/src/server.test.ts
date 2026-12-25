@@ -1,9 +1,12 @@
-import { ChildProcess } from "node:child_process";
+import { ChildProcess, spawnSync } from "node:child_process";
 import { boundPort, detectNoAgents, readJson, required } from "./test-helpers.js";
 import http from "node:http";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +15,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -29,6 +33,7 @@ import { NO_BROWSER, type Browser, type BrowserPool, type CdpPage } from "./capt
 import type { ClaudeTurnRunner } from "./agents/claude-agent-session.js";
 import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./config/config.js";
 import { addLocalPreview } from "./config/local-previews.js";
+import { withFileLock } from "./file-lock.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
 import {
@@ -37,6 +42,7 @@ import {
   markFailed,
   readRequests,
   removeRequest,
+  REQUESTS_PATH,
 } from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
@@ -44,7 +50,7 @@ import { startTunnel as startTunnelProcess, type TunnelDeps } from "./share/tunn
 import type { UpdateService, UpdateStatus } from "./update.js";
 import type { RunningWorktree } from "./branches/worktree.js";
 
-import { type JsonRecord } from "./json.js";
+import { type JsonRecord, type JsonValue } from "./json.js";
 import { startLive } from "../../shell/src/net/live.js";
 import { REFERENCE_BYTES_CAP } from "../../shell/src/references/references.js";
 
@@ -367,12 +373,20 @@ const shareLayout = (compare: string | null = null) => ({
   viewport: 390,
 });
 
-function postShare(server: RunningServer, body: JsonRecord, suffix = ""): Promise<Response> {
-  return fetch(`${server.url}/leglas/api/share${suffix}`, {
+function postApi(
+  server: RunningServer,
+  path: string,
+  body: Record<string, JsonValue | undefined>,
+): Promise<Response> {
+  return fetch(`${server.url}/leglas/api/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+function postShare(server: RunningServer, body: JsonRecord, suffix = ""): Promise<Response> {
+  return postApi(server, `share${suffix}`, body);
 }
 
 async function enterShare(localUrl: string): Promise<string> {
@@ -531,11 +545,7 @@ describe("startServer", () => {
       cwd,
     });
 
-    const posted = await fetch(`${server.url}/leglas/api/request`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Aurora", intent: "warmer" }),
-    });
+    const posted = await postApi(server, "request", { title: "Aurora", intent: "warmer" });
 
     expect(posted.status).toBe(200);
 
@@ -550,6 +560,29 @@ describe("startServer", () => {
     const second: typeof first = await readJson(await fetch(`${server.url}/leglas/api/requests`));
 
     expect(second).toEqual(first);
+  });
+
+  test("keeps a long request intact across UTF-8 boundaries", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-request-api-"));
+
+    const server = await start({
+      config: configFor(await startOrigin(), [{ title: "Aurora", url: "/" }]),
+      port: 0,
+      cwd,
+    });
+
+    const intent = "é東京🌊".repeat(20_000);
+
+    const posted = await fetch(`${server.url}/leglas/api/request`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Aurora", intent }),
+    });
+
+    expect(posted.status).toBe(200);
+    const [queued] = await readRequests(cwd);
+
+    expect(queued?.intent).toBe(intent);
   });
 
   test("uploads a PNG reference with its measured dimensions", async () => {
@@ -670,16 +703,12 @@ describe("startServer", () => {
       reference: { id: string; file: string };
     } = await readJson(uploaded);
 
-    const response = await fetch(`${server.url}/leglas/api/request`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Poster",
-        intent: "use the attached proportions",
-        width: 390,
-        compare: "Ledger",
-        references: [uploadedBody.reference.id],
-      }),
+    const response = await postApi(server, "request", {
+      title: "Poster",
+      intent: "use the attached proportions",
+      width: 390,
+      compare: "Ledger",
+      references: [uploadedBody.reference.id],
     });
 
     const body: { attachments: unknown[]; prompt: string } = await readJson(response);
@@ -775,11 +804,7 @@ describe("startServer", () => {
       cwd,
     });
 
-    const response = await fetch(`${server.url}/leglas/api/capture`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Poster Print!", width: 390 }),
-    });
+    const response = await postApi(server, "capture", { title: "Poster Print!", width: 390 });
 
     const body: {
       file: string;
@@ -812,21 +837,17 @@ describe("startServer", () => {
       cwd,
     });
 
-    const noteResponse = await fetch(`${server.url}/leglas/api/annotations`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: "Poster",
-        note: "crop here",
-        anchor: {
-          selector: "#missing",
-          text: "Body",
-          tag: "p",
-          classes: [],
-          rect: { x: 10, y: 20, width: 40, height: 30 },
-          viewport: 390,
-        },
-      }),
+    const noteResponse = await postApi(server, "annotations", {
+      title: "Poster",
+      note: "crop here",
+      anchor: {
+        selector: "#missing",
+        text: "Body",
+        tag: "p",
+        classes: [],
+        rect: { x: 10, y: 20, width: 40, height: 30 },
+        viewport: 390,
+      },
     });
 
     const note: { annotation: { id: string } } = await readJson(noteResponse);
@@ -843,11 +864,7 @@ describe("startServer", () => {
     expect(body.file).toBe(`.leglas/captures/show/poster-390-${note.annotation.id}.png`);
 
     const frame: { width: number; height: number } = await readJson(
-      await fetch(`${server.url}/leglas/api/capture`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: "Poster", width: 390 }),
-      }),
+      await postApi(server, "capture", { title: "Poster", width: 390 }),
     );
 
     expect(body.width).toBeGreaterThan(0);
@@ -869,11 +886,7 @@ describe("startServer", () => {
       captureDeadlineMs: 5,
     });
 
-    const response = await fetch(`${server.url}/leglas/api/capture`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Poster" }),
-    });
+    const response = await postApi(server, "capture", { title: "Poster" });
 
     expect(response.status).toBe(504);
     expect(await response.json()).toEqual({
@@ -904,11 +917,7 @@ describe("startServer", () => {
       cwd,
     });
 
-    const response = await fetch(`${server.url}/leglas/api/capture`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Poster" }),
-    });
+    const response = await postApi(server, "capture", { title: "Poster" });
 
     expect(response.status).toBe(200);
     const body: { file: string } = await readJson(response);
@@ -943,12 +952,7 @@ describe("startServer", () => {
       cwd,
     });
 
-    const send = (title: string) =>
-      fetch(`${server.url}/leglas/api/capture`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title }),
-      });
+    const send = (title: string) => postApi(server, "capture", { title });
 
     expect((await send("Missing")).status).toBe(404);
     const unavailable = await send("Poster");
@@ -974,10 +978,10 @@ describe("startServer", () => {
       viewport: 1440,
     };
 
-    const kept = await fetch(`${server.url}/leglas/api/annotations`, {
-      body: JSON.stringify({ anchor, note: "looks fake", title: "Poster" }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
+    const kept = await postApi(server, "annotations", {
+      anchor,
+      note: "looks fake",
+      title: "Poster",
     });
 
     expect(kept.status).toBe(200);
@@ -989,11 +993,7 @@ describe("startServer", () => {
 
     expect(listed.annotations).toMatchObject([{ note: "looks fake", title: "Poster" }]);
 
-    const forgotten = await fetch(`${server.url}/leglas/api/annotations/delete`, {
-      body: JSON.stringify({ ids: [annotation.id] }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
+    const forgotten = await postApi(server, "annotations/delete", { ids: [annotation.id] });
 
     expect(await forgotten.json()).toMatchObject({ deleted: 1, ok: true });
 
@@ -1013,29 +1013,24 @@ describe("startServer", () => {
       port: 0,
     });
 
-    const kept = await fetch(`${server.url}/leglas/api/annotations`, {
-      body: JSON.stringify({
-        anchor: {
-          classes: ["pouch"],
-          rect: { height: 220, width: 340, x: 512, y: 180 },
-          selector: "main > div:nth-of-type(2)",
-          tag: "div",
-          text: "Made in Ghana",
-          viewport: 1440,
-        },
-        note: "looks fake",
-        title: "Poster",
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
+    const kept = await postApi(server, "annotations", {
+      anchor: {
+        classes: ["pouch"],
+        rect: { height: 220, width: 340, x: 512, y: 180 },
+        selector: "main > div:nth-of-type(2)",
+        tag: "div",
+        text: "Made in Ghana",
+        viewport: 1440,
+      },
+      note: "looks fake",
+      title: "Poster",
     });
 
     const { annotation }: { annotation: { id: string } } = await readJson(kept);
 
-    const revised = await fetch(`${server.url}/leglas/api/annotations/update`, {
-      body: JSON.stringify({ id: annotation.id, note: "looks printed" }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
+    const revised = await postApi(server, "annotations/update", {
+      id: annotation.id,
+      note: "looks printed",
     });
 
     expect(revised.status).toBe(200);
@@ -1055,19 +1050,14 @@ describe("startServer", () => {
 
     expect(listed.annotations).toMatchObject([{ note: "looks printed", title: "Poster" }]);
 
-    const gone = await fetch(`${server.url}/leglas/api/annotations/update`, {
-      body: JSON.stringify({ id: "never-existed", note: "looks printed" }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
+    const gone = await postApi(server, "annotations/update", {
+      id: "never-existed",
+      note: "looks printed",
     });
 
     expect(gone.status).toBe(404);
 
-    const wordless = await fetch(`${server.url}/leglas/api/annotations/update`, {
-      body: JSON.stringify({ id: reworded.id }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
+    const wordless = await postApi(server, "annotations/update", { id: reworded.id });
 
     expect(wordless.status).toBe(400);
 
@@ -1087,11 +1077,7 @@ describe("startServer", () => {
       port: 0,
     });
 
-    const posted = await fetch(`${server.url}/leglas/api/annotations`, {
-      body: JSON.stringify({ note: "looks fake", title: "Poster" }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
+    const posted = await postApi(server, "annotations", { note: "looks fake", title: "Poster" });
 
     expect(posted.status).toBe(400);
   });
@@ -1105,31 +1091,22 @@ describe("startServer", () => {
       port: 0,
     });
 
-    const kept = await fetch(`${server.url}/leglas/api/annotations`, {
-      body: JSON.stringify({
-        anchor: {
-          classes: [],
-          rect: { height: 20, width: 40, x: 1, y: 2 },
-          selector: "h1",
-          tag: "h1",
-          text: "Tropical",
-          viewport: 1440,
-        },
-        note: "too tight",
-        title: "Poster",
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
+    const kept = await postApi(server, "annotations", {
+      anchor: {
+        classes: [],
+        rect: { height: 20, width: 40, x: 1, y: 2 },
+        selector: "h1",
+        tag: "h1",
+        text: "Tropical",
+        viewport: 1440,
+      },
+      note: "too tight",
+      title: "Poster",
     });
 
     const { annotation }: { annotation: { id: string } } = await readJson(kept);
 
-    const send = () =>
-      fetch(`${server.url}/leglas/api/request`, {
-        body: JSON.stringify({ title: "Poster", intent: "" }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
+    const send = () => postApi(server, "request", { title: "Poster", intent: "" });
 
     const posted = await send();
 
@@ -1156,11 +1133,7 @@ describe("startServer", () => {
       port: 0,
     });
 
-    const posted = await fetch(`${server.url}/leglas/api/request`, {
-      body: JSON.stringify({ title: "Poster", intent: "  " }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
+    const posted = await postApi(server, "request", { title: "Poster", intent: "  " });
 
     expect(posted.status).toBe(400);
   });
@@ -1203,12 +1176,7 @@ describe("startServer", () => {
       cwd,
     });
 
-    const send = (title: string, intent: string) =>
-      fetch(`${server.url}/leglas/api/request`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title, intent }),
-      });
+    const send = (title: string, intent: string) => postApi(server, "request", { title, intent });
 
     expect((await send("Poster", "make it warmer")).status).toBe(200);
 
@@ -1268,11 +1236,7 @@ describe("startServer", () => {
     });
 
     const send = (mode?: string) =>
-      fetch(`${server.url}/leglas/api/request`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: "Poster", intent: "warmer", mode }),
-      });
+      postApi(server, "request", { title: "Poster", intent: "warmer", mode });
 
     const implied = await send();
     expect(implied.status).toBe(200);
@@ -1329,11 +1293,7 @@ describe("startServer", () => {
       failure: { code: "provider-overloaded" },
     });
 
-    const dismissed = await fetch(`${server.url}/leglas/api/requests/dismiss`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: "old-1" }),
-    });
+    const dismissed = await postApi(server, "requests/dismiss", { id: "old-1" });
 
     expect(await dismissed.json()).toEqual({ ok: true });
     const after: typeof body = await readJson(await fetch(`${server.url}/leglas/api/requests`));
@@ -1423,11 +1383,7 @@ describe("startServer", () => {
 
     const customRun = "my-agent -p {prompt}";
 
-    const saved = await fetch(`${server.url}/leglas/api/agent`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ agent: "custom", run: customRun }),
-    });
+    const saved = await postApi(server, "agent", { agent: "custom", run: customRun });
 
     expect(saved.status).toBe(200);
 
@@ -1435,11 +1391,7 @@ describe("startServer", () => {
 
     expect(custom).toMatchObject({ choice: "custom", customRun });
 
-    await fetch(`${server.url}/leglas/api/agent`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ agent: "codex", effort: "high" }),
-    });
+    await postApi(server, "agent", { agent: "codex", effort: "high" });
     const known: typeof initial = await readJson(await fetch(`${server.url}/leglas/api/agents`));
     expect(known).toMatchObject({ choice: "codex", customRun, effort: "high" });
     expect(probes).toBe(1);
@@ -1468,11 +1420,7 @@ describe("startServer", () => {
       claudeAgentSession,
     });
 
-    const response = await fetch(`${server.url}/leglas/api/agent`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ agent: "claude", effort: "high" }),
-    });
+    const response = await postApi(server, "agent", { agent: "claude", effort: "high" });
 
     expect(response.status).toBe(200);
     expect(warm).toHaveBeenCalledOnce();
@@ -1602,11 +1550,7 @@ describe("startServer", () => {
   ])("refuses an invalid agent choice: %j", async (choice) => {
     const server = await start({ config: configFor(await startOrigin()), port: 0 });
 
-    const response = await fetch(`${server.url}/leglas/api/agent`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(choice),
-    });
+    const response = await postApi(server, "agent", choice);
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ ok: false, error: expect.any(String) });
@@ -1686,19 +1630,11 @@ describe("startServer", () => {
       quietSince: null,
     });
 
-    const mismatched = await fetch(`${server.url}/leglas/api/requests/cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: "not-this-one" }),
-    });
+    const mismatched = await postApi(server, "requests/cancel", { id: "not-this-one" });
 
     expect(await mismatched.json()).toEqual({ ok: true, cancelled: false });
 
-    const cancelled = await fetch(`${server.url}/leglas/api/requests/cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: body.requests[0]?.id }),
-    });
+    const cancelled = await postApi(server, "requests/cancel", { id: body.requests[0]?.id });
 
     expect(await cancelled.json()).toEqual({ ok: true, cancelled: true });
 
@@ -1718,6 +1654,54 @@ describe("startServer", () => {
     const idle = await fetch(`${server.url}/leglas/api/requests/cancel`, { method: "POST" });
     expect(await idle.json()).toEqual({ ok: true, cancelled: false });
   });
+
+  const missingId = '{"requests":[{"title":"Hero"}]}';
+
+  test.each(['{"requests":[', '{"requests":null}', missingId, null])(
+    "startup keeps captures until the queue is repaired (%s)",
+    async (damage) => {
+      const cwd = mkdtempSync(join(tmpdir(), "leglas-queue-repair-"));
+      const queue = join(cwd, REQUESTS_PATH);
+      const frame = join(cwd, CAPTURES_DIR, "hero", "frame.png");
+      const stale = join(cwd, REFERENCES_DIR, "stale.png");
+      mkdirSync(join(cwd, CAPTURES_DIR, "hero"), { recursive: true });
+      mkdirSync(join(cwd, REFERENCES_DIR), { recursive: true });
+      writeFileSync(frame, TWO_BY_THREE_PNG);
+      writeFileSync(stale, TWO_BY_THREE_PNG);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      utimesSync(stale, twoHoursAgo, twoHoursAgo);
+
+      if (damage === null) symlinkSync("missing.json", queue);
+      else writeFileSync(queue, damage);
+
+      const options = { config: configFor(await startOrigin()), port: 0, cwd };
+      const server = await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(stale)).toBe(false);
+      await server.close();
+
+      if (damage === null) {
+        const next = { title: "Other", url: "/", intent: "x", target: null, prompt: "x" };
+        await expect(appendRequest(cwd, next)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+
+      if (damage === missingId) await collectRequests(cwd);
+
+      if (damage === missingId || damage === null) {
+        const restarted = await start(options);
+        expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+        await restarted.close();
+      }
+
+      unlinkSync(queue);
+      writeFileSync(queue, '{"requests":[{"id":"hero"}]}');
+      const orphan = join(cwd, CAPTURES_DIR, "orphan");
+      mkdirSync(orphan);
+      await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(orphan)).toBe(false);
+    },
+  );
 
   test("a retry is a fresh queued copy that keeps the failed request's captures", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-retry-captures-"));
@@ -1751,19 +1735,42 @@ describe("startServer", () => {
     await markFailed(cwd, "bare-id", { code: "agent-error", message: "failed" });
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
-    const retry = (id: string) =>
-      fetch(`${server.url}/leglas/api/requests/retry`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
+    const retry = (id: string) => postApi(server, "requests/retry", { id });
 
-    const response = await retry("old-id");
+    const queue = join(cwd, REQUESTS_PATH);
+    const original = readFileSync(queue);
+    const rename = fs.rename;
 
-    expect(response.status).toBe(200);
+    const diskFull = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === queue && readFileSync(from, "utf8").includes("Aurora")) {
+        throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+      }
+
+      return rename(from, to);
+    });
+
+    try {
+      syncBuiltinESMExports();
+      expect((await retry("old-id")).status).toBe(500);
+    } finally {
+      diskFull.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    expect(readFileSync(queue)).toEqual(original);
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual(["old-id"]);
+    expect(readFileSync(join(cwd, CAPTURES_DIR, "old-id/frame.png"), "utf8")).toBe("frame");
+
+    const attempts = await Promise.all([retry("old-id"), retry("old-id")]);
+    expect(attempts.map((attempt) => attempt.status).sort()).toEqual([200, 404]);
+    const response = required(attempts.find((attempt) => attempt.ok));
+
     expect(await response.json()).toEqual({ ok: true });
-    const retried = (await readRequests(cwd)).find((entry) => entry.title === "Aurora");
-    expect(retried?.id).not.toBe("old-id");
+    const requests = await readRequests(cwd);
+    expect(requests.map((entry) => entry.title)).toEqual(["Ledger", "Aurora"]);
+    const retried = required(requests[1]);
+    expect(retried.failure).toBeUndefined();
+    expect(retried.id).not.toBe("old-id");
     expect(retried).toMatchObject({
       status: "queued",
       title: "Aurora",
@@ -1771,11 +1778,11 @@ describe("startServer", () => {
       intent: "warmer",
       target: ".leglas/variants/hero/aurora.tsx",
     });
-    expect(retried?.attachments?.[0]?.file).toBe(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(readFileSync(join(cwd, retried?.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
-    expect(existsSync(join(cwd, CAPTURES_DIR, "old-id"))).toBe(false);
-    expect(retried?.prompt).toContain(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(retried?.prompt).not.toContain("old-id");
+    expect(retried.attachments?.[0]?.file).toBe(`.leglas/captures/${retried.id}/frame.png`);
+    expect(readFileSync(join(cwd, retried.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual([retried.id]);
+    expect(retried.prompt).toContain(`.leglas/captures/${retried.id}/frame.png`);
+    expect(retried.prompt).not.toContain("old-id");
 
     expect((await retry("bare-id")).status).toBe(200);
     const bare = (await readRequests(cwd)).find((entry) => entry.title === "Ledger");
@@ -1796,12 +1803,7 @@ describe("startServer", () => {
     const [queued] = await readRequests(cwd);
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
-    const retry = (id: string | undefined) =>
-      fetch(`${server.url}/leglas/api/requests/retry`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
+    const retry = (id: string | undefined) => postApi(server, "requests/retry", { id });
 
     const response = await retry(queued?.id);
 
@@ -1826,11 +1828,7 @@ describe("startServer", () => {
     const [queued] = await readRequests(cwd);
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
-    const response = await fetch(`${server.url}/leglas/api/requests/dismiss`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: queued?.id }),
-    });
+    const response = await postApi(server, "requests/dismiss", { id: queued?.id });
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ ok: false, error: expect.any(String) });
@@ -1853,12 +1851,7 @@ describe("startServer", () => {
         return body.agent.attached;
       };
 
-      const beat = (watching: boolean) =>
-        fetch(`${server.url}/leglas/api/watch`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ watching }),
-        });
+      const beat = (watching: boolean) => postApi(server, "watch", { watching });
 
       expect((await beat(true)).status).toBe(200);
       expect(await attached()).toBe(true);
@@ -1883,11 +1876,7 @@ describe("startServer", () => {
     const server = await start({ config: configFor(await startOrigin()), port: 0, cwd });
 
     const beat = async (from: string) => {
-      const response = await fetch(`${server.url}/leglas/api/watch`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ watching: true, cwd: from }),
-      });
+      const response = await postApi(server, "watch", { watching: true, cwd: from });
 
       const requests = await fetch(`${server.url}/leglas/api/requests`);
 
@@ -1906,11 +1895,7 @@ describe("startServer", () => {
     return {
       cwd,
       async beat(body: { [key: string]: string | boolean }) {
-        const response = await fetch(`${server.url}/leglas/api/watch`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cwd, ...body }),
-        });
+        const response = await postApi(server, "watch", { cwd, ...body });
 
         const answer: { busy?: boolean } = JSON.parse(await response.text());
 
@@ -1965,11 +1950,7 @@ describe("startServer", () => {
   test("refuses a heartbeat that says nothing about watching", async () => {
     const server = await start({ config: configFor(await startOrigin()), port: 0 });
 
-    const res = await fetch(`${server.url}/leglas/api/watch`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({}),
-    });
+    const res = await postApi(server, "watch", {});
 
     expect(res.status).toBe(400);
   });
@@ -2105,13 +2086,7 @@ describe("startServer", () => {
     expect(Object.hasOwn(idle.previews[0] ?? {}, "url")).toBe(false);
 
     const responses = await Promise.all(
-      [1, 2].map(() =>
-        fetch(`${server.url}/leglas/api/previews/start`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ title: "Wave" }),
-        }),
-      ),
+      [1, 2].map(() => postApi(server, "previews/start", { title: "Wave" })),
     );
 
     expect(responses.map((response) => response.status)).toEqual([200, 200]);
@@ -2168,12 +2143,7 @@ describe("startServer", () => {
     config.devCommand = undefined;
     const server = await start({ config, port: 0 });
 
-    const post = (title: string) =>
-      fetch(`${server.url}/leglas/api/previews/start`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title }),
-      });
+    const post = (title: string) => postApi(server, "previews/start", { title });
 
     const unknown = await post("Missing");
     expect(unknown.status).toBe(404);
@@ -2213,11 +2183,7 @@ describe("startServer", () => {
       }),
     });
 
-    await fetch(`${server.url}/leglas/api/previews/start`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Wave" }),
-    });
+    await postApi(server, "previews/start", { title: "Wave" });
     await eventually(async () => {
       const body: {
         previews: Array<{ state?: { status?: string } }>;
@@ -2263,11 +2229,7 @@ describe("startServer", () => {
     expect(after.localDraftTitles).toEqual(["Aurora", "Paper"]);
 
     const clear = (revision: string | number) =>
-      fetch(`${server.url}/leglas/api/previews/delete`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ titles: after.localDraftTitles, revision }),
-      });
+      postApi(server, "previews/delete", { titles: after.localDraftTitles, revision });
 
     expect((await clear(42)).status).toBe(400);
     const replacement = { title: "Aurora", url: "/replacement" };
@@ -2319,11 +2281,7 @@ describe("startServer", () => {
     expect(body.previews.map((preview) => preview.title)).toEqual(["Current", "Aurora"]);
     expect(body.errors).toEqual([]);
 
-    const refused = await fetch(`${server.url}/leglas/api/previews/delete`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titles: ["Aurora"] }),
-    });
+    const refused = await postApi(server, "previews/delete", { titles: ["Aurora"] });
 
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ ok: false });
@@ -2344,11 +2302,7 @@ describe("startServer", () => {
     const server = await start({ config, port: 0, cwd });
     writeFileSync(join(cwd, ".leglas/previews.json"), "not json");
 
-    const response = await fetch(`${server.url}/leglas/api/request`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Aurora", intent: "warmer" }),
-    });
+    const response = await postApi(server, "request", { title: "Aurora", intent: "warmer" });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true });
@@ -2374,11 +2328,7 @@ describe("startServer", () => {
 
     const server = await start({ config, port: 0, cwd });
 
-    const deleted = await fetch(`${server.url}/leglas/api/previews/delete`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titles: ["Aurora"] }),
-    });
+    const deleted = await postApi(server, "previews/delete", { titles: ["Aurora"] });
 
     const payload: { deleted: number; ok: boolean } = await readJson(deleted);
 
@@ -2410,11 +2360,7 @@ describe("startServer", () => {
     const config = configFor(await startOrigin(), [{ title: "Current", url: "/" }]);
     const server = await start({ config, port: 0, cwd });
 
-    const deleted = await fetch(`${server.url}/leglas/api/previews/delete`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ titles: ["Current"] }),
-    });
+    const deleted = await postApi(server, "previews/delete", { titles: ["Current"] });
 
     expect(deleted.status).toBe(400);
     expect(await deleted.json()).toMatchObject({ ok: false });
@@ -2749,6 +2695,45 @@ describe("startServer", () => {
 
       return { shellDir, server };
     };
+
+    test("a file preview cannot release a running writer's lock", async () => {
+      const { shellDir, server } = await startBundled();
+      const file = join(shellDir, ".leglas", "requests.json");
+
+      await withFileLock(file, 500, async () => {
+        const alias = join(shellDir, "empty.txt");
+        linkSync(file + ".guard", alias);
+
+        for (const path of [".leglas/requests.json.guard", "empty.txt"]) {
+          const response = await fetch(`${server.url}/leglas/files/paper/${path}`);
+
+          expect(await response.text()).toBe("");
+          expect(response.status).toBe(200);
+        }
+
+        unlinkSync(alias);
+
+        const child = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--experimental-strip-types",
+            "-e",
+            `import { withFileLock } from ${JSON.stringify(new URL("./file-lock.ts", import.meta.url).href)};
+          try {
+            await withFileLock(process.argv[1], 100, async () => console.log("entered"));
+          } catch (error) {
+            console.log(error.code);
+          }`,
+            file,
+          ],
+          { timeout: 8000, encoding: "utf8" },
+        );
+
+        expect(child.status).toBe(0);
+        expect(child.stdout.trim()).toBe("ELOCKED");
+      });
+    });
 
     test("keeps only the files whose names change with their contents", async () => {
       const { server } = await startBundled();
@@ -3378,11 +3363,7 @@ describe("update routes", () => {
     const updates = updateService();
     const server = await bootUpdates(updates);
 
-    const response = await fetch(`${server.url}/leglas/api/update/skip`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ version: "1.1.0" }),
-    });
+    const response = await postApi(server, "update/skip", { version: "1.1.0" });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -3421,11 +3402,7 @@ describe("update routes", () => {
       const updates = updateService();
       const server = await bootUpdates(updates);
 
-      const response = await fetch(`${server.url}/leglas/api/update/skip`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const response = await postApi(server, "update/skip", body);
 
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ ok: false, error: "Body needs a version." });
@@ -3439,11 +3416,7 @@ describe("update routes", () => {
     updates.update.mockRejectedValue(new Error("A change is running. Wait for it to finish."));
     const server = await bootUpdates(updates);
 
-    const skip = await fetch(`${server.url}/leglas/api/update/skip`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ version: "1.0.1" }),
-    });
+    const skip = await postApi(server, "update/skip", { version: "1.0.1" });
 
     expect(skip.status).toBe(400);
     expect(await skip.json()).toEqual({ ok: false, error: "That is not the newest version." });
@@ -3555,19 +3528,11 @@ describe("what a capture may resolve", () => {
       }),
     );
 
-    const fresh = await fetch(`${server.url}/leglas/api/capture`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Fresh" }),
-    });
+    const fresh = await postApi(server, "capture", { title: "Fresh" });
 
     expect(fresh.status).toBe(404);
 
-    const live = await fetch(`${server.url}/leglas/api/capture`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Live" }),
-    });
+    const live = await postApi(server, "capture", { title: "Live" });
 
     expect(live.status).toBe(200);
   });
@@ -3585,12 +3550,7 @@ describe("what a capture may resolve", () => {
       cwd,
     });
 
-    const send = (body: JsonRecord) =>
-      fetch(`${server.url}/leglas/api/request`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    const send = (body: JsonRecord) => postApi(server, "request", body);
 
     expect(
       (await send({ title: "Poster", intent: "like the other one", compare: "Ledger" })).status,
@@ -3659,31 +3619,19 @@ describe("a body that is not an object", () => {
       }
     }
 
-    const readers =
-      (source.match(/req\.on\("data"/g) ?? []).length -
-      2 +
-      (source.match(/readShareBody\(req,/g) ?? []).length +
-      (source.match(/readGenerationBody\(req,/g) ?? []).length;
-
-    const takesNothing = new Set(
-      Object.entries(NOT_A_JSON_OBJECT)
-        .filter(([, why]) => why === "takes nothing at all")
-        .map(([route]) => route),
-    );
+    const jsonRoutes = found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    const readers = source.match(/return (?:void )?\w+\(req, res, (?:async )?\(/g) ?? [];
 
     expect(
       Object.keys(NOT_A_JSON_OBJECT).filter((route) => !found.includes(route)),
       "a stale exemption",
     ).toEqual([]);
-    expect(
-      found.filter((route) => !takesNothing.has(route)),
-      "a body reader the scan cannot see",
-    ).toHaveLength(readers);
+    expect(jsonRoutes, "a body reader the scan cannot see").toHaveLength(readers.length);
 
     source = source.replace(single, "").replace(grouped, "");
     expect(source.match(/req\.method === "POST"/g), "a POST route the scan cannot read").toBeNull();
 
-    return found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    return jsonRoutes;
   };
 
   test("is refused by every route that takes one, and none of them fall over", async () => {
