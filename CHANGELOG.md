@@ -8,13 +8,30 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
-## Unreleased
+## 1.5.3 (2026-12-25): Variations and safer request retries
 
 ### Fixed
 
 - **Variations keep the link to their original set.** You can choose
   **More like** as soon as a direction is ready, even if Leglas is still
   saving its record. (`leglas`)
+
+- **A failed retry keeps the original request and screenshots.** Leglas
+  copies the screenshots before saving the retry. If the disk is full,
+  free up space and try again. (`leglas`)
+
+- **Leglas keeps screenshots when it can't read the request queue.**
+  Repair the queue before submitting more requests. (`leglas`)
+
+- **Long requests keep accented letters and emoji.** Leglas now reads
+  characters that arrive in separate parts of a request. (`leglas`)
+
+- **Setup protects your project notes.** If the Leglas section in
+  `AGENTS.md` is incomplete or repeated, `leglas init` asks you to fix
+  the section before it writes any files. (`leglas`)
+
+- **Leglas stays open if it can't launch a browser.** You can open the
+  printed address yourself. (`leglas`)
 
 ## 1.5.2 (2026-12-25): Faster saves and repeat visits
 
