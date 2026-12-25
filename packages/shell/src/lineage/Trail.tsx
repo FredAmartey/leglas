@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 
 import type { Mark } from "./lineage.js";
 
@@ -45,6 +45,7 @@ function pace(t: number): number {
 }
 
 export function Trail({
+  collapsed,
   d,
   height,
   leaving = false,
@@ -52,6 +53,7 @@ export function Trail({
   still = false,
   width,
 }: {
+  collapsed: boolean;
   d: string;
   height: number;
   leaving?: boolean;
@@ -68,6 +70,11 @@ export function Trail({
   const blooms = useRef<(SVGCircleElement | null)[]>([]);
   const latest = useRef(marks);
   latest.current = marks;
+  const paintUntil = useRef(Infinity);
+
+  useLayoutEffect(() => {
+    paintUntil.current = collapsed ? performance.now() + FADE_MS : Infinity;
+  }, [collapsed]);
 
   useEffect(() => {
     if (still) return;
@@ -84,21 +91,30 @@ export function Trail({
     const run = Math.min(SURGE_MAX_MS, Math.max(SURGE_MIN_MS, ((to - from) / PACE) * 1000));
     const period = run + BETWEEN_MS;
     const passed: number[] = marks.map(() => -Infinity);
+    let lastPaint: number | undefined;
     let frame = 0;
 
     const draw = (now: number) => {
       const t = Math.max(0, now - T0);
-      const phase = (t / 1000) * DRIFT;
-      flow.setAttribute("y1", `${phase % CYCLE}`);
-      flow.setAttribute("y2", `${(phase % CYCLE) + CYCLE}`);
+      const visible = now < paintUntil.current;
       const at = t % period;
       const inRun = at < run;
       const centre = from + (to - from) * (inRun ? pace(at / run) : 1);
-      band.setAttribute("y1", `${centre - SURGE / 2}`);
-      band.setAttribute("y2", `${centre + SURGE / 2}`);
-      const rise = Math.min(1, at / 500);
-      const fall = Math.min(1, Math.max(0, (run - at) / 700));
-      layer.setAttribute("opacity", `${inRun ? Math.min(rise, fall).toFixed(3) : "0"}`);
+
+      if (visible) {
+        const phase = (t / 1000) * DRIFT;
+        flow.setAttribute("y1", `${phase % CYCLE}`);
+        flow.setAttribute("y2", `${(phase % CYCLE) + CYCLE}`);
+      }
+
+      if (visible && (inRun || lastPaint === undefined || lastPaint % period < run)) {
+        band.setAttribute("y1", `${centre - SURGE / 2}`);
+        band.setAttribute("y2", `${centre + SURGE / 2}`);
+        const rise = Math.min(1, at / 500);
+        const fall = Math.min(1, Math.max(0, (run - at) / 700));
+        layer.setAttribute("opacity", `${inRun ? Math.min(rise, fall).toFixed(3) : "0"}`);
+      }
+
       const cycleStart = t - at;
       marks.forEach((mark, index) => {
         const bloom = blooms.current[index];
@@ -107,12 +123,17 @@ export function Trail({
 
         if (inRun && centre >= mark.y && (passed[index] ?? -Infinity) < cycleStart)
           passed[index] = t;
-        const since = t - (passed[index] ?? -Infinity);
+        const passedAt = passed[index] ?? -Infinity;
+
+        if (!visible || (lastPaint !== undefined && lastPaint - passedAt >= BLOOM_MS)) return;
+        const since = t - passedAt;
         const settle = since < BLOOM_MS ? 1 - since / BLOOM_MS : 0;
         const glow = settle * settle * (3 - 2 * settle);
         bloom.setAttribute("opacity", `${(glow * 0.75).toFixed(3)}`);
         bloom.setAttribute("r", `${(2.5 + (1 - glow) * 6).toFixed(2)}`);
       });
+
+      if (visible) lastPaint = t;
       frame = requestAnimationFrame(draw);
     };
 

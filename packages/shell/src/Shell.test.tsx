@@ -476,6 +476,60 @@ describe("the rail and the stage", () => {
     expect(document.querySelector('iframe[data-preview="Menu"]')).toBeNull();
   });
 
+  test("the lineage trail drifts without redrawing settled marks and stays quiet when collapsed", async () => {
+    const offsets = vi
+      .spyOn(HTMLElement.prototype, "offsetTop", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.title === "Olive" ? 48 : 0;
+      });
+
+    try {
+      await mount({ previews: PREVIEWS.slice(2) });
+    } finally {
+      offsets.mockRestore();
+    }
+
+    const flow = find('ul[data-traced] [id^="current-"]');
+    const trail = must(flow.closest("svg"), "the lineage trail");
+    const marks = trail.querySelectorAll("circle");
+    expect(marks).toHaveLength(2);
+
+    let drift = 0;
+    let radii = 0;
+    let writes = 0;
+
+    const watch = new MutationObserver((records) => {
+      writes += records.length;
+
+      for (const record of records) {
+        if (record.target === flow && record.attributeName === "y1") drift += 1;
+
+        if (record.attributeName === "r") radii += 1;
+      }
+    });
+
+    watch.observe(trail, { attributes: true, subtree: true });
+
+    try {
+      await after(() => {}, 2400);
+      expect(drift).toBeGreaterThan(0);
+      expect(radii).toBeLessThan(drift);
+
+      await after(() => click(find('[aria-label="Collapse the directions panel"]')));
+      await after(() => {}, 600);
+      writes = 0;
+      await after(() => {}, 150);
+      expect(writes).toBe(0);
+
+      drift = 0;
+      await after(() => click(find('[aria-label="Open the directions panel"]')));
+      await after(() => {}, 100);
+      expect(drift).toBeGreaterThan(0);
+    } finally {
+      watch.disconnect();
+    }
+  });
+
   test("switching in a large rail leaves unrelated rows untouched", async () => {
     const previews = Array.from({ length: 120 }, (_, index) => ({
       title: `Design ${index}`,

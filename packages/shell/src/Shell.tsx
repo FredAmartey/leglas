@@ -2523,6 +2523,7 @@ export function Shell({
                 .filter((entry) => entry.d !== trail?.d)
                 .map((entry) => (
                   <Trail
+                    collapsed={st.prefs.collapsed}
                     d={entry.d}
                     height={entry.height}
                     key={`leaving:${entry.d}`}
@@ -2534,6 +2535,7 @@ export function Shell({
                 ))}
               {trail !== null && (
                 <Trail
+                  collapsed={st.prefs.collapsed}
                   d={trail.d}
                   height={trail.height}
                   key={trail.d}
