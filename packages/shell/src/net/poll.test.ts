@@ -76,13 +76,13 @@ describe("startPoll", () => {
     stop();
   });
 
-  test("abandons a read that outlives its deadline, then resumes reading", async () => {
-    const { signals, stop } = start(never, { timeoutMs: 10_000 });
+  test("a timeout releases one missed interval without waiting for the next tick", async () => {
+    const { signals, stop } = start(never, { everyMs: 3000, timeoutMs: 10_000 });
 
     await vi.advanceTimersByTimeAsync(9000);
     expect(signals[0]?.aborted).toBe(false);
 
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(1000);
 
     expect(signals).toHaveLength(2);
     expect(signals[0]?.aborted).toBe(true);

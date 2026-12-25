@@ -163,3 +163,37 @@ test("a link that drops with a change waiting counts as one miss, so the share s
   await during(() => {}, FALLBACK_MS);
   expect(shown()).toEqual(["Second"]);
 });
+
+test("failed reconnects keep the share visible until two scheduled reads fail", async () => {
+  const slow: Held[] = [];
+  held = slow;
+
+  for (const delay of [FIRST_RETRY_MS, FIRST_RETRY_MS * 2]) {
+    await during(() => socket().emit("close"), delay);
+    await during(() => socket().emit("open"));
+    await during(() => must(slow.shift(), "a reconnect read").drop());
+  }
+
+  expect(shown()).toEqual(["First"]);
+  await during(() => {}, FALLBACK_MS);
+  await during(() => must(slow.shift(), "the first scheduled read").drop());
+  expect(shown()).toEqual(["First"]);
+  await during(() => {}, FALLBACK_MS);
+  await during(() => must(slow.shift(), "the second scheduled read").drop());
+  expect(document.body.textContent).toContain("This share isn’t answering");
+});
+
+test("a failed reconnect read releases the fallback that came due while it was running", async () => {
+  const slow: Held[] = [];
+  held = slow;
+  await during(() => {}, FALLBACK_MS - FIRST_RETRY_MS - 100);
+  await during(() => socket().emit("close"), FIRST_RETRY_MS);
+  await during(() => socket().emit("open"), 200);
+  expect(configReads).toBe(2);
+
+  held = null;
+  title = "Second";
+  await during(() => must(slow.shift(), "a reconnect read").drop());
+  expect(shown()).toEqual(["Second"]);
+  expect(configReads).toBe(3);
+});

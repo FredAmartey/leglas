@@ -1,6 +1,8 @@
 import type { TimerHandle } from "./timers.js";
 
-export type PollTask = (signal: AbortSignal) => Promise<void>;
+type Trigger = "scheduled" | "live";
+
+export type PollTask = (signal: AbortSignal, trigger: Trigger) => Promise<void>;
 
 export function wasAborted(error: unknown): error is Error & { name: "AbortError" } {
   return error instanceof Error && error.name === "AbortError";
@@ -14,55 +16,58 @@ export type PollOptions = {
 
 export const POLL_TIMEOUT_MS = 10_000;
 
-type Run = { controller: AbortController; deadline: TimerHandle };
+type Run = {
+  controller: AbortController;
+  deadline: TimerHandle;
+  nudged: boolean;
+  fallbackDue: boolean;
+};
 
 export function startPoll(task: PollTask, options: PollOptions): () => void {
   const { everyMs, timeoutMs = POLL_TIMEOUT_MS } = options;
 
   let stopped = false;
   let active: Run | null = null;
-  let owed = false;
 
-  const read = () => {
-    owed = false;
+  const read = (trigger: Trigger) => {
     const controller = new AbortController();
 
     const deadline = globalThis.setTimeout(() => {
       controller.abort();
-      release();
+      release("timeout");
     }, timeoutMs);
 
-    const current: Run = { controller, deadline };
+    const current: Run = { controller, deadline, nudged: false, fallbackDue: false };
     active = current;
 
-    const release = () => {
+    const release = (result: "success" | "failure" | "timeout") => {
       if (active !== current) return;
       globalThis.clearTimeout(deadline);
       active = null;
 
-      if (owed) read();
+      if (current.fallbackDue && result !== "success") read("scheduled");
+      else if (current.nudged && result !== "failure") read("live");
     };
 
-    const fail = () => {
-      if (active === current) owed = false;
-      release();
-    };
-
-    void task(controller.signal).then(release, fail);
+    void task(controller.signal, trigger).then(
+      () => release("success"),
+      () => release("failure"),
+    );
   };
 
   const tick = () => {
-    if (active === null) read();
+    if (active === null) read("scheduled");
+    else active.fallbackDue = true;
   };
 
   const nudge = () => {
     if (stopped) return;
 
-    if (active === null) read();
-    else owed = true;
+    if (active === null) read("live");
+    else active.nudged = true;
   };
 
-  read();
+  read("scheduled");
   const timer = globalThis.setInterval(tick, everyMs);
   const unsubscribe = options.subscribe?.(nudge);
 
