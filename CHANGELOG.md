@@ -12,6 +12,9 @@ Each entry ends with which of the three it reaches.
 
 ### Changed
 
+- **Area notes open faster on large pages.** Drag across a long table and
+  the note field appears sooner when you release the pointer. (`leglas`)
+
 - **Opening Leglas again is quicker over a slow connection.** Your browser now
   keeps the interface's script, styles and fonts, so reloading or reopening a
   share link downloads about 2 KB instead of 660 KB. The first visit costs the

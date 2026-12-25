@@ -380,6 +380,58 @@ test.each([
   expect(attempts).toBe(2);
 });
 
+test("an area note keeps the innermost targets without comparing every pair", async () => {
+  const sent = await mount({});
+  const frame = find<HTMLIFrameElement>("iframe[data-preview]");
+  frame.srcdoc =
+    '<form id="order"><input type="hidden" name="contains"><div id="sheet"><div>Group <i></i><span>First</span></div><button>Last</button><span>End</span></div></form>';
+
+  const doc = must(frame.contentDocument, "the preview");
+  const width = must(doc.defaultView, "the preview window").innerWidth || 600;
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 600));
+  const order = must(doc.querySelector("form"), "the order");
+  Object.defineProperty(order, "contains", { value: order.elements.namedItem("contains") });
+  vi.spyOn(order, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 640));
+  const sheet = must(doc.querySelector("#sheet"), "the sheet");
+  vi.spyOn(sheet, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 600));
+
+  const cells = [...sheet.querySelectorAll("div, span, button")];
+
+  for (const cell of cells) {
+    vi.spyOn(cell, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 20, 40, 20));
+  }
+
+  await after(() => key("a"));
+  const layer = find(".cursor-crosshair");
+
+  const point = (type: string, at: number) =>
+    layer.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: at, clientY: at }));
+
+  await after(() => point("pointerdown", 10));
+  const checks = vi.spyOn(Node.prototype, "contains");
+  await after(() => point("pointerup", 120));
+  const comparisons = checks.mock.contexts.filter((node) => cells.some((cell) => cell === node));
+  checks.mockRestore();
+  const form = must(find<HTMLInputElement>('input[name="note"]').form, "the note form");
+  await after(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(sent.find(({ path }) => path.endsWith("/annotations"))?.body).toMatchObject({
+    anchor: {
+      selector: "#sheet",
+      covers: [
+        { tag: "span", text: "First" },
+        { tag: "button", text: "Last" },
+        { tag: "span", text: "End" },
+      ],
+    },
+  });
+  expect(comparisons.length).toBeLessThanOrEqual(cells.length);
+
+  sheet.remove();
+  await after(() => point("pointerdown", 10));
+  await after(() => point("pointerup", 120));
+  expect(find<HTMLInputElement>('input[name="note"]').placeholder).toContain("this area");
+});
+
 describe("the rail and the stage", () => {
   test("finds directions by words across fields and shows the matching source", async () => {
     localStorage.setItem("leglas:a-project", JSON.stringify({ renames: { Menu: "Supper" } }));
