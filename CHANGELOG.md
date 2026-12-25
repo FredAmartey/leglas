@@ -8,6 +8,17 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## Unreleased
+
+### Fixed
+
+- **A change shows right away on a slow or dropped connection.** When two
+  changes landed close together, someone on a share link over a slow network
+  could wait up to 15 seconds for the second one. The same happened to a
+  change made while the connection was down for a moment. The interface now
+  reads again as soon as the first read finishes and once more when it
+  reconnects. (`leglas`)
+
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed

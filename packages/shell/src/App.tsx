@@ -87,6 +87,8 @@ export function App() {
                           : String(cause),
                     },
             );
+
+            throw cause;
           }),
       {
         everyMs: FALLBACK_MS,

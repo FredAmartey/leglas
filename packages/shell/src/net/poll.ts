@@ -21,33 +21,50 @@ export function startPoll(task: PollTask, options: PollOptions): () => void {
 
   let stopped = false;
   let active: Run | null = null;
+  let owed = false;
 
-  const run = () => {
-    if (stopped || active !== null) return;
-
+  const read = () => {
+    owed = false;
     const controller = new AbortController();
 
     const deadline = globalThis.setTimeout(() => {
       controller.abort();
-
-      if (active?.controller === controller) active = null;
+      release();
     }, timeoutMs);
 
     const current: Run = { controller, deadline };
     active = current;
 
-    const settle = () => {
+    const release = () => {
       if (active !== current) return;
       globalThis.clearTimeout(deadline);
       active = null;
+
+      if (owed) read();
     };
 
-    void task(controller.signal).then(settle, settle);
+    const fail = () => {
+      if (active === current) owed = false;
+      release();
+    };
+
+    void task(controller.signal).then(release, fail);
   };
 
-  run();
-  const timer = globalThis.setInterval(run, everyMs);
-  const unsubscribe = options.subscribe?.(run);
+  const tick = () => {
+    if (active === null) read();
+  };
+
+  const nudge = () => {
+    if (stopped) return;
+
+    if (active === null) read();
+    else owed = true;
+  };
+
+  read();
+  const timer = globalThis.setInterval(tick, everyMs);
+  const unsubscribe = options.subscribe?.(nudge);
 
   return () => {
     stopped = true;

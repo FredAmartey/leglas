@@ -28,6 +28,8 @@ export const FIRST_RETRY_MS = 250;
 
 export const MAX_RETRY_MS = 30_000;
 
+export const STEADY_MS = 5_000;
+
 export function retryDelay(attempt: number): number {
   if (attempt <= 0) return FIRST_RETRY_MS;
 
@@ -62,6 +64,7 @@ export function startLive(options: LiveOptions = {}): Live {
   const listeners = new Map<LiveChange, Set<() => void>>();
   let socket: WebSocket | null = null;
   let connected = false;
+  let openedAt = 0;
   let attempt = 0;
   let retry: TimerHandle | null = null;
   let stopped = false;
@@ -81,7 +84,9 @@ export function startLive(options: LiveOptions = {}): Live {
     opened.addEventListener("open", () => {
       if (stopped) return;
       connected = true;
-      attempt = 0;
+      openedAt = Date.now();
+
+      if (attempt > 0) catchUp();
     });
 
     opened.addEventListener("message", (event) => {
@@ -95,6 +100,8 @@ export function startLive(options: LiveOptions = {}): Live {
 
     const gone = () => {
       if (socket !== opened) return;
+
+      if (connected && Date.now() - openedAt >= STEADY_MS) attempt = 0;
       connected = false;
       socket = null;
       schedule();
@@ -112,6 +119,12 @@ export function startLive(options: LiveOptions = {}): Live {
       retry = null;
       dial();
     }, wait);
+  };
+
+  const catchUp = () => {
+    for (const group of listeners.values()) {
+      for (const listener of group) listener();
+    }
   };
 
   dial();
