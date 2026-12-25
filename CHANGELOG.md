@@ -26,6 +26,10 @@ Each entry ends with which of the three it reaches.
   or `watch --run` only remembers the command for one session, check that
   `.leglas/watch.json` contains a valid JSON object and try again. (`leglas`)
 
+- **A failed draft no longer leaves a broken page behind for a moment.**
+  Leglas puts the placeholder back before it reports the failure, so the
+  other directions keep loading. (`leglas`)
+
 ## 1.5.3 (2026-12-25): Variations and safer request retries
 
 ### Fixed
