@@ -2668,7 +2668,7 @@ describe("startServer", () => {
       }
 
       const writtenAt = statSync(join(dir, script)).ctimeMs;
-      await eventually(() => Date.now() > writtenAt);
+      await eventually(() => Date.now() > writtenAt + 100);
 
       return dir;
     };
