@@ -1,9 +1,12 @@
-import { ChildProcess } from "node:child_process";
+import { ChildProcess, spawnSync } from "node:child_process";
 import { boundPort, detectNoAgents, readJson, required } from "./test-helpers.js";
 import http from "node:http";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,6 +15,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -29,6 +33,7 @@ import { NO_BROWSER, type Browser, type BrowserPool, type CdpPage } from "./capt
 import type { ClaudeTurnRunner } from "./agents/claude-agent-session.js";
 import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./config/config.js";
 import { addLocalPreview } from "./config/local-previews.js";
+import { withFileLock } from "./file-lock.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
 import {
@@ -37,6 +42,7 @@ import {
   markFailed,
   readRequests,
   removeRequest,
+  REQUESTS_PATH,
 } from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
@@ -554,6 +560,29 @@ describe("startServer", () => {
     const second: typeof first = await readJson(await fetch(`${server.url}/leglas/api/requests`));
 
     expect(second).toEqual(first);
+  });
+
+  test("keeps a long request intact across UTF-8 boundaries", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-request-api-"));
+
+    const server = await start({
+      config: configFor(await startOrigin(), [{ title: "Aurora", url: "/" }]),
+      port: 0,
+      cwd,
+    });
+
+    const intent = "é東京🌊".repeat(20_000);
+
+    const posted = await fetch(`${server.url}/leglas/api/request`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Aurora", intent }),
+    });
+
+    expect(posted.status).toBe(200);
+    const [queued] = await readRequests(cwd);
+
+    expect(queued?.intent).toBe(intent);
   });
 
   test("uploads a PNG reference with its measured dimensions", async () => {
@@ -1626,6 +1655,54 @@ describe("startServer", () => {
     expect(await idle.json()).toEqual({ ok: true, cancelled: false });
   });
 
+  const missingId = '{"requests":[{"title":"Hero"}]}';
+
+  test.each(['{"requests":[', '{"requests":null}', missingId, null])(
+    "startup keeps captures until the queue is repaired (%s)",
+    async (damage) => {
+      const cwd = mkdtempSync(join(tmpdir(), "leglas-queue-repair-"));
+      const queue = join(cwd, REQUESTS_PATH);
+      const frame = join(cwd, CAPTURES_DIR, "hero", "frame.png");
+      const stale = join(cwd, REFERENCES_DIR, "stale.png");
+      mkdirSync(join(cwd, CAPTURES_DIR, "hero"), { recursive: true });
+      mkdirSync(join(cwd, REFERENCES_DIR), { recursive: true });
+      writeFileSync(frame, TWO_BY_THREE_PNG);
+      writeFileSync(stale, TWO_BY_THREE_PNG);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      utimesSync(stale, twoHoursAgo, twoHoursAgo);
+
+      if (damage === null) symlinkSync("missing.json", queue);
+      else writeFileSync(queue, damage);
+
+      const options = { config: configFor(await startOrigin()), port: 0, cwd };
+      const server = await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(stale)).toBe(false);
+      await server.close();
+
+      if (damage === null) {
+        const next = { title: "Other", url: "/", intent: "x", target: null, prompt: "x" };
+        await expect(appendRequest(cwd, next)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+
+      if (damage === missingId) await collectRequests(cwd);
+
+      if (damage === missingId || damage === null) {
+        const restarted = await start(options);
+        expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+        await restarted.close();
+      }
+
+      unlinkSync(queue);
+      writeFileSync(queue, '{"requests":[{"id":"hero"}]}');
+      const orphan = join(cwd, CAPTURES_DIR, "orphan");
+      mkdirSync(orphan);
+      await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(orphan)).toBe(false);
+    },
+  );
+
   test("a retry is a fresh queued copy that keeps the failed request's captures", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-retry-captures-"));
     await appendRequest(
@@ -1660,12 +1737,40 @@ describe("startServer", () => {
 
     const retry = (id: string) => postApi(server, "requests/retry", { id });
 
-    const response = await retry("old-id");
+    const queue = join(cwd, REQUESTS_PATH);
+    const original = readFileSync(queue);
+    const rename = fs.rename;
 
-    expect(response.status).toBe(200);
+    const diskFull = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === queue && readFileSync(from, "utf8").includes("Aurora")) {
+        throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+      }
+
+      return rename(from, to);
+    });
+
+    try {
+      syncBuiltinESMExports();
+      expect((await retry("old-id")).status).toBe(500);
+    } finally {
+      diskFull.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    expect(readFileSync(queue)).toEqual(original);
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual(["old-id"]);
+    expect(readFileSync(join(cwd, CAPTURES_DIR, "old-id/frame.png"), "utf8")).toBe("frame");
+
+    const attempts = await Promise.all([retry("old-id"), retry("old-id")]);
+    expect(attempts.map((attempt) => attempt.status).sort()).toEqual([200, 404]);
+    const response = required(attempts.find((attempt) => attempt.ok));
+
     expect(await response.json()).toEqual({ ok: true });
-    const retried = (await readRequests(cwd)).find((entry) => entry.title === "Aurora");
-    expect(retried?.id).not.toBe("old-id");
+    const requests = await readRequests(cwd);
+    expect(requests.map((entry) => entry.title)).toEqual(["Ledger", "Aurora"]);
+    const retried = required(requests[1]);
+    expect(retried.failure).toBeUndefined();
+    expect(retried.id).not.toBe("old-id");
     expect(retried).toMatchObject({
       status: "queued",
       title: "Aurora",
@@ -1673,11 +1778,11 @@ describe("startServer", () => {
       intent: "warmer",
       target: ".leglas/variants/hero/aurora.tsx",
     });
-    expect(retried?.attachments?.[0]?.file).toBe(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(readFileSync(join(cwd, retried?.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
-    expect(existsSync(join(cwd, CAPTURES_DIR, "old-id"))).toBe(false);
-    expect(retried?.prompt).toContain(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(retried?.prompt).not.toContain("old-id");
+    expect(retried.attachments?.[0]?.file).toBe(`.leglas/captures/${retried.id}/frame.png`);
+    expect(readFileSync(join(cwd, retried.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual([retried.id]);
+    expect(retried.prompt).toContain(`.leglas/captures/${retried.id}/frame.png`);
+    expect(retried.prompt).not.toContain("old-id");
 
     expect((await retry("bare-id")).status).toBe(200);
     const bare = (await readRequests(cwd)).find((entry) => entry.title === "Ledger");
@@ -2591,6 +2696,45 @@ describe("startServer", () => {
       return { shellDir, server };
     };
 
+    test("a file preview cannot release a running writer's lock", async () => {
+      const { shellDir, server } = await startBundled();
+      const file = join(shellDir, ".leglas", "requests.json");
+
+      await withFileLock(file, 500, async () => {
+        const alias = join(shellDir, "empty.txt");
+        linkSync(file + ".guard", alias);
+
+        for (const path of [".leglas/requests.json.guard", "empty.txt"]) {
+          const response = await fetch(`${server.url}/leglas/files/paper/${path}`);
+
+          expect(await response.text()).toBe("");
+          expect(response.status).toBe(200);
+        }
+
+        unlinkSync(alias);
+
+        const child = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--experimental-strip-types",
+            "-e",
+            `import { withFileLock } from ${JSON.stringify(new URL("./file-lock.ts", import.meta.url).href)};
+          try {
+            await withFileLock(process.argv[1], 100, async () => console.log("entered"));
+          } catch (error) {
+            console.log(error.code);
+          }`,
+            file,
+          ],
+          { timeout: 8000, encoding: "utf8" },
+        );
+
+        expect(child.status).toBe(0);
+        expect(child.stdout.trim()).toBe("ELOCKED");
+      });
+    });
+
     test("keeps only the files whose names change with their contents", async () => {
       const { server } = await startBundled();
 
@@ -3475,31 +3619,19 @@ describe("a body that is not an object", () => {
       }
     }
 
-    const readers =
-      (source.match(/req\.on\("data"/g) ?? []).length -
-      2 +
-      (source.match(/readShareBody\(req,/g) ?? []).length +
-      (source.match(/readGenerationBody\(req,/g) ?? []).length;
-
-    const takesNothing = new Set(
-      Object.entries(NOT_A_JSON_OBJECT)
-        .filter(([, why]) => why === "takes nothing at all")
-        .map(([route]) => route),
-    );
+    const jsonRoutes = found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    const readers = source.match(/return (?:void )?\w+\(req, res, (?:async )?\(/g) ?? [];
 
     expect(
       Object.keys(NOT_A_JSON_OBJECT).filter((route) => !found.includes(route)),
       "a stale exemption",
     ).toEqual([]);
-    expect(
-      found.filter((route) => !takesNothing.has(route)),
-      "a body reader the scan cannot see",
-    ).toHaveLength(readers);
+    expect(jsonRoutes, "a body reader the scan cannot see").toHaveLength(readers.length);
 
     source = source.replace(single, "").replace(grouped, "");
     expect(source.match(/req\.method === "POST"/g), "a POST route the scan cannot read").toBeNull();
 
-    return found.filter((route) => !(route in NOT_A_JSON_OBJECT));
+    return jsonRoutes;
   };
 
   test("is refused by every route that takes one, and none of them fall over", async () => {
