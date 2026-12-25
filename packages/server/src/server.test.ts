@@ -1,6 +1,8 @@
 import { ChildProcess, spawnSync } from "node:child_process";
 import { boundPort, detectNoAgents, readJson, required } from "./test-helpers.js";
 import http from "node:http";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 
 import {
   existsSync,
@@ -13,6 +15,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -39,6 +42,7 @@ import {
   markFailed,
   readRequests,
   removeRequest,
+  REQUESTS_PATH,
 } from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
@@ -1744,6 +1748,54 @@ describe("startServer", () => {
     expect(await idle.json()).toEqual({ ok: true, cancelled: false });
   });
 
+  const missingId = '{"requests":[{"title":"Hero"}]}';
+
+  test.each(['{"requests":[', '{"requests":null}', missingId, null])(
+    "startup keeps captures until the queue is repaired (%s)",
+    async (damage) => {
+      const cwd = mkdtempSync(join(tmpdir(), "leglas-queue-repair-"));
+      const queue = join(cwd, REQUESTS_PATH);
+      const frame = join(cwd, CAPTURES_DIR, "hero", "frame.png");
+      const stale = join(cwd, REFERENCES_DIR, "stale.png");
+      mkdirSync(join(cwd, CAPTURES_DIR, "hero"), { recursive: true });
+      mkdirSync(join(cwd, REFERENCES_DIR), { recursive: true });
+      writeFileSync(frame, TWO_BY_THREE_PNG);
+      writeFileSync(stale, TWO_BY_THREE_PNG);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      utimesSync(stale, twoHoursAgo, twoHoursAgo);
+
+      if (damage === null) symlinkSync("missing.json", queue);
+      else writeFileSync(queue, damage);
+
+      const options = { config: configFor(await startOrigin()), port: 0, cwd };
+      const server = await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(stale)).toBe(false);
+      await server.close();
+
+      if (damage === null) {
+        const next = { title: "Other", url: "/", intent: "x", target: null, prompt: "x" };
+        await expect(appendRequest(cwd, next)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+
+      if (damage === missingId) await collectRequests(cwd);
+
+      if (damage === missingId || damage === null) {
+        const restarted = await start(options);
+        expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+        await restarted.close();
+      }
+
+      unlinkSync(queue);
+      writeFileSync(queue, '{"requests":[{"id":"hero"}]}');
+      const orphan = join(cwd, CAPTURES_DIR, "orphan");
+      mkdirSync(orphan);
+      await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(orphan)).toBe(false);
+    },
+  );
+
   test("a retry is a fresh queued copy that keeps the failed request's captures", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-retry-captures-"));
     await appendRequest(
@@ -1783,12 +1835,40 @@ describe("startServer", () => {
         body: JSON.stringify({ id }),
       });
 
-    const response = await retry("old-id");
+    const queue = join(cwd, REQUESTS_PATH);
+    const original = readFileSync(queue);
+    const rename = fs.rename;
 
-    expect(response.status).toBe(200);
+    const diskFull = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === queue && readFileSync(from, "utf8").includes("Aurora")) {
+        throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+      }
+
+      return rename(from, to);
+    });
+
+    try {
+      syncBuiltinESMExports();
+      expect((await retry("old-id")).status).toBe(500);
+    } finally {
+      diskFull.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    expect(readFileSync(queue)).toEqual(original);
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual(["old-id"]);
+    expect(readFileSync(join(cwd, CAPTURES_DIR, "old-id/frame.png"), "utf8")).toBe("frame");
+
+    const attempts = await Promise.all([retry("old-id"), retry("old-id")]);
+    expect(attempts.map((attempt) => attempt.status).sort()).toEqual([200, 404]);
+    const response = required(attempts.find((attempt) => attempt.ok));
+
     expect(await response.json()).toEqual({ ok: true });
-    const retried = (await readRequests(cwd)).find((entry) => entry.title === "Aurora");
-    expect(retried?.id).not.toBe("old-id");
+    const requests = await readRequests(cwd);
+    expect(requests.map((entry) => entry.title)).toEqual(["Ledger", "Aurora"]);
+    const retried = required(requests[1]);
+    expect(retried.failure).toBeUndefined();
+    expect(retried.id).not.toBe("old-id");
     expect(retried).toMatchObject({
       status: "queued",
       title: "Aurora",
@@ -1796,11 +1876,11 @@ describe("startServer", () => {
       intent: "warmer",
       target: ".leglas/variants/hero/aurora.tsx",
     });
-    expect(retried?.attachments?.[0]?.file).toBe(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(readFileSync(join(cwd, retried?.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
-    expect(existsSync(join(cwd, CAPTURES_DIR, "old-id"))).toBe(false);
-    expect(retried?.prompt).toContain(`.leglas/captures/${retried?.id}/frame.png`);
-    expect(retried?.prompt).not.toContain("old-id");
+    expect(retried.attachments?.[0]?.file).toBe(`.leglas/captures/${retried.id}/frame.png`);
+    expect(readFileSync(join(cwd, retried.attachments?.[0]?.file ?? ""), "utf8")).toBe("frame");
+    expect(readdirSync(join(cwd, CAPTURES_DIR))).toEqual([retried.id]);
+    expect(retried.prompt).toContain(`.leglas/captures/${retried.id}/frame.png`);
+    expect(retried.prompt).not.toContain("old-id");
 
     expect((await retry("bare-id")).status).toBe(200);
     const bare = (await readRequests(cwd)).find((entry) => entry.title === "Ledger");
