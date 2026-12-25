@@ -30,6 +30,10 @@ Each entry ends with which of the three it reaches.
   Leglas puts the placeholder back before it reports the failure, so the
   other directions keep loading. (`leglas`)
 
+- **A stopped build still tells you which other files it changed.** If you
+  or a repeated failure stops a build after it edits a file outside its own,
+  Leglas names the file so you can check it. (`leglas`)
+
 ## 1.5.3 (2026-12-25): Variations and safer request retries
 
 ### Fixed
