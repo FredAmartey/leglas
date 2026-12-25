@@ -21,6 +21,7 @@ import { markPreviewLoaded, previewIsLoaded, resetPreviewLoaded } from "./previe
 import { dismissToast, pushToast, TOAST_TTL, type Toast } from "./ui/toasts.js";
 import { adoptLayout, viewerPrefsRaw } from "./share/share.js";
 import { openLink, withoutLink, type InterfaceLink } from "./link.js";
+import { readPlace } from "./place.js";
 import type { BranchPreviewState, Preview, ShareLayout } from "./types.js";
 import { readJson, refusal } from "./net/api.js";
 
@@ -73,15 +74,27 @@ export function useShellState({
     const first = opened?.prefs ?? saved;
     const hidden = new Set(first.hidden);
 
+    const place = readPlace(project);
+
+    const onRail = (title: string | null): title is string =>
+      title !== null && first.order.includes(title) && !hidden.has(title);
+
+    const kept =
+      place !== null && opened?.direction == null && onRail(place.direction) ? place : null;
+
+    const keptCompare =
+      viewer === undefined && kept !== null && onRail(kept.compare) ? kept.compare : null;
+
     return {
       prefs: first,
       active:
         opened?.direction ??
+        kept?.direction ??
         first.order.find((title) => !hidden.has(title)) ??
         first.order[0] ??
         "",
-      linked: opened?.direction ?? null,
-      compare: opened?.compare ?? null,
+      reveal: opened?.direction ?? kept?.direction ?? null,
+      compare: opened?.compare ?? keptCompare,
       missing: opened?.missing ?? [],
     };
   });
@@ -143,20 +156,18 @@ export function useShellState({
   }, [prefs, key, viewer]);
 
   useEffect(() => {
+    const row = [...document.querySelectorAll<HTMLElement>("li[data-title]")].find(
+      (entry) => entry.dataset.title === start.reveal,
+    );
+
+    row?.scrollIntoView({ block: "nearest" });
+
     if (viewer !== undefined) return;
     const asked = new URLSearchParams(window.location.search);
 
     if (asked.has("direction") || asked.has("compare")) {
       window.history.replaceState(window.history.state, "", withoutLink(window.location.href));
     }
-
-    if (link === null) return;
-
-    const row = [...document.querySelectorAll<HTMLElement>("li[data-title]")].find(
-      (entry) => entry.dataset.title === start.linked,
-    );
-
-    row?.scrollIntoView({ block: "nearest" });
 
     if (start.missing.length > 0) {
       notify({

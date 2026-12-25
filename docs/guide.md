@@ -25,6 +25,14 @@ corner. Its popover holds the viewport presets and a few preferences,
 such as hiding your framework's dev badge when it covers the part you are
 judging.
 
+## Refreshing
+
+Refresh the page and Leglas reopens the direction you were on, side by side
+with its comparison if you had one. Each browser tab remembers its own
+direction. A new tab starts on the first one. If the direction is gone,
+Leglas opens the first one left. Anything you did inside the page, such as
+scrolling or filling in a form, starts over.
+
 ## Clearing local directions
 
 Choose **Clear local directions** in Leglas tools to start a fresh review. The
