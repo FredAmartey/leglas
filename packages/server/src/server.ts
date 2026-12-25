@@ -86,6 +86,7 @@ import {
   composeRequest,
   isTerminal,
   newRequestId,
+  readQueue,
   readRequests,
   removeRequest,
   type PendingRequest,
@@ -2712,16 +2713,21 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   options.updates?.setPort(port);
   const liveFiles = watchLiveFiles(cwd, bootConfigPath, live);
   liveHealth = watchHealth(target, live, healthProbeMs);
-  const waiting = await readRequests(cwd).catch(() => []);
+  const queue = await readQueue(cwd).catch(() => null);
 
-  if (waiting.some((request) => request.status === "picked-up")) {
+  if (queue?.requests.some((request) => request.status === "picked-up")) {
     hostsSeen.set(HOST_BEFORE_START, { at: Date.now() });
   }
 
-  await pruneCaptures(
-    cwd,
-    waiting.map((request) => request.id),
-  ).catch(() => {});
+  if (queue?.canPruneCaptures) {
+    await pruneCaptures(
+      cwd,
+      queue.requests.map((request) => request.id),
+    ).catch(() => {});
+  } else {
+    await pruneReferences(cwd).catch(() => {});
+  }
+
   await writeServerInfo(cwd, {
     port,
     url: `http://localhost:${port}`,

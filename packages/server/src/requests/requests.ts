@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import lockfile from "proper-lockfile";
-import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 
@@ -426,7 +426,13 @@ type Queue = { requests: PendingRequest[]; receipts: string[] };
 
 const QUEUE_PATIENCE_MS = 2_400;
 
-async function readQueue(cwd: string): Promise<Queue> {
+function isMissingFile(error: NodeJS.ErrnoException): boolean {
+  return error.code === "ENOENT";
+}
+
+const FALLBACK_INDEX = /^(0|[1-9][0-9]*)$/;
+
+export async function readQueue(cwd: string): Promise<Queue & { canPruneCaptures: boolean }> {
   try {
     const raw = await readFile(join(cwd, REQUESTS_PATH), "utf8");
     const parsed = parseJson(raw);
@@ -497,11 +503,16 @@ async function readQueue(cwd: string): Promise<Queue> {
       return { ...loaded, ...optional } as PendingRequest;
     });
 
-    return { requests, receipts };
+    const canPruneCaptures = requests.every(({ id }) => !FALLBACK_INDEX.test(id));
+
+    return { requests, receipts, canPruneCaptures };
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return { requests: [], receipts: [] };
-    throw error;
+    if (!(error instanceof Error) || !isMissingFile(error)) throw error;
+    const missing = await lstat(join(cwd, REQUESTS_PATH)).then(() => false, isMissingFile);
+
+    if (!missing) throw error;
+
+    return { requests: [], receipts: [], canPruneCaptures: true };
   }
 }
 
