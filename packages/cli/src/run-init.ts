@@ -34,6 +34,12 @@ export async function runInit(
     force: options.force,
   });
 
+  if (plan.error) {
+    deps.log(options.json ? JSON.stringify({ ok: false, error: plan.error }) : plan.error);
+
+    return { exitCode: 2 };
+  }
+
   const touched: string[] = [];
 
   for (const write of plan.writes) {

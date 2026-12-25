@@ -67,6 +67,19 @@ describe("planInit", () => {
     expect(contents.split("<!-- leglas:end -->")).toHaveLength(2);
   });
 
+  test.each([
+    AGENTS_MARKER_START,
+    AGENTS_MARKER_END,
+    `${AGENTS_MARKER_END}\n${AGENTS_MARKER_START}`,
+    `${AGENTS_MARKER_START}\n${onDisk}`,
+    `${onDisk}\n${AGENTS_MARKER_END}`,
+    `${onDisk}\n${onDisk}`,
+  ])("leaves project notes alone when the section is ambiguous (%#)", (markers) => {
+    const agents = `# Project\n${markers}\n## Our notes\nKeep this.\n`;
+
+    expect(write(plan({ agents, force: true }), "AGENTS.md")).toBeUndefined();
+  });
+
   test("creates a starter config when the project has none", () => {
     expect(write(plan(), "leglas.config.ts")?.contents).toContain("previews");
   });
