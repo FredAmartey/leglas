@@ -12,16 +12,10 @@ Each entry ends with which of the three it reaches.
 
 ### Fixed
 
-- **Adding several directions at once is quick.** An agent that registered a
-  whole set together waited about a fifth of a second for each one after the
-  first, so twenty took close to four seconds. They now go in one after
-  another without the pause. Requests sent at the same moment queue the same
-  way. (`leglas`, `leglas-mcp`)
-
-- **Directions no longer go missing after a crash.** If a process was killed
-  while saving, others waiting to save could overwrite each other and drop a
-  direction that had been accepted. Update both packages, since an older one
-  running beside the new one can still do it. (`leglas`, `leglas-mcp`)
+- **Parallel adds keep their order.** When one Leglas process adds several
+  directions or queues several requests at once, they now take turns in the
+  order they arrived. Each writer can start as soon as the previous one
+  finishes. (`leglas`, `leglas-mcp`)
 
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 

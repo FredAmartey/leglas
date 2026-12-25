@@ -55,44 +55,34 @@ test("a long line of slow writers turns nobody away while it keeps moving", asyn
   expect(wrote).toEqual(asked);
 });
 
-test("writers give up while another process holds the file and work once it is free", async () => {
+test("a failed acquisition hands the next waiting writers their turns in order", async () => {
   const file = scratchFile();
   mkdirSync(`${file}.lock`);
   const wrote: string[] = [];
 
-  const write = (name: string) =>
-    withFileLock(file, 100, async () => {
+  const write = (name: string, patienceMs: number) =>
+    withFileLock(file, patienceMs, async () => {
       wrote.push(name);
     });
 
-  const refused = await Promise.allSettled([write("first"), write("second")]);
+  const first = write("first", 100);
+  const second = write("second", 60_000);
+  const third = write("third", 60_000);
 
-  expect(refused).toMatchObject([
-    { status: "rejected", reason: { code: "ELOCKED" } },
-    { status: "rejected", reason: { code: "ELOCKED" } },
-  ]);
+  await expect(first).rejects.toMatchObject({ code: "ELOCKED" });
+  expect(wrote).toEqual([]);
 
   rmdirSync(`${file}.lock`);
-  await write("third");
-  expect(wrote).toEqual(["third"]);
+  await Promise.all([second, third]);
+  expect(wrote).toEqual(["second", "third"]);
 });
 
-test("a dead process's lock is cleared by one waiting process at a time", async () => {
+test("an abandoned file lock can still be reclaimed", async () => {
   const file = scratchFile();
   const lock = `${file}.lock`;
-  const takeover = `${file}.takeover.lock`;
   const longAgo = new Date(Date.now() - 60_000);
   mkdirSync(lock);
   utimesSync(lock, longAgo, longAgo);
-  mkdirSync(takeover);
-
-  await expect(withFileLock(file, 100, async () => "wrote")).rejects.toMatchObject({
-    code: "ELOCKED",
-  });
-  expect(existsSync(lock)).toBe(true);
-
-  rmdirSync(takeover);
   expect(await withFileLock(file, 100, async () => "wrote")).toBe("wrote");
   expect(existsSync(lock)).toBe(false);
-  expect(existsSync(takeover)).toBe(false);
 });

@@ -20,11 +20,9 @@ A viewer can lose access while waiting. Recheck the grant when work starts. A st
 
 ## Writing the queue and the registry
 
-The CLI, the MCP server and a running Leglas are separate processes that write the same files. [The file lock](packages/server/src/file-lock.ts) has to stay for them. Writers inside one process wait in a line first, so only one of them polls the lock. A writer's patience starts when it asks and is spent by every pause the line makes for that lock. Starting it at the front of the line would make twenty writers behind a stuck lock fail one after another. Counting pauses means a slow machine waits longer. A long line that keeps moving refuses nobody.
+The CLI, the MCP server and a running Leglas share files. Inside each process, [the queue](packages/server/src/file-lock.ts) lets one writer per path try the file lock at a time. It hands the next writer its turn even after a failure. A waiter that sees no new acquisition for a full check interval leaves the queue and cannot write later. The interval is twice the file lock retry budget.
 
-A lock left by a killed process counts as dead after ten seconds. Clearing it takes a second lock and a second look at its age. Without them, two waiting processes can both see the dead lock, and the slower one deletes the lock the faster one just took. An older Leglas does not take the second lock, so that race is only closed between processes that have this version.
-
-[File lock tests](packages/server/src/file-lock.test.ts) cover a stuck writer, a slow line, a lock held elsewhere and a dead lock. The [registry](packages/server/src/config/local-previews.test.ts) and [queue](packages/server/src/requests/requests.test.ts) tests check the order. The registry waits long enough to outlast a dead lock. The request queue gives up sooner, and the interface then says the request was not queued.
+Each writer still takes the same `proper-lockfile` lock with 60 retries spaced 200 ms apart for the registry or 40 ms for requests. Ordering applies only inside a process. Two processes racing to reclaim an abandoned lock can still overwrite each other's changes.
 
 ## Installing an update
 
