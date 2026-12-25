@@ -18,6 +18,12 @@ A stopped process can still finish a write. [Generation](packages/server/src/gen
 
 A viewer can lose access while waiting. Recheck the grant when work starts. A stop can also arrive while the server binds a port. [Sharing](packages/server/src/share/share.ts) closes the new listener if a stop won the race. [Share tests](packages/server/src/share/share.test.ts) exercise both cases.
 
+## Writing the queue and the registry
+
+The CLI, the MCP server and a running Leglas share files. Inside each process, [the queue](packages/server/src/file-lock.ts) lets one writer per path try the file lock at a time. It hands the next writer its turn even after a failure. A waiter that sees no new acquisition for a full check interval leaves the queue and cannot write later. The interval is twice the file lock retry budget.
+
+Each writer still takes the same `proper-lockfile` lock with 60 retries spaced 200 ms apart for the registry or 40 ms for requests. Ordering applies only inside a process. Two processes racing to reclaim an abandoned lock can still overwrite each other's changes.
+
 ## Installing an update
 
 A check that finishes during installation must preserve the install state and pinned version. Otherwise the interface can offer a second installation. See [update handling](packages/server/src/update.ts) and [the concurrent check test](packages/server/src/update.test.ts).

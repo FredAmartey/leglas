@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +16,7 @@ import {
   addLocalPreview,
   dropLocalPreviews,
   readLocalPreviews,
+  restoreExploration,
 } from "./local-previews.js";
 import type { Preview } from "./config.js";
 
@@ -158,6 +166,42 @@ describe("addLocalPreview", () => {
     const { previews } = await readLocalPreviews(dir);
     expect(previews.map(({ title }) => title).sort()).toEqual(["Aurora", "Dusk"]);
     expect(previews.find(({ title }) => title === "Dusk")?.url).toBe(added[1]?.ok ? "/a" : "/b");
+  });
+
+  test("lands directions in the order they were added once another process lets go", async () => {
+    const dir = scratch();
+    const lock = join(dir, `${LOCAL_PREVIEWS_PATH}.lock`);
+    mkdirSync(lock, { recursive: true });
+    const add = (title: string) => addLocalPreview(dir, { title, url: "/" }, shared);
+
+    const waiting = ["Aurora", "Dusk", "Ledger", "Pouch"].map(add);
+    await new Promise((settle) => setTimeout(settle, 100));
+    expect(existsSync(join(dir, LOCAL_PREVIEWS_PATH))).toBe(false);
+
+    rmdirSync(lock);
+    await Promise.all([...waiting, add("Last")]);
+
+    expect((await readLocalPreviews(dir)).previews.map(({ title }) => title)).toEqual([
+      "Aurora",
+      "Dusk",
+      "Ledger",
+      "Pouch",
+      "Last",
+    ]);
+  });
+
+  test("keeps adding after a change ahead of it fails", async () => {
+    const dir = scratch();
+
+    const [restored, ...added] = await Promise.allSettled([
+      restoreExploration(dir, ".leglas/recovery/missing", shared),
+      addLocalPreview(dir, { title: "Aurora", url: "/?a" }, shared),
+      addLocalPreview(dir, { title: "Dusk", url: "/?b" }, shared),
+    ]);
+
+    expect(restored.status).toBe("rejected");
+    expect(added.map(({ status }) => status)).toEqual(["fulfilled", "fulfilled"]);
+    expect((await readLocalPreviews(dir)).previews).toHaveLength(2);
   });
 
   test("appends rather than replacing what is already there", async () => {

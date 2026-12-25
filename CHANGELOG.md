@@ -17,6 +17,13 @@ Each entry ends with which of the three it reaches.
   share link downloads about 2 KB instead of 660 KB. The first visit costs the
   same as before. (`leglas`)
 
+### Fixed
+
+- **Parallel saves spend less time waiting.** When one Leglas process adds
+  directions or queues requests at once, writes to the same file take turns
+  in the order they reach the file queue. Each writer can start as soon as
+  the previous one finishes. (`leglas`, `leglas-mcp`)
+
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed
