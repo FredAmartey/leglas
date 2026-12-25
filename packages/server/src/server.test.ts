@@ -2721,7 +2721,13 @@ describe("startServer", () => {
 
       const edited = html.replaceAll("today", "later");
       writeFileSync(file, edited);
-      expect(gunzipSync(await buffer(await visit("gzip"))).toString()).toBe(edited);
+
+      for (const encoding of ["gzip", "identity;q=0, *;q=1"]) {
+        const compressed = await visit(encoding);
+        const updated = await buffer(compressed);
+        expect(compressed.headers["content-encoding"]).toBe("gzip");
+        expect(gunzipSync(updated).toString()).toBe(edited);
+      }
 
       for (const encoding of ["identity", "gzip;q=0, *;q=1", "gzip;q=0.3, identity;q=1"]) {
         const plain = await visit(encoding);

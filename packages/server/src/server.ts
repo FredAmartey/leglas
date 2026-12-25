@@ -468,10 +468,11 @@ const MIN_GZIP_HTML_BYTES = 16 * 1024;
 
 function prefersGzip(header: string | undefined): boolean {
   let gzip = 0;
-  let identity = 0;
+  let identity: number | undefined;
+  let wildcard = 0;
 
   for (const item of header?.split(",") ?? []) {
-    const match = /^(gzip|identity)(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(
+    const match = /^(gzip|identity|\*)(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(
       item.trim(),
     );
 
@@ -481,12 +482,14 @@ function prefersGzip(header: string | undefined): boolean {
     if (match[1]?.toLowerCase() === "gzip") {
       if (quality === 0) return false;
       gzip = quality;
+    } else if (match[1] === "*") {
+      wildcard = quality;
     } else {
       identity = quality;
     }
   }
 
-  return gzip > 0 && gzip >= identity;
+  return gzip > 0 ? gzip >= (identity ?? 0) : identity === 0 && wildcard > 0;
 }
 
 function serveFrom(
