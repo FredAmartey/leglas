@@ -64,6 +64,9 @@ describe("startPoll", () => {
     expect(signals).toHaveLength(1);
 
     first.settle();
+    await flush();
+    expect(signals).toHaveLength(1);
+
     await vi.advanceTimersByTimeAsync(2000);
     expect(signals).toHaveLength(2);
 
@@ -73,13 +76,13 @@ describe("startPoll", () => {
     stop();
   });
 
-  test("abandons a read that outlives its deadline, then resumes reading", async () => {
-    const { signals, stop } = start(never, { timeoutMs: 10_000 });
+  test("a timeout releases one missed interval without waiting for the next tick", async () => {
+    const { signals, stop } = start(never, { everyMs: 3000, timeoutMs: 10_000 });
 
     await vi.advanceTimersByTimeAsync(9000);
     expect(signals[0]?.aborted).toBe(false);
 
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(1000);
 
     expect(signals).toHaveLength(2);
     expect(signals[0]?.aborted).toBe(true);
@@ -180,24 +183,119 @@ describe("a loop driven by something other than the clock", () => {
     expect(nudge.run).toBeNull();
   });
 
-  test("a nudge arriving mid-read is dropped, not queued behind it", async () => {
-    const nudge: Held = { run: null };
+  function nudged(task: () => Promise<void>, options: Partial<PollOptions> = {}) {
+    let nudge = () => {};
 
-    const { signals, stop } = start(never, {
-      everyMs: 15_000,
+    const poll = start(task, {
+      everyMs: 3_600_000,
       subscribe: (run) => {
-        nudge.run = run;
+        nudge = run;
 
         return () => {};
       },
+      ...options,
     });
 
-    nudge.run?.();
-    nudge.run?.();
-    nudge.run?.();
+    return { ...poll, nudge: () => nudge() };
+  }
+
+  test("nudges arriving mid-read owe one read between them, once it is back", async () => {
+    const first = deferred();
+    const reads = [first.promise];
+    const { signals, nudge, stop } = nudged(() => reads.shift() ?? Promise.resolve());
+
+    nudge();
+    nudge();
+    nudge();
     await flush();
+    expect(signals).toHaveLength(1);
+
+    first.settle();
+    await flush();
+    expect(signals).toHaveLength(2);
+    stop();
+  });
+
+  test("a read owed behind one that failed is left to the interval", async () => {
+    const first = deferred();
+    const reads = [first.promise];
+
+    const { signals, nudge, stop } = nudged(() => reads.shift() ?? Promise.resolve(), {
+      everyMs: 15_000,
+    });
+
+    nudge();
+    first.fail(new Error("the server went away"));
+    await flush();
+    expect(signals).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(signals).toHaveLength(2);
+    stop();
+  });
+
+  test("a read owed behind an abandoned one goes out once, however late the old one ends", async () => {
+    const first = deferred();
+    const reads = [first.promise];
+    const { signals, nudge, stop } = nudged(() => reads.shift() ?? never(), { timeoutMs: 10_000 });
+
+    nudge();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+
+    nudge();
+    first.fail(new Error("aborted"));
+    await flush();
+    expect(signals).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true, true]);
+    stop();
+  });
+
+  test("stopping forgives the read still owed", async () => {
+    const first = deferred();
+    const { signals, nudge, stop } = nudged(() => first.promise);
+
+    nudge();
+    stop();
+    nudge();
+    first.settle();
+    await vi.advanceTimersByTimeAsync(60_000);
 
     expect(signals).toHaveLength(1);
+  });
+
+  test("a steady stream of nudges reads back to back, one at a time, and ends on the last change", async () => {
+    let change = 0;
+    let seen = 0;
+    let open = 0;
+    let most = 0;
+
+    const { signals, nudge, stop } = nudged(async () => {
+      const reading = change;
+      open += 1;
+      most = Math.max(most, open);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      open -= 1;
+      seen = reading;
+    });
+
+    for (change = 1; change <= 50; change += 1) {
+      nudge();
+      await vi.advanceTimersByTimeAsync(40);
+    }
+
+    change = 50;
+    expect(seen).toBeGreaterThan(40);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(seen).toBe(50);
+    expect(most).toBe(1);
+    expect(signals.length).toBeLessThanOrEqual(22);
+
+    const settled = signals.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(signals).toHaveLength(settled);
     stop();
   });
 });

@@ -18,14 +18,12 @@ export function useShare(enabled: boolean): SharePayload {
 
     const stop = startPoll(
       (signal) =>
-        readShare(signal)
-          .then((next) => {
-            if (cancelled) return;
-            setPayload((current) =>
-              JSON.stringify(current) === JSON.stringify(next) ? current : next,
-            );
-          })
-          .catch(() => {}),
+        readShare(signal).then((next) => {
+          if (cancelled) return;
+          setPayload((current) =>
+            JSON.stringify(current) === JSON.stringify(next) ? current : next,
+          );
+        }),
       {
         everyMs: live ? FALLBACK_MS : IDLE_SHARE_MS,
         subscribe: (run) => liveConnection().on("share", run),

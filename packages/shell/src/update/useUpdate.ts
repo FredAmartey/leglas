@@ -92,18 +92,20 @@ export function useUpdate(
               JSON.stringify(current) === JSON.stringify(next) ? current : next,
             );
           })
-          .catch(() => {
-            if (cancelled || latest.current.wait.status !== "none") return;
+          .catch((cause: unknown) => {
             const going = leaving(latest.current.status);
 
-            if (going === null) return;
-            const now = Date.now();
-            setWait({
-              status: "waiting",
-              version: going.version,
-              since: now,
-              until: now + going.allowance,
-            });
+            if (!cancelled && latest.current.wait.status === "none" && going !== null) {
+              const now = Date.now();
+              setWait({
+                status: "waiting",
+                version: going.version,
+                since: now,
+                until: now + going.allowance,
+              });
+            }
+
+            throw cause;
           }),
       {
         everyMs: waiting ? WAITING_UPDATE_MS : open ? OPEN_UPDATE_MS : IDLE_UPDATE_MS,

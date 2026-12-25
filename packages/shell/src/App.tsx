@@ -53,7 +53,7 @@ export function App() {
       });
 
     const stop = startPoll(
-      (signal) =>
+      (signal, trigger) =>
         read(signal)
           .then((config) => {
             if (cancelled) return;
@@ -68,7 +68,7 @@ export function App() {
           .catch((cause: unknown) => {
             if (cancelled) return;
 
-            if (!wasAborted(cause)) misses.current += 1;
+            if (trigger === "scheduled" && !wasAborted(cause)) misses.current += 1;
             const refused = cause instanceof Refused && cause.status === 403;
             setLoad((current) =>
               (current.status === "ready" || current.status === "ended") &&
@@ -87,6 +87,8 @@ export function App() {
                           : String(cause),
                     },
             );
+
+            throw cause;
           }),
       {
         everyMs: FALLBACK_MS,

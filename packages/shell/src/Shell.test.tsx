@@ -10,7 +10,10 @@ import { Shell } from "./Shell.js";
 import type { Preview, ViewerInfo } from "./types.js";
 import type { JsonValue } from "./json.js";
 import { must } from "./must.js";
-import { FALLBACK_MS } from "./net/live.js";
+import { FALLBACK_MS, FIRST_RETRY_MS } from "./net/live.js";
+import { IDLE_SHARE_MS } from "./share/useShare.js";
+import { IDLE_GENERATION_MS } from "./generation/useGeneration.js";
+import { IDLE_UPDATE_MS } from "./update/useUpdate.js";
 
 const PREVIEWS: Preview[] = [
   { title: "Table", url: "/?hero=table", note: "The plate fills the frame.", tags: ["Hero"] },
@@ -262,6 +265,119 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = "";
+});
+
+async function mountLiveHost(requests: RequestStatus[] = []) {
+  vi.resetModules();
+  const { Shell: Host } = await import("./Shell.js");
+  localStorage.setItem("leglas:a-project", JSON.stringify({ buildDirections: true }));
+  serve(requests, undefined, undefined, { generate: { jobs: [] } });
+  const sockets: EventTarget[] = [];
+  vi.stubGlobal(
+    "WebSocket",
+    class extends EventTarget {
+      constructor() {
+        super();
+        sockets.push(this);
+      }
+    },
+  );
+
+  await render(
+    <Host onSessionEnded={() => {}} previews={PREVIEWS} project="a-project" scanPreviews={false} />,
+  );
+
+  return sockets;
+}
+
+test("a requests notice survives a failed annotations read without a retry loop", async () => {
+  const requests: RequestStatus[] = [];
+  const socket = must((await mountLiveHost(requests))[0], "the live socket");
+  socket.dispatchEvent(new Event("open"));
+
+  const notify = () =>
+    socket.dispatchEvent(
+      new MessageEvent("message", { data: JSON.stringify({ changed: "requests" }) }),
+    );
+
+  const serveRead = fetch;
+  let notes = 0;
+  reads = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== "/leglas/api/annotations") return serveRead(input, init);
+    notes += 1;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    return new Response(null, { status: 503 });
+  });
+
+  await after(notify, 50);
+  expect(notes).toBe(1);
+  requests.push({ id: "r1", title: "Menu", status: "queued", mode: "variant" });
+  await after(() => {
+    notify();
+    notify();
+  }, 100);
+  expect(document.body.textContent).not.toContain("Change queued");
+  await after(() => {}, 50);
+  expect(document.body.textContent).toContain("Change queued");
+  await after(() => {}, 1_000);
+  expect(reads.filter((read) => read === "requests")).toHaveLength(2);
+  expect(notes).toBe(2);
+});
+
+test.each([
+  ["share", IDLE_SHARE_MS],
+  ["generate", IDLE_GENERATION_MS],
+  ["update", IDLE_UPDATE_MS],
+  ["health", FALLBACK_MS],
+  ["requests", FALLBACK_MS],
+  ["annotations", FALLBACK_MS],
+] as const)("a failed reconnect read of %s releases the scheduled check", async (name, everyMs) => {
+  const sockets = await mountLiveHost();
+  const emit = (type: string) => must(sockets.at(-1), "a socket").dispatchEvent(new Event(type));
+  await after(() => emit("open"), everyMs - FIRST_RETRY_MS - 100);
+  await after(() => emit("close"), FIRST_RETRY_MS);
+  expect(sockets).toHaveLength(2);
+  reads = [];
+  const serveRead = fetch;
+  let attempts = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === `/leglas/api/${name}`) {
+      attempts += 1;
+
+      if (attempts === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throw new TypeError("Failed to fetch");
+      }
+
+      if (name === "share") {
+        const share = { ...VIEWER, titles: ["Table"], tunnel: { status: "none" }, grants: [] };
+
+        return new Response(JSON.stringify({ share, tunnels: [] }));
+      }
+    }
+
+    return serveRead(input, init);
+  });
+
+  await after(() => emit("open"), 150);
+  expect(attempts).toBe(1);
+
+  if (name === "share") {
+    expect(document.querySelector('button[aria-label="Share"]')).not.toBeNull();
+  }
+
+  await after(() => {}, 50);
+
+  if (name === "share") {
+    expect(document.querySelector('button[aria-label^="Sharing."]')).not.toBeNull();
+
+    return;
+  }
+
+  if (name === "requests") expect(reads.filter((read) => read === "annotations")).toHaveLength(2);
+  expect(attempts).toBe(2);
 });
 
 describe("the rail and the stage", () => {
