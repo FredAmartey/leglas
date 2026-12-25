@@ -1,6 +1,6 @@
 {
   "name": "leglas-mcp",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Stdio MCP server exposing Leglas to agent hosts that cannot run a shell.",
   "type": "module",
   "bin": {
