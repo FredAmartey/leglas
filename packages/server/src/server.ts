@@ -15,6 +15,7 @@ import http from "node:http";
 import net from "node:net";
 import { basename, dirname, extname, join, normalize, relative } from "node:path";
 import { pipeline, type Duplex } from "node:stream";
+import { constants, createGzip } from "node:zlib";
 
 import { parseTemplate } from "./agents/agent-command.js";
 import {
@@ -463,24 +464,52 @@ async function sendBundledAsset(
   res.end(body);
 }
 
+const MIN_GZIP_HTML_BYTES = 16 * 1024;
+
+function prefersGzip(header: string | undefined): boolean {
+  let gzip = 0;
+  let identity: number | undefined;
+  let wildcard = 0;
+
+  for (const item of header?.split(",") ?? []) {
+    const match = /^(gzip|identity|\*)(?:\s*;\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(
+      item.trim(),
+    );
+
+    if (!match) continue;
+    const quality = Number(match[2] ?? 1);
+
+    if (match[1]?.toLowerCase() === "gzip") {
+      if (quality === 0) return false;
+      gzip = quality;
+    } else if (match[1] === "*") {
+      wildcard = quality;
+    } else {
+      identity = quality;
+    }
+  }
+
+  return gzip > 0 ? gzip >= (identity ?? 0) : identity === 0 && wildcard > 0;
+}
+
 function serveFrom(
   res: http.ServerResponse,
   dir: string,
   relativePath: string,
-  bundledBefore?: number,
+  { bundledBefore, mount }: { bundledBefore?: number | undefined; mount?: http.IncomingMessage },
 ): boolean {
   const relative = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(dir, relative);
 
   if (!candidate.startsWith(dir)) return false;
 
-  let empty: boolean;
+  let size: number;
 
   try {
     const stat = statSync(candidate);
 
     if (!stat.isFile()) return false;
-    empty = stat.size === 0;
+    size = stat.size;
   } catch {
     return false;
   }
@@ -491,16 +520,31 @@ function serveFrom(
     ? CONTENT_TYPES[extension]
     : "application/octet-stream";
 
-  if (!empty && bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
+  if (size > 0 && bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
     void sendBundledAsset(res, candidate, contentType, bundledBefore).catch(() => res.destroy());
 
     return true;
   }
 
+  const negotiable =
+    mount?.method === "GET" && extension === ".html" && size >= MIN_GZIP_HTML_BYTES;
+
+  const gzip = negotiable && prefersGzip(mount.headers["accept-encoding"]);
+
+  if (negotiable) res.appendHeader("Vary", "Accept-Encoding");
+
+  if (gzip) res.setHeader("Content-Encoding", "gzip");
   res.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
 
-  if (empty) res.end();
-  else pipeline(createReadStream(candidate), res, () => {});
+  if (size === 0) res.end();
+  else if (gzip) {
+    pipeline(
+      createReadStream(candidate),
+      createGzip({ level: constants.Z_BEST_SPEED }),
+      res,
+      () => {},
+    );
+  } else pipeline(createReadStream(candidate), res, () => {});
 
   return true;
 }
@@ -514,7 +558,7 @@ function serveShellFile(
   const relative = normalize(urlPath.slice(LEGLAS_PREFIX.length)).replace(/^(\.\.[/\\])+/, "");
   const isRoot = relative === "" || relative === "." || relative === "/";
 
-  return serveFrom(res, shellDir, isRoot ? "index.html" : relative, bundledBefore);
+  return serveFrom(res, shellDir, isRoot ? "index.html" : relative, { bundledBefore });
 }
 
 type ConfigSnapshot = { path: string; mtimeMs: number } | null;
@@ -2417,7 +2461,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const dir = fileMounts.get(slug);
 
       const serveMount = (): void => {
-        if (dir !== undefined && relative !== "" && serveFrom(res, dir, relative)) return;
+        if (dir !== undefined && relative !== "" && serveFrom(res, dir, relative, { mount: req }))
+          return;
         res.writeHead(404, {
           "content-type": "text/plain; charset=utf-8",
           "cache-control": "no-store",
