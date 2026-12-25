@@ -5,7 +5,7 @@ export const AGENTS_MARKER_START = "<!-- leglas:start -->";
 
 export const AGENTS_MARKER_END = "<!-- leglas:end -->";
 
-export type InitPlan = { writes: Write[]; gitignore: string | null };
+export type InitPlan = { writes: Write[]; gitignore: string | null; error?: string };
 
 const AGENTS_SECTION = `${AGENTS_MARKER_START}
 
@@ -150,18 +150,28 @@ export function planInit(options: {
 }): InitPlan {
   const writes: Write[] = [];
   const agents = options.agents ?? "";
-  const hasSection = agents.includes(AGENTS_MARKER_START);
+  const start = agents.indexOf(AGENTS_MARKER_START);
+  const end = agents.indexOf(AGENTS_MARKER_END);
 
-  if (!hasSection) {
+  if (start === -1 && end === -1) {
     const preamble = agents.replace(/\n*$/, "");
     writes.push({
       path: "AGENTS.md",
       contents: preamble === "" ? AGENTS_SECTION : `${preamble}\n\n${AGENTS_SECTION}`,
     });
+  } else if (
+    start === -1 ||
+    end < start ||
+    start !== agents.lastIndexOf(AGENTS_MARKER_START) ||
+    end !== agents.lastIndexOf(AGENTS_MARKER_END)
+  ) {
+    return {
+      writes: [],
+      gitignore: null,
+      error: `Fix the Leglas section in AGENTS.md. Keep one ${AGENTS_MARKER_START} followed by one ${AGENTS_MARKER_END} and run init again.`,
+    };
   } else if (options.force === true) {
-    const start = agents.indexOf(AGENTS_MARKER_START);
-    const end = agents.indexOf(AGENTS_MARKER_END);
-    const after = end === -1 ? "" : agents.slice(end + AGENTS_MARKER_END.length);
+    const after = agents.slice(end + AGENTS_MARKER_END.length);
     writes.push({
       path: "AGENTS.md",
       contents: `${agents.slice(0, start)}${AGENTS_SECTION.replace(/\n$/, "")}${after}`,
