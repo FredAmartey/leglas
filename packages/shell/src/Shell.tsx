@@ -1592,6 +1592,7 @@ export function Shell({
 
     const stop = startPoll(poll, {
       everyMs: FALLBACK_MS,
+      keepNudgeOnFailure: true,
       subscribe: (run) => liveConnection().on("requests", run),
     });
 

@@ -10,6 +10,7 @@ export function wasAborted(error: unknown): error is Error & { name: "AbortError
 
 export type PollOptions = {
   everyMs: number;
+  keepNudgeOnFailure?: boolean;
   subscribe?: (run: () => void) => () => void;
   timeoutMs?: number;
 };
@@ -46,7 +47,7 @@ export function startPoll(task: PollTask, options: PollOptions): () => void {
       active = null;
 
       if (current.fallbackDue && result !== "success") read("scheduled");
-      else if (current.nudged && result !== "failure") read("live");
+      else if (current.nudged && (result !== "failure" || options.keepNudgeOnFailure)) read("live");
     };
 
     void task(controller.signal, trigger).then(
