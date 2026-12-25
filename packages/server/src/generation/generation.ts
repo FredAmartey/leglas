@@ -1577,7 +1577,10 @@ export function createGenerations(deps: GenerationDeps): Generations {
 
       const recording = deps.record?.() !== false;
 
-      if (recording) await records.prune();
+      if (recording) {
+        if (base !== null) await records.flush();
+        await records.prune();
+      }
 
       const baseSet =
         base === null || !recording ? null : await setOfKey(deps.cwd, base.key).catch(() => null);
