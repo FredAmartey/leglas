@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -304,6 +311,28 @@ describe("request lifecycle", () => {
     expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
     await appendRequest(root, input, id);
     expect((await readRequests(root))[0]?.id).toBe(id);
+  });
+
+  test("requests queue in the order they were sent once another process lets go", async () => {
+    const root = cwd();
+    const lock = join(root, ".leglas/requests.json.lock");
+    mkdirSync(lock, { recursive: true });
+    const send = (intent: string) => appendRequest(root, { ...input, intent });
+
+    const waiting = ["first", "second", "third", "fourth"].map(send);
+    await new Promise((settle) => setTimeout(settle, 60));
+    expect(await readRequests(root)).toEqual([]);
+
+    rmdirSync(lock);
+    await Promise.all([...waiting, send("last")]);
+
+    expect((await readRequests(root)).map(({ intent }) => intent)).toEqual([
+      "first",
+      "second",
+      "third",
+      "fourth",
+      "last",
+    ]);
   });
 
   test("collect marks requests picked-up and persists", async () => {

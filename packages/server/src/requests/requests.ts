@@ -9,6 +9,7 @@ import { capturedViewport, removeCaptures, type Attachment, type Captured } from
 import type { Preview } from "../config/config.js";
 import type { Failure, FailureCode } from "../agents/failure.js";
 
+import { withFileLock } from "../file-lock.js";
 import { isString, isJsonRecord, parseJson, type JsonValue, type JsonRecord } from "../json.js";
 
 /**
@@ -423,6 +424,8 @@ function failureOf(entry: JsonValue | undefined): Failure | null {
 
 type Queue = { requests: PendingRequest[]; receipts: string[] };
 
+const QUEUE_PATIENCE_MS = 2_400;
+
 async function readQueue(cwd: string): Promise<Queue> {
   try {
     const raw = await readFile(join(cwd, REQUESTS_PATH), "utf8");
@@ -526,14 +529,8 @@ async function editQueue<T>(
   edit: (queue: Queue, save: (requests: PendingRequest[]) => Promise<void>) => Promise<T>,
 ): Promise<T> {
   const path = join(cwd, REQUESTS_PATH);
-  await mkdir(dirname(path), { recursive: true });
 
-  const release = await lockfile.lock(path, {
-    realpath: false,
-    retries: { retries: 60, factor: 1, minTimeout: 40, maxTimeout: 40 },
-  });
-
-  try {
+  return withFileLock(path, QUEUE_PATIENCE_MS, async () => {
     const queue = await readQueue(cwd);
 
     const save = async (requests: PendingRequest[]) => {
@@ -550,9 +547,7 @@ async function editQueue<T>(
     };
 
     return await edit(queue, save);
-  } finally {
-    await release();
-  }
+  });
 }
 
 export async function submitRequest(
