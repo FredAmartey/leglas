@@ -2692,6 +2692,82 @@ describe("startServer", () => {
     },
   );
 
+  describe("keeping interface files in the browser", () => {
+    const script = "assets/index-BQxXCEvs.js";
+
+    const builtShell = (): string => {
+      const dir = mkdtempSync(join(tmpdir(), "leglas-shell-cache-"));
+      mkdirSync(join(dir, "assets"));
+
+      const files = [
+        "index.html",
+        "favicon.svg",
+        "outside-BQxXCEvs.js",
+        "assets/plain.js",
+        "assets/Satoshi-Medium-ByP-Zb-9.woff2",
+        script,
+      ];
+
+      for (const name of files) {
+        const file = join(dir, name);
+        writeFileSync(file, `built ${name}`);
+        utimesSync(file, new Date("2020-01-01"), new Date("2020-01-01"));
+      }
+
+      return dir;
+    };
+
+    test("keeps only the files whose names change with their contents", async () => {
+      const shellDir = builtShell();
+
+      const server = await start({
+        config: configFor(await startOrigin()),
+        port: 0,
+        shellDir,
+        fileMounts: new Map([["paper", shellDir]]),
+      });
+
+      const caching = async (path: string) =>
+        (await fetch(`${server.url}/leglas${path}`)).headers.get("cache-control");
+
+      for (const name of [script, "assets/Satoshi-Medium-ByP-Zb-9.woff2"]) {
+        const kept = await fetch(`${server.url}/leglas/${name}`);
+        expect(kept.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+        expect(kept.headers.get("content-length")).toBe(String(`built ${name}`.length));
+        expect(await kept.text()).toBe(`built ${name}`);
+      }
+
+      for (const path of [
+        "",
+        "/",
+        "/index.html",
+        "/assets/../index.html",
+        "/favicon.svg",
+        "/outside-BQxXCEvs.js",
+        "/assets/plain.js",
+        "/assets/index-GoneGone.js",
+        `/files/paper/${script}`,
+        "/files/paper/index.html",
+      ]) {
+        expect([path, await caching(path)]).toEqual([path, "no-store"]);
+      }
+    });
+
+    test("never keeps a file an update wrote while the server was running", async () => {
+      const shellDir = builtShell();
+      const server = await start({ config: configFor(await startOrigin()), port: 0, shellDir });
+      const file = join(shellDir, script);
+      writeFileSync(file, "half of the new scr");
+      const later = new Date(Date.now() + 1_000);
+      utimesSync(file, later, later);
+
+      const partial = await fetch(`${server.url}/leglas/${script}`);
+
+      expect(partial.headers.get("cache-control")).toBe("no-store");
+      expect(await partial.text()).toBe("half of the new scr");
+    });
+  });
+
   test("explains itself at /leglas when no shell has been built yet", async () => {
     const server = await start({ config: configFor(await startOrigin()), port: 0 });
 

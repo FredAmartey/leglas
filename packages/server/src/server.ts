@@ -7,6 +7,7 @@ import {
   watch as watchFs,
   watchFile,
   type FSWatcher,
+  type Stats,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { DEFAULT_LOG_DIR } from "./log.js";
@@ -14,7 +15,7 @@ import { readFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { basename, dirname, extname, join, normalize, relative } from "node:path";
-import type { Duplex } from "node:stream";
+import { pipeline, type Duplex } from "node:stream";
 
 import { parseTemplate } from "./agents/agent-command.js";
 import {
@@ -430,31 +431,57 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   });
 }
 
-function serveFrom(res: http.ServerResponse, dir: string, relativePath: string): boolean {
+const HASHED_FILE = /^[/\\]?assets[/\\][^/\\]+-[\w-]{8}\.\w+$/;
+
+function serveFrom(
+  res: http.ServerResponse,
+  dir: string,
+  relativePath: string,
+  neverChanges: (file: Stats) => boolean = () => false,
+): boolean {
   const relative = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(dir, relative);
 
   if (!candidate.startsWith(dir)) return false;
 
-  if (!existsSync(candidate) || !statSync(candidate).isFile()) return false;
+  if (!existsSync(candidate)) return false;
+
+  const file = statSync(candidate);
+
+  if (!file.isFile()) return false;
 
   const extension = extname(candidate);
   res.writeHead(200, {
     "content-type": isContentExtension(extension)
       ? CONTENT_TYPES[extension]
       : "application/octet-stream",
-    "cache-control": "no-store",
+    ...(neverChanges(file)
+      ? {
+          "cache-control": "private, max-age=31536000, immutable",
+          "content-length": file.size,
+        }
+      : { "cache-control": "no-store" }),
   });
-  createReadStream(candidate).pipe(res);
+  pipeline(createReadStream(candidate), res, () => {});
 
   return true;
 }
 
-function serveShellFile(res: http.ServerResponse, shellDir: string, urlPath: string): boolean {
+function serveShellFile(
+  res: http.ServerResponse,
+  shellDir: string,
+  urlPath: string,
+  startedAt: number,
+): boolean {
   const relative = normalize(urlPath.slice(LEGLAS_PREFIX.length)).replace(/^(\.\.[/\\])+/, "");
   const isRoot = relative === "" || relative === "." || relative === "/";
 
-  return serveFrom(res, shellDir, isRoot ? "index.html" : relative);
+  return serveFrom(
+    res,
+    shellDir,
+    isRoot ? "index.html" : relative,
+    (file) => HASHED_FILE.test(relative) && file.mtimeMs < startedAt,
+  );
 }
 
 type ConfigSnapshot = { path: string; mtimeMs: number } | null;
@@ -821,6 +848,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   } = options;
 
   const browserPool = options.pool ?? createBrowserPool();
+  const startedAt = Date.now();
   let shares: ReturnType<typeof createShareManager> | null = null;
   let liveHealth: HealthWatch | null = null;
   const live: LiveHub = options.live ?? createLiveHub();
@@ -2561,7 +2589,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === LEGLAS_PREFIX || path.startsWith(`${LEGLAS_PREFIX}/`)) {
-      if (shellDir !== null && serveShellFile(res, shellDir, path)) return;
+      if (shellDir !== null && serveShellFile(res, shellDir, path, startedAt)) return;
 
       if (shellDir !== null) {
         res.writeHead(404, {

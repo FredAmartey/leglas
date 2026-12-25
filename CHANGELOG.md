@@ -8,6 +8,15 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## Unreleased
+
+### Changed
+
+- **Opening Leglas again is quicker over a slow connection.** Your browser now
+  keeps the interface's script, styles and fonts, so reloading or reopening a
+  share link downloads about 2 KB instead of 660 KB. The first visit costs the
+  same as before. (`leglas`)
+
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed
