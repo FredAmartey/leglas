@@ -11,7 +11,7 @@ pnpm typecheck     # every package
 pnpm format        # prettier, over everything but prose and vendored files
 pnpm lint          # oxlint with the anti-slop rules in tools/oxlint
 pnpm site          # the homepage, docs and changelog, into dist/site
-pnpm bench         # count what booting and sitting idle cost, against bench/ceilings.json
+pnpm bench         # check boot, idle and repeat visits against bench/ceilings.json
 ```
 
 ## Where things are
@@ -109,11 +109,15 @@ terminal and `pnpm --filter @leglas/shell dev` in another.
 ## Counting journeys
 
 `pnpm bench` boots Leglas on the app in `bench/fixture`, opens it in headless
-Chrome and counts two journeys exactly: boot (processes started, requests
-received by kind and the sockets the page opens) and the idle minute after it
-(requests, live frames and processes started or still alive). CI runs it on
-every pull request, and each count has one ceiling in `bench/ceilings.json`. A
-count above its ceiling fails. So does one below it until `pnpm bench:update`
+Chrome and counts three journeys. Boot counts processes, requests and sockets.
+Idle counts requests, live frames and processes over the next minute. Reopen
+leaves the page, adds a direction and counts interface requests on the
+first visit back in the same browser. It checks
+that the page fetches the document and current config, paints the baseline
+and shows the new direction before the next scheduled poll.
+Run `node bench/run.ts --journey reopen` after building to check that visit alone.
+CI runs all three on every pull request. Each count has one ceiling in
+`bench/ceilings.json`. A count above its ceiling fails. So does one below it until `pnpm bench:update`
 lowers the ceiling, which you commit with the change that earned it. Raising
 one takes `pnpm bench --raise <journey.count> --why "<reason>"`, which logs the
 reason, and CI refuses a ceiling that rose without one. Times and memory are

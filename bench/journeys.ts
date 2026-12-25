@@ -28,9 +28,9 @@ import {
 import fixture from "./fixture/leglas.config.ts";
 import type { ProbeEvent } from "./probe.ts";
 
-export type JourneyName = "boot" | "idle";
+export type JourneyName = "boot" | "idle" | "reopen";
 
-export const JOURNEYS: readonly JourneyName[] = ["boot", "idle"];
+export const JOURNEYS: readonly JourneyName[] = ["boot", "idle", "reopen"];
 
 export type Counts = Record<string, number>;
 
@@ -77,6 +77,8 @@ const directions = fixture.previews;
 const baseline = directions[0]?.title ?? "";
 
 const ADDED = { title: "Added", url: "/?v-hero=added" };
+
+const AWAY = { title: "While away", url: "/?v-hero=away" };
 
 const SAVED_CHOICE = { agent: "codex" };
 
@@ -353,6 +355,14 @@ function markerTime(events: readonly ProbeEvent[], phase: string): number | null
 
 type Window = { from: number; to: number };
 
+function measuredRequest(event: ProbeEvent): boolean {
+  return (
+    event.kind === "request" &&
+    !event.what.includes(` ${MARKER}`) &&
+    !event.what.endsWith(` ${ICON}`)
+  );
+}
+
 function windowCounts(
   events: readonly ProbeEvent[],
   probe: Window,
@@ -385,13 +395,7 @@ function windowCounts(
 
     if (event.kind === "spawn") bump(`processes.${event.what}`);
 
-    if (
-      event.kind === "request" &&
-      !event.what.includes(` ${MARKER}`) &&
-      !event.what.endsWith(` ${ICON}`)
-    ) {
-      bump(`requests.${requestKind(event.what)}`);
-    }
+    if (measuredRequest(event)) bump(`requests.${requestKind(event.what)}`);
 
     if (event.kind === "upstream" && offMachine(event.what.slice(event.what.indexOf(" ") + 1))) {
       bump("offMachine");
@@ -557,27 +561,30 @@ async function idle(
   return { endAt, memoryMb: await residentMb(session.leglas.pid) };
 }
 
-async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; check: Check }> {
-  const spawned = performance.now();
-
+async function addDirection(session: Session, direction: typeof ADDED): Promise<boolean> {
   const add = session.start(
     process.execPath,
-    [cliBin, "add", "--title", ADDED.title, "--url", ADDED.url],
+    [cliBin, "add", "--title", direction.title, "--url", direction.url],
     { cwd: session.workspace.project, env: session.workspace.env, stdio: "ignore" },
   );
 
-  const finished = await new Promise<boolean>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     const timer = setTimeout(() => resolve(false), ADD_WATCH_MS);
 
-    add.once("exit", () => {
+    add.once("exit", (code) => {
       clearTimeout(timer);
-      resolve(true);
+      resolve(code === 0);
     });
     add.once("error", () => {
       clearTimeout(timer);
       resolve(false);
     });
   });
+}
+
+async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; check: Check }> {
+  const spawned = performance.now();
+  const finished = await addDirection(session, ADDED);
 
   const from = performance.now();
   let ms = -1;
@@ -596,7 +603,7 @@ async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; c
   const heard = log.configFrames.some((time) => time >= spawned);
 
   const detail = !finished
-    ? `leglas add did not finish within ${ADD_WATCH_MS / 1000}s`
+    ? `leglas add did not succeed within ${ADD_WATCH_MS / 1000}s`
     : ms < 0
       ? `not there ${ADD_WATCH_MS / 1000}s after leglas add finished`
       : heard
@@ -610,6 +617,87 @@ async function addCheck(session: Session, log: PageLog): Promise<{ ms: number; c
       ok: finished && heard && ms >= 0 && ms <= ADD_DEADLINE_MS,
       detail,
     },
+  };
+}
+
+async function reopen(session: Session, url: string, added: boolean): Promise<JourneyResult> {
+  await session.page.send("Page.navigate", { url: "about:blank" });
+  const saved = await addDirection(session, AWAY);
+  await session.page.send("Page.enable");
+  await session.page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `if (window === window.top) {
+      const observer = new MutationObserver(() => {
+        const rows = document.querySelectorAll("li[data-title]");
+        if (rows.length === 0) return;
+        window.firstRail = Array.from(rows, row => row.getAttribute("data-title"));
+        observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-title"] });
+    }`,
+  });
+  const started = await session.mark("reopen");
+  await session.page.send("Page.navigate", { url });
+  let ready = false;
+
+  while (saved && performance.now() - started < FALLBACK_MS) {
+    const state = await pageState(session.page);
+
+    if (state?.painted === baseline && railComplete(state)) {
+      ready = state.rail.includes(AWAY.title) && (!added || state.rail.includes(ADDED.title));
+      break;
+    }
+
+    await sleep(POLL_MS);
+  }
+
+  const elapsed = performance.now() - started;
+
+  if (ready) {
+    await session.page.send("Runtime.evaluate", {
+      expression: "document.fonts.ready.then(() => true)",
+      awaitPromise: true,
+    });
+  }
+
+  const first = await session.page.send("Runtime.evaluate", {
+    expression: "JSON.stringify(window.firstRail ?? [])",
+    returnByValue: true,
+  });
+
+  const firstRail: unknown = hasTextValue(first) ? JSON.parse(first.result.value) : null;
+  const fresh = Array.isArray(firstRail) && firstRail.includes(AWAY.title);
+
+  const events = readEvents(session.workspace.events);
+  const since = markerTime(events, "reopen") ?? Infinity;
+  const reads = events.filter((event) => event.t >= since && measuredRequest(event));
+  const files = reads.filter((event) => requestKind(event.what) === "interface");
+  const configReads = reads.filter((event) => event.what === FIRST_READ).length;
+  const documentRequest = `GET ${new URL(url).pathname}`;
+
+  return {
+    name: "reopen",
+    counts: { "requests.interface": files.length },
+    clocks: { ready: elapsed },
+    memoryMb: await residentMb(session.leglas.pid),
+    checks: [
+      {
+        name: "the reopened page paints the baseline and lists every direction",
+        ok: ready,
+        detail: saved
+          ? `expected ${AWAY.title} on the first visit back after ${Math.round(elapsed)}ms`
+          : "leglas add failed",
+      },
+      {
+        name: "the first populated rail includes the direction saved while away",
+        ok: fresh,
+        detail: `first rail: ${JSON.stringify(firstRail)}`,
+      },
+      {
+        name: "the browser fetches the document and current config",
+        ok: files.some((event) => event.what === documentRequest) && configReads > 0,
+        detail: `${configReads} config reads, files ${files.map((event) => event.what).join(", ")}`,
+      },
+    ],
   };
 }
 
@@ -663,6 +751,7 @@ async function walk(
   const booted = await boot(session);
   const idled = wanted.includes("idle") ? await idle(session, booted.settledAt) : null;
   const added = idled === null ? null : await addCheck(session, log);
+  const reopened = wanted.includes("reopen") ? await reopen(session, url, added !== null) : null;
   await stop(leglas);
 
   const events = readEvents(workspace.events);
@@ -711,6 +800,11 @@ async function walk(
         ...(wanted.includes("boot") ? [] : bootChecks.filter((check) => !check.ok)),
       ],
     });
+  }
+
+  if (reopened !== null) {
+    if (!wanted.includes("boot")) reopened.checks.push(...bootChecks.filter((check) => !check.ok));
+    journeys.push(reopened);
   }
 
   return { journeys, events };
