@@ -1,17 +1,15 @@
 import {
   createReadStream,
-  existsSync,
   realpathSync,
   statSync,
   unwatchFile,
   watch as watchFs,
   watchFile,
   type FSWatcher,
-  type Stats,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { DEFAULT_LOG_DIR } from "./log.js";
-import { readFile, mkdir, readdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, open, readdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { basename, dirname, extname, join, normalize, relative } from "node:path";
@@ -169,6 +167,7 @@ export type ServerOptions = {
   port?: number;
   /** Built shell to serve at the prefix. Null serves a placeholder instead. */
   shellDir?: string | null;
+  bundledShell?: boolean;
   /**
    * Stable project identity the interface keys saved layout on, so a different
    * port doesn't look like a different project and lose rail order and renames.
@@ -431,37 +430,57 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   });
 }
 
-const HASHED_FILE = /^[/\\]?assets[/\\][^/\\]+-[\w-]{8}\.\w+$/;
+const BUNDLED_ASSET = /^[/\\]?assets[/\\](?:index-[\w-]{8}\.(?:js|css)|[^/\\]+-[\w-]{8}\.woff2?)$/;
+
+async function sendBundledAsset(
+  res: http.ServerResponse,
+  path: string,
+  contentType: string,
+  startedAt: number,
+): Promise<void> {
+  await using file = await open(path, "r");
+  const body = await file.readFile();
+  const { mtimeMs, ctimeMs, size } = await file.stat();
+  const stable = mtimeMs < startedAt && ctimeMs < startedAt && size === body.length;
+
+  res.writeHead(200, {
+    "content-type": contentType,
+    "cache-control": stable ? "private, max-age=31536000, immutable" : "no-store",
+    "content-length": body.length,
+  });
+  res.end(body);
+}
 
 function serveFrom(
   res: http.ServerResponse,
   dir: string,
   relativePath: string,
-  neverChanges: (file: Stats) => boolean = () => false,
+  bundledBefore?: number,
 ): boolean {
   const relative = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(dir, relative);
 
   if (!candidate.startsWith(dir)) return false;
 
-  if (!existsSync(candidate)) return false;
-
-  const file = statSync(candidate);
-
-  if (!file.isFile()) return false;
+  try {
+    if (!statSync(candidate).isFile()) return false;
+  } catch {
+    return false;
+  }
 
   const extension = extname(candidate);
-  res.writeHead(200, {
-    "content-type": isContentExtension(extension)
-      ? CONTENT_TYPES[extension]
-      : "application/octet-stream",
-    ...(neverChanges(file)
-      ? {
-          "cache-control": "private, max-age=31536000, immutable",
-          "content-length": file.size,
-        }
-      : { "cache-control": "no-store" }),
-  });
+
+  const contentType = isContentExtension(extension)
+    ? CONTENT_TYPES[extension]
+    : "application/octet-stream";
+
+  if (bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
+    void sendBundledAsset(res, candidate, contentType, bundledBefore).catch(() => res.destroy());
+
+    return true;
+  }
+
+  res.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
   pipeline(createReadStream(candidate), res, () => {});
 
   return true;
@@ -471,17 +490,12 @@ function serveShellFile(
   res: http.ServerResponse,
   shellDir: string,
   urlPath: string,
-  startedAt: number,
+  bundledBefore?: number,
 ): boolean {
   const relative = normalize(urlPath.slice(LEGLAS_PREFIX.length)).replace(/^(\.\.[/\\])+/, "");
   const isRoot = relative === "" || relative === "." || relative === "/";
 
-  return serveFrom(
-    res,
-    shellDir,
-    isRoot ? "index.html" : relative,
-    (file) => HASHED_FILE.test(relative) && file.mtimeMs < startedAt,
-  );
+  return serveFrom(res, shellDir, isRoot ? "index.html" : relative, bundledBefore);
 }
 
 type ConfigSnapshot = { path: string; mtimeMs: number } | null;
@@ -848,7 +862,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   } = options;
 
   const browserPool = options.pool ?? createBrowserPool();
-  const startedAt = Date.now();
+  const bundledBefore = options.bundledShell ? Date.now() : undefined;
   let shares: ReturnType<typeof createShareManager> | null = null;
   let liveHealth: HealthWatch | null = null;
   const live: LiveHub = options.live ?? createLiveHub();
@@ -2589,7 +2603,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === LEGLAS_PREFIX || path.startsWith(`${LEGLAS_PREFIX}/`)) {
-      if (shellDir !== null && serveShellFile(res, shellDir, path, startedAt)) return;
+      if (shellDir !== null && serveShellFile(res, shellDir, path, bundledBefore)) return;
 
       if (shellDir !== null) {
         res.writeHead(404, {
