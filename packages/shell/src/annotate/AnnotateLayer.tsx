@@ -216,8 +216,8 @@ export function AnnotateLayer({
       if (visible.length === 0) return null;
 
       visible.sort((a, b) => {
-        const aContainsB = a.element.contains(b.element);
-        const bContainsA = b.element.contains(a.element);
+        const aContainsB = Node.prototype.contains.call(a.element, b.element);
+        const bContainsA = Node.prototype.contains.call(b.element, a.element);
 
         if (aContainsB !== bContainsA) return aContainsB ? 1 : -1;
 
@@ -387,8 +387,8 @@ export function AnnotateLayer({
     });
 
     const covered = touched.filter(
-      (element) =>
-        !touched.some((other) => other !== element && element.contains(other)) &&
+      (element, index) =>
+        !Node.prototype.contains.call(element, touched[index + 1] ?? null) &&
         !contains(boxOf(element.getBoundingClientRect()), region) &&
         (elementText(element.textContent) !== "" ||
           ["a", "button", "canvas", "img", "input", "svg", "video"].includes(
@@ -403,7 +403,7 @@ export function AnnotateLayer({
 
       if (!contains(box, region)) continue;
 
-      if (holder.contains(element)) holder = element;
+      if (Node.prototype.contains.call(holder, element)) holder = element;
     }
 
     return {
