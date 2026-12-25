@@ -8,13 +8,17 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
-## Unreleased
+## 1.5.4 (2026-12-25): Keep your place and faster previews
 
 ### Changed
 
 - **Refreshing keeps your place.** The direction you had open is still
   open after a refresh, along with its comparison. Each browser tab
   remembers its own, and a new tab starts on the first direction. (`leglas`)
+
+- **Large HTML file previews load faster on slow connections.** Leglas
+  compresses files of 16 KB and up when the browser supports it. Previews
+  served by your own app are unchanged. (`leglas`)
 
 ### Fixed
 
@@ -30,9 +34,12 @@ Each entry ends with which of the three it reaches.
   Leglas puts the placeholder back before it reports the failure, so the
   other directions keep loading. (`leglas`)
 
-- **A stopped build still tells you which other files it changed.** If you
-  or a repeated failure stops a build after it edits a file outside its own,
-  Leglas names the file so you can check it. (`leglas`)
+- **A stopped build still warns you about files it changed.** If you or a
+  repeated failure stops a build after it edits a file outside its own,
+  Leglas names any file it couldn't put back so you can check it. (`leglas`)
+
+- **An interface file replaced as Leglas starts is loaded fresh.** Your
+  browser could keep a half-written copy before. (`leglas`)
 
 ## 1.5.3 (2026-12-25): Variations and safer request retries
 
