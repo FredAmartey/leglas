@@ -1,4 +1,4 @@
-import { boundPort } from "./test-helpers.js";
+import { boundPort, required } from "./test-helpers.js";
 import http from "node:http";
 import net from "node:net";
 
@@ -306,6 +306,29 @@ describe("proxy", () => {
     }
 
     expect(slowClosed.at(-1)).toBe(true);
+  });
+
+  test("fails the body read when the dev server disconnects mid-response", async () => {
+    const upstream = http.createServer((_req, res) => {
+      res.write("first");
+    });
+
+    await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+    const front = await startProxy(boundPort(upstream));
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${front.port}/`, {
+        signal: AbortSignal.timeout(EVENTUALLY_MS),
+      });
+
+      const reader = required(response.body).getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe("first");
+      upstream.closeAllConnections();
+      await expect(reader.read()).rejects.toThrow(TypeError);
+    } finally {
+      await front.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
   });
 
   test("reports a dead upstream as 502 rather than hanging or crashing", async () => {

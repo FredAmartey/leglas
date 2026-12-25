@@ -24,6 +24,10 @@ Each entry ends with which of the three it reaches.
   in the order they reach the file queue. Each writer can start as soon as
   the previous one finishes. (`leglas`, `leglas-mcp`)
 
+- **Previews no longer hang when your dev server disconnects.** If it stops
+  halfway through sending a page or file, Leglas now closes the connection
+  to your browser. Reload the preview once the server is back. (`leglas`)
+
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed

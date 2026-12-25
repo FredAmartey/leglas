@@ -106,6 +106,7 @@ export function createProxyHandler(options: ProxyOptions): ProxyHandler {
           if (location !== undefined) headers.location = location;
 
           res.writeHead(upstreamRes.statusCode ?? 502, headers);
+          upstreamRes.once("error", () => res.destroy());
           upstreamRes.pipe(res);
         },
       );
