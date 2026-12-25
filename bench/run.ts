@@ -29,7 +29,7 @@ import {
 
 const USAGE = `node bench/run.ts [options]
 
-  --journey <name>          Only this journey: ${JOURNEYS.join(" or ")}. Idle boots first.
+  --journey <name>          Only this journey: ${JOURNEYS.join(" or ")}. Idle and reopen both boot first.
   --runs <n>                Walk n times; every count must come out the same each time.
   --update                  Lower every stale ceiling to what was measured. Never raises.
   --raise <journey.count>   Raise one ceiling to what was measured. Needs --why.
@@ -305,10 +305,13 @@ function table(summaries: readonly Summary[], runs: number): string {
       );
     }
 
-    if (!names.some((name) => name.startsWith("processes."))) lines.push("  no processes started");
+    if (summary.name !== "reopen") {
+      if (!names.some((name) => name.startsWith("processes.")))
+        lines.push("  no processes started");
 
-    if (!names.some((name) => name.startsWith("alive.")))
-      lines.push("  no processes alive at the end");
+      if (!names.some((name) => name.startsWith("alive.")))
+        lines.push("  no processes alive at the end");
+    }
 
     for (const check of summary.checks) {
       lines.push(
