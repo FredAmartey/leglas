@@ -25,6 +25,8 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { saveAgentChoice } from "./agents/agents.js";
@@ -2695,6 +2697,39 @@ describe("startServer", () => {
 
       return { shellDir, server };
     };
+
+    test("sends less HTML on the wire and serves the latest edit on each visit", async () => {
+      const { shellDir, server } = await startBundled();
+      const file = join(shellDir, "index.html");
+      const url = server.url + "/leglas/files/paper/index.html";
+      const html = "<main>" + "<article>Available today</article>".repeat(4000) + "</main>";
+      writeFileSync(file, html);
+
+      const visit = (encoding: string) =>
+        new Promise<http.IncomingMessage>((resolve, reject) => {
+          const headers = { "accept-encoding": encoding };
+          http.get(url, { headers }, resolve).on("error", reject);
+        });
+
+      const response = await visit("br, GZip, deflate");
+      const body = await buffer(response);
+      expect(body.length).toBeLessThan(Buffer.byteLength(html) / 10);
+      expect(response.headers["content-encoding"]).toBe("gzip");
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.headers.vary).toContain("Accept-Encoding");
+      expect(gunzipSync(body).toString()).toBe(html);
+
+      const edited = html.replaceAll("today", "later");
+      writeFileSync(file, edited);
+      expect(gunzipSync(await buffer(await visit("gzip"))).toString()).toBe(edited);
+
+      for (const encoding of ["identity", "gzip;q=0, *;q=1", "gzip;q=0.3, identity;q=1"]) {
+        const plain = await visit(encoding);
+        expect((await buffer(plain)).toString()).toBe(edited);
+        expect(plain.headers["content-encoding"]).toBeUndefined();
+        expect(plain.headers.vary).toContain("Accept-Encoding");
+      }
+    });
 
     test("a file preview cannot release a running writer's lock", async () => {
       const { shellDir, server } = await startBundled();
