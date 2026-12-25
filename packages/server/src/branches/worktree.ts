@@ -1,8 +1,8 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rmdir } from "node:fs/promises";
 import net from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -104,25 +104,29 @@ export async function startWorktree(options: {
   onLog?: (line: string) => void;
 }): Promise<RunningWorktree> {
   const readyTimeoutMs = options.readyTimeoutMs ?? 90_000;
-  const path = join(options.cwd, WORKTREES_DIR, worktreeSlug(options.branch));
+  const directory = resolve(options.cwd, WORKTREES_DIR);
   const log = options.onLog ?? (() => {});
 
-  await rm(path, { recursive: true, force: true });
-  await run("git", ["worktree", "prune"], { cwd: options.cwd }).catch(() => {});
+  await mkdir(directory, { recursive: true });
+
+  const path = await mkdtemp(join(directory, "preview-"));
+
+  const cleanup = async () => {
+    await run("git", ["worktree", "remove", "--force", path], { cwd: options.cwd }).catch(() =>
+      rmdir(path).catch(() => {}),
+    );
+  };
 
   try {
     await run("git", ["worktree", "add", "--detach", path, options.branch], { cwd: options.cwd });
   } catch (error) {
+    await cleanup();
+
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
       `Could not check out ${options.branch}: ${detail.split("\n").slice(-2).join(" ").trim()}`,
     );
   }
-
-  const cleanup = async () => {
-    await run("git", ["worktree", "remove", "--force", path], { cwd: options.cwd }).catch(() => {});
-    await rm(path, { recursive: true, force: true }).catch(() => {});
-  };
 
   try {
     log(`installing ${options.branch}`);
@@ -147,15 +151,14 @@ export async function startWorktree(options: {
       onLog: log,
     });
 
+    let stopping: Promise<void> | undefined;
+
     return {
       branch: options.branch,
       path,
       port: app.port,
       url: app.url,
-      stop: async () => {
-        await app.stop();
-        await cleanup();
-      },
+      stop: () => (stopping ??= app.stop().then(cleanup)),
     };
   } catch (error) {
     await cleanup();

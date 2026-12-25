@@ -91,6 +91,16 @@ like any other direction, so a branch against your working tree, or three
 branches against each other, compares the same way two query parameters
 do.
 
+Two previews can use the same branch. Each gets a separate checkout
+under `.leglas/worktrees/`. Stopping one leaves the other running.
+
+If Leglas crashes, a checkout can stay on disk. Run `git worktree list`
+from your project and find the exact preview path. Confirm that both
+Leglas and the preview server have stopped using it. Check for edits
+with `git -C <path> status` and save any files you need. Then run
+`git worktree remove <path>` with that path. If Git refuses or you're
+unsure which preview owns the folder, leave it in place.
+
 ## How it works
 
 Leglas runs one local server that serves the interface at `/leglas` and
