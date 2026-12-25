@@ -1,6 +1,7 @@
-import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import lockfile from "proper-lockfile";
+import { lstat, mkdir, readlink, symlink, unlink } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { types } from "node:util";
 
 const RETRIES = 60;
 
@@ -35,7 +36,107 @@ function waitInLine(line: Line, path: string, patienceMs: number): Promise<void>
   });
 }
 
-/** Runs local writers in arrival order while each takes the usual file lock. @public */
+async function inspect(path: string) {
+  try {
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if (types.isNativeError(error) && "code" in error && error.code === "ENOENT") return null;
+
+    throw error;
+  }
+}
+
+export class LockPermissionError extends Error {
+  readonly hint =
+    "Use a writable local folder with permission to create file symlinks. On Windows, ask your administrator for symbolic link permission.";
+
+  constructor(lock: string, cause: Error) {
+    super(undefined, { cause });
+    this.message = `Cannot create the lock at ${lock}. ${this.hint}`;
+  }
+}
+
+async function claim(lock: string, retryMissing = true): Promise<boolean> {
+  const missing = lock + ".leglas-writer";
+  const target = basename(missing);
+
+  if (await inspect(missing)) {
+    throw new Error(`Unexpected file at ${missing}. Check the file before retrying.`);
+  }
+
+  try {
+    await symlink(target, lock, "file");
+
+    return true;
+  } catch (error) {
+    if (!types.isNativeError(error) || !("code" in error)) throw error;
+
+    if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOTSUP") {
+      const occupied = await inspect(lock);
+
+      if (occupied?.isDirectory()) return false;
+
+      if (!occupied && retryMissing) return claim(lock, false);
+
+      throw new LockPermissionError(lock, error);
+    }
+
+    if (error.code !== "EEXIST") throw error;
+  }
+
+  if (!(await inspect(lock))?.isSymbolicLink()) return false;
+
+  return (await readlink(lock)) === target;
+}
+
+async function acquire(path: string, patienceMs: number) {
+  const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+  const lock = path + ".lock";
+  const guard = path + ".guard";
+  const existing = await inspect(guard);
+
+  if (existing && (!existing.isFile() || existing.size !== 0n || existing.nlink !== 1n)) {
+    throw new Error(`Unexpected writer guard at ${guard}. Check the file before retrying.`);
+  }
+
+  const db = new DatabaseSync(guard);
+
+  try {
+    for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
+      if (attempt) await sleep(patienceMs / RETRIES);
+
+      try {
+        db.exec("BEGIN IMMEDIATE");
+      } catch (error) {
+        if (types.isNativeError(error) && "errcode" in error && error.errcode === 5) continue;
+        throw error;
+      }
+
+      if (await claim(lock)) {
+        return async () => {
+          try {
+            await unlink(lock);
+          } finally {
+            db.close();
+          }
+        };
+      }
+
+      db.exec("ROLLBACK");
+    }
+
+    const error = new Error(
+      `Could not lock ${path}. Stop all Leglas writers for this project and retry. If ${lock} is still an empty directory from an older version, remove it only after every writer has stopped.`,
+    );
+
+    throw Object.assign(error, { code: "ELOCKED", file: path });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/** Runs local writers in arrival order under a process-owned file lock. @public */
 export async function withFileLock<T>(
   file: string,
   patienceMs: number,
@@ -49,12 +150,7 @@ export async function withFileLock<T>(
 
   try {
     await mkdir(dirname(path), { recursive: true });
-    const pause = patienceMs / RETRIES;
-
-    const release = await lockfile.lock(path, {
-      realpath: false,
-      retries: { retries: RETRIES, factor: 1, minTimeout: pause, maxTimeout: pause },
-    });
+    const release = await acquire(path, patienceMs);
 
     line.acquired += 1;
 

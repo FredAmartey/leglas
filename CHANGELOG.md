@@ -22,6 +22,12 @@ Each entry ends with which of the three it reaches.
 
 ### Fixed
 
+- **A stopped writer no longer leaves saves waiting for its lock to expire.**
+  Retry with the updated CLI or MCP server after a crash. If an older writer
+  left a lock directory, follow the [recovery steps](https://github.com/FredAmartey/leglas/blob/main/ENGINEERING.md#recovering-after-a-crash).
+  Saves need local storage with SQLite locking and permission to create file
+  symlinks. On Windows, check that permission before upgrading. (`leglas`, `leglas-mcp`)
+
 - **Two watchers no longer stall after the first request.** The first
   `leglas watch` keeps working while the second waits its turn. (`leglas`)
 

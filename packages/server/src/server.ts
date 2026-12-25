@@ -8,6 +8,7 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import { LockPermissionError } from "./file-lock.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { readFile, mkdir, open, readdir, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -462,8 +463,13 @@ function serveFrom(
 
   if (!candidate.startsWith(dir)) return false;
 
+  let empty: boolean;
+
   try {
-    if (!statSync(candidate).isFile()) return false;
+    const stat = statSync(candidate);
+
+    if (!stat.isFile()) return false;
+    empty = stat.size === 0;
   } catch {
     return false;
   }
@@ -474,14 +480,16 @@ function serveFrom(
     ? CONTENT_TYPES[extension]
     : "application/octet-stream";
 
-  if (bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
+  if (!empty && bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
     void sendBundledAsset(res, candidate, contentType, bundledBefore).catch(() => res.destroy());
 
     return true;
   }
 
   res.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
-  pipeline(createReadStream(candidate), res, () => {});
+
+  if (empty) res.end();
+  else pipeline(createReadStream(candidate), res, () => {});
 
   return true;
 }
@@ -1628,10 +1636,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           await noteDirections(cwd, unique, "remove");
 
           return sendJson(res, 200, { ok: true, deleted: result.deleted });
-        } catch {
+        } catch (error) {
           return sendJson(res, 500, {
             ok: false,
-            error: "The directions could not be deleted from Leglas.",
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The directions could not be deleted from Leglas.",
           });
         }
       });
@@ -1931,12 +1942,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             ...composed,
             attachments: captured.attachments,
           });
-        } catch {
+        } catch (error) {
           return sendJson(res, 200, {
             ok: true,
             ...composed,
             attachments: captured.attachments,
             queued: false,
+            error: !context.remote && error instanceof LockPermissionError ? error.hint : undefined,
           });
         }
       });
@@ -2368,8 +2380,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           runner?.nudge();
 
           return sendJson(res, 200, { ok: true });
-        } catch {
-          return sendJson(res, 500, { ok: false, error: "The request could not be retried." });
+        } catch (error) {
+          return sendJson(res, 500, {
+            ok: false,
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The request could not be retried.",
+          });
         }
       });
     }
@@ -2521,8 +2539,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           }
 
           return sendJson(res, 200, { ok: true });
-        } catch {
-          return sendJson(res, 500, { ok: false, error: "The request could not be dismissed." });
+        } catch (error) {
+          return sendJson(res, 500, {
+            ok: false,
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The request could not be dismissed.",
+          });
         }
       });
     }
