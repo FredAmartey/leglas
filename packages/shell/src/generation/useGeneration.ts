@@ -24,14 +24,10 @@ export function useGeneration(enabled: boolean): Generations {
 
     const stop = startPoll(
       (signal) =>
-        readGenerations(signal)
-          .then((next) => {
-            if (cancelled) return;
-            setJobs((current) =>
-              JSON.stringify(current) === JSON.stringify(next) ? current : next,
-            );
-          })
-          .catch(() => {}),
+        readGenerations(signal).then((next) => {
+          if (cancelled) return;
+          setJobs((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+        }),
       {
         everyMs: running ? FALLBACK_MS : IDLE_GENERATION_MS,
         subscribe: (run) => liveConnection().on("generation", run),

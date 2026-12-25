@@ -1580,15 +1580,14 @@ export function Shell({
             JSON.stringify(current) === JSON.stringify(next) ? current : next,
           );
         })
-        .catch(() => {});
-      await readNotes(signalled)
-        .then((fresh) => {
+        .finally(async () => {
+          const fresh = await readNotes(signalled);
+
           if (cancelled) return;
           setNotes((current) =>
             JSON.stringify(current) === JSON.stringify(fresh) ? current : fresh,
           );
-        })
-        .catch(() => {});
+        });
     };
 
     const stop = startPoll(poll, {
@@ -1803,8 +1802,7 @@ export function Shell({
         .then((response) => readJson<{ reachable: boolean }>(response))
         .then(({ reachable }) => {
           if (!cancelled) setHealth((current) => nextHealthState(current, reachable));
-        })
-        .catch(() => {});
+        });
 
     const stop = startPoll(poll, {
       everyMs: FALLBACK_MS,
