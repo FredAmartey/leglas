@@ -56,7 +56,7 @@ export class LockPermissionError extends Error {
   }
 }
 
-async function claim(lock: string): Promise<boolean> {
+async function claim(lock: string, retryMissing = true): Promise<boolean> {
   const missing = lock + ".leglas-writer";
   const target = basename(missing);
 
@@ -72,7 +72,11 @@ async function claim(lock: string): Promise<boolean> {
     if (!types.isNativeError(error) || !("code" in error)) throw error;
 
     if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOTSUP") {
-      if ((await inspect(lock))?.isDirectory()) return false;
+      const occupied = await inspect(lock);
+
+      if (occupied?.isDirectory()) return false;
+
+      if (!occupied && retryMissing) return claim(lock, false);
 
       throw new LockPermissionError(lock, error);
     }
