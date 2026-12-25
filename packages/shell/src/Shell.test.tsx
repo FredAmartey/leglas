@@ -10,7 +10,10 @@ import { Shell } from "./Shell.js";
 import type { Preview, ViewerInfo } from "./types.js";
 import type { JsonValue } from "./json.js";
 import { must } from "./must.js";
-import { FALLBACK_MS } from "./net/live.js";
+import { FALLBACK_MS, FIRST_RETRY_MS } from "./net/live.js";
+import { IDLE_SHARE_MS } from "./share/useShare.js";
+import { IDLE_GENERATION_MS } from "./generation/useGeneration.js";
+import { IDLE_UPDATE_MS } from "./update/useUpdate.js";
 
 const PREVIEWS: Preview[] = [
   { title: "Table", url: "/?hero=table", note: "The plate fills the frame.", tags: ["Hero"] },
@@ -264,6 +267,171 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
+async function mountLiveHost(requests: RequestStatus[] = []) {
+  vi.resetModules();
+  const { Shell: Host } = await import("./Shell.js");
+  localStorage.setItem("leglas:a-project", JSON.stringify({ buildDirections: true }));
+  serve(requests, undefined, undefined, { generate: { jobs: [] } });
+  const sockets: EventTarget[] = [];
+  vi.stubGlobal(
+    "WebSocket",
+    class extends EventTarget {
+      constructor() {
+        super();
+        sockets.push(this);
+      }
+    },
+  );
+
+  await render(
+    <Host onSessionEnded={() => {}} previews={PREVIEWS} project="a-project" scanPreviews={false} />,
+  );
+
+  return sockets;
+}
+
+test("a requests notice survives a failed annotations read without a retry loop", async () => {
+  const requests: RequestStatus[] = [];
+  const socket = must((await mountLiveHost(requests))[0], "the live socket");
+  socket.dispatchEvent(new Event("open"));
+
+  const notify = () =>
+    socket.dispatchEvent(
+      new MessageEvent("message", { data: JSON.stringify({ changed: "requests" }) }),
+    );
+
+  const serveRead = fetch;
+  let notes = 0;
+  reads = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== "/leglas/api/annotations") return serveRead(input, init);
+    notes += 1;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    return new Response(null, { status: 503 });
+  });
+
+  await after(notify, 50);
+  expect(notes).toBe(1);
+  requests.push({ id: "r1", title: "Menu", status: "queued", mode: "variant" });
+  await after(() => {
+    notify();
+    notify();
+  }, 100);
+  expect(document.body.textContent).not.toContain("Change queued");
+  await after(() => {}, 50);
+  expect(document.body.textContent).toContain("Change queued");
+  await after(() => {}, 1_000);
+  expect(reads.filter((read) => read === "requests")).toHaveLength(2);
+  expect(notes).toBe(2);
+});
+
+test.each([
+  ["share", IDLE_SHARE_MS],
+  ["generate", IDLE_GENERATION_MS],
+  ["update", IDLE_UPDATE_MS],
+  ["health", FALLBACK_MS],
+  ["requests", FALLBACK_MS],
+  ["annotations", FALLBACK_MS],
+] as const)("a failed reconnect read of %s releases the scheduled check", async (name, everyMs) => {
+  const sockets = await mountLiveHost();
+  const emit = (type: string) => must(sockets.at(-1), "a socket").dispatchEvent(new Event(type));
+  await after(() => emit("open"), everyMs - FIRST_RETRY_MS - 100);
+  await after(() => emit("close"), FIRST_RETRY_MS);
+  expect(sockets).toHaveLength(2);
+  reads = [];
+  const serveRead = fetch;
+  let attempts = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === `/leglas/api/${name}`) {
+      attempts += 1;
+
+      if (attempts === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throw new TypeError("Failed to fetch");
+      }
+
+      if (name === "share") {
+        const share = { ...VIEWER, titles: ["Table"], tunnel: { status: "none" }, grants: [] };
+
+        return new Response(JSON.stringify({ share, tunnels: [] }));
+      }
+    }
+
+    return serveRead(input, init);
+  });
+
+  await after(() => emit("open"), 150);
+  expect(attempts).toBe(1);
+
+  if (name === "share") {
+    expect(document.querySelector('button[aria-label="Share"]')).not.toBeNull();
+  }
+
+  await after(() => {}, 50);
+
+  if (name === "share") {
+    expect(document.querySelector('button[aria-label^="Sharing."]')).not.toBeNull();
+
+    return;
+  }
+
+  if (name === "requests") expect(reads.filter((read) => read === "annotations")).toHaveLength(2);
+  expect(attempts).toBe(2);
+});
+
+test("an area note keeps the innermost targets without comparing every pair", async () => {
+  const sent = await mount({});
+  const frame = find<HTMLIFrameElement>("iframe[data-preview]");
+  frame.srcdoc =
+    '<form id="order"><input type="hidden" name="contains"><div id="sheet"><div>Group <i></i><span>First</span></div><button>Last</button><span>End</span></div></form>';
+
+  const doc = must(frame.contentDocument, "the preview");
+  const width = must(doc.defaultView, "the preview window").innerWidth || 600;
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 600));
+  const order = must(doc.querySelector("form"), "the order");
+  Object.defineProperty(order, "contains", { value: order.elements.namedItem("contains") });
+  vi.spyOn(order, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 640));
+  const sheet = must(doc.querySelector("#sheet"), "the sheet");
+  vi.spyOn(sheet, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 600));
+
+  const cells = [...sheet.querySelectorAll("div, span, button")];
+
+  for (const cell of cells) {
+    vi.spyOn(cell, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 20, 40, 20));
+  }
+
+  await after(() => key("a"));
+  const layer = find(".cursor-crosshair");
+
+  const point = (type: string, at: number) =>
+    layer.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: at, clientY: at }));
+
+  await after(() => point("pointerdown", 10));
+  const checks = vi.spyOn(Node.prototype, "contains");
+  await after(() => point("pointerup", 120));
+  const comparisons = checks.mock.contexts.filter((node) => cells.some((cell) => cell === node));
+  checks.mockRestore();
+  const form = must(find<HTMLInputElement>('input[name="note"]').form, "the note form");
+  await after(() => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(sent.find(({ path }) => path.endsWith("/annotations"))?.body).toMatchObject({
+    anchor: {
+      selector: "#sheet",
+      covers: [
+        { tag: "span", text: "First" },
+        { tag: "button", text: "Last" },
+        { tag: "span", text: "End" },
+      ],
+    },
+  });
+  expect(comparisons.length).toBeLessThanOrEqual(cells.length);
+
+  sheet.remove();
+  await after(() => point("pointerdown", 10));
+  await after(() => point("pointerup", 120));
+  expect(find<HTMLInputElement>('input[name="note"]').placeholder).toContain("this area");
+});
+
 describe("the rail and the stage", () => {
   test("finds directions by words across fields and shows the matching source", async () => {
     localStorage.setItem("leglas:a-project", JSON.stringify({ renames: { Menu: "Supper" } }));
@@ -358,6 +526,60 @@ describe("the rail and the stage", () => {
     expect(onStage()).toEqual(["Table", "Menu"]);
     await after(() => key("c"));
     expect(document.querySelector('iframe[data-preview="Menu"]')).toBeNull();
+  });
+
+  test("the lineage trail drifts without redrawing settled marks and stays quiet when collapsed", async () => {
+    const offsets = vi
+      .spyOn(HTMLElement.prototype, "offsetTop", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.title === "Olive" ? 48 : 0;
+      });
+
+    try {
+      await mount({ previews: PREVIEWS.slice(2) });
+    } finally {
+      offsets.mockRestore();
+    }
+
+    const flow = find('ul[data-traced] [id^="current-"]');
+    const trail = must(flow.closest("svg"), "the lineage trail");
+    const marks = trail.querySelectorAll("circle");
+    expect(marks).toHaveLength(2);
+
+    let drift = 0;
+    let radii = 0;
+    let writes = 0;
+
+    const watch = new MutationObserver((records) => {
+      writes += records.length;
+
+      for (const record of records) {
+        if (record.target === flow && record.attributeName === "y1") drift += 1;
+
+        if (record.attributeName === "r") radii += 1;
+      }
+    });
+
+    watch.observe(trail, { attributes: true, subtree: true });
+
+    try {
+      await after(() => {}, 2400);
+      expect(drift).toBeGreaterThan(0);
+      expect(radii).toBeLessThan(drift);
+
+      await after(() => click(find('[aria-label="Collapse the directions panel"]')));
+      await after(() => {}, 600);
+      writes = 0;
+      await after(() => {}, 150);
+      expect(writes).toBe(0);
+
+      drift = 0;
+      await after(() => click(find('[aria-label="Open the directions panel"]')));
+      await after(() => {}, 100);
+      expect(drift).toBeGreaterThan(0);
+    } finally {
+      watch.disconnect();
+    }
   });
 
   test("switching in a large rail leaves unrelated rows untouched", async () => {

@@ -198,6 +198,7 @@ export async function runWithServices(
     configWarnings,
     fileMounts,
     shellDir: findShellDir(),
+    bundledShell: true,
     project: loaded.path ?? options.cwd,
     cwd: options.cwd,
     leglasCommand: embeddedLeglasCommand(),

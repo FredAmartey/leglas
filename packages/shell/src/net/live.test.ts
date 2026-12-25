@@ -7,6 +7,7 @@ import type { LiveChange as ServerChange } from "../../../server/src/live.js";
 import {
   FIRST_RETRY_MS,
   MAX_RETRY_MS,
+  STEADY_MS,
   changeFrom,
   isLiveChange,
   retryDelay,
@@ -150,6 +151,7 @@ describe("startLive", () => {
     expect(sockets).toHaveLength(3);
 
     sockets[2]?.emit("open");
+    vi.advanceTimersByTime(STEADY_MS);
     sockets[2]?.emit("close");
     vi.advanceTimersByTime(FIRST_RETRY_MS);
     expect(sockets).toHaveLength(4);
@@ -159,6 +161,47 @@ describe("startLive", () => {
     vi.advanceTimersByTime(MAX_RETRY_MS);
     expect(sockets).toHaveLength(5);
 
+    live.stop();
+  });
+
+  test("coming back asks everyone to read once, and the first connection asks nobody", () => {
+    const live = startLive();
+    const config = vi.fn();
+    const requests = vi.fn();
+    live.on("config", config);
+    live.on("requests", requests);
+
+    sockets[0]?.emit("open");
+    expect(config).not.toHaveBeenCalled();
+    expect(requests).not.toHaveBeenCalled();
+
+    sockets[0]?.emit("close");
+    vi.advanceTimersByTime(FIRST_RETRY_MS);
+    expect(config).not.toHaveBeenCalled();
+
+    sockets[1]?.emit("open");
+    expect(config).toHaveBeenCalledOnce();
+    expect(requests).toHaveBeenCalledOnce();
+    live.stop();
+  });
+
+  test("a connection that opens and drops straight away keeps backing off, so catching up cannot loop", () => {
+    const live = startLive();
+    const config = vi.fn();
+    live.on("config", config);
+    sockets[0]?.emit("open");
+    sockets[0]?.emit("close");
+
+    for (let elapsed = 0; elapsed < 60_000; elapsed += FIRST_RETRY_MS) {
+      const dialled = sockets.length;
+      vi.advanceTimersByTime(FIRST_RETRY_MS);
+
+      if (sockets.length === dialled) continue;
+      sockets.at(-1)?.emit("open");
+      sockets.at(-1)?.emit("close");
+    }
+
+    expect(config).toHaveBeenCalledTimes(7);
     live.stop();
   });
 

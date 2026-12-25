@@ -8,6 +8,45 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## 1.5.2 (2026-12-25): Faster saves and repeat visits
+
+### Changed
+
+- **Area notes open faster on large pages.** Drag across a long table and
+  the note field appears sooner when you release the pointer. (`leglas`)
+
+- **Opening Leglas again is quicker over a slow connection.** Your browser now
+  keeps the interface's script, styles and fonts, so reloading or reopening a
+  share link downloads about 2 KB instead of 660 KB. The first visit costs the
+  same as before. (`leglas`)
+
+### Fixed
+
+- **A stopped writer no longer leaves saves waiting for its lock to expire.**
+  Retry with the updated CLI or MCP server after a crash. If an older writer
+  left a lock directory, follow the [recovery steps](https://github.com/FredAmartey/leglas/blob/main/ENGINEERING.md#recovering-after-a-crash).
+  Saves need local storage with SQLite locking and permission to create file
+  symlinks. On Windows, check that permission before upgrading. (`leglas`, `leglas-mcp`)
+
+- **Two watchers no longer stall after the first request.** The first
+  `leglas watch` keeps working while the second waits its turn. (`leglas`)
+
+- **Parallel saves spend less time waiting.** When one Leglas process adds
+  directions or queues requests at once, writes to the same file take turns
+  in the order they reach the file queue. Each writer can start as soon as
+  the previous one finishes. (`leglas`, `leglas-mcp`)
+
+- **Previews no longer hang when your dev server disconnects.** If it stops
+  halfway through sending a page or file, Leglas now closes the connection
+  to your browser. Reload the preview once the server is back. (`leglas`)
+
+- **A change shows right away on a slow or dropped connection.** When two
+  changes landed close together, someone on a share link over a slow network
+  could wait up to 15 seconds for the second one. The same happened to a
+  change made while the connection was down for a moment. The interface now
+  reads again as soon as the first read finishes and once more when it
+  reconnects. (`leglas`)
+
 ## 1.5.1 (2026-12-19): Safer share links and one agent at a time
 
 ### Fixed

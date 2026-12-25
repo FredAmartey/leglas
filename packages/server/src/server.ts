@@ -1,6 +1,5 @@
 import {
   createReadStream,
-  existsSync,
   realpathSync,
   statSync,
   unwatchFile,
@@ -9,12 +8,13 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import { LockPermissionError } from "./file-lock.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
-import { readFile, mkdir, readdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, open, readdir, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { basename, dirname, extname, join, normalize, relative } from "node:path";
-import type { Duplex } from "node:stream";
+import { pipeline, type Duplex } from "node:stream";
 
 import { parseTemplate } from "./agents/agent-command.js";
 import {
@@ -23,11 +23,8 @@ import {
   REFERENCES_DIR,
   attachRequest,
   previewUrl,
-  pruneCaptures,
   pruneReferences,
   removeCaptures,
-  rehomeCaptures,
-  rehomeText,
   sniffImage,
 } from "./requests/attachments.js";
 import {
@@ -84,8 +81,10 @@ import {
   priorSubmission,
   submitRequest,
   composeRequest,
-  isTerminal,
+  isEnded,
+  retryRequest,
   newRequestId,
+  readRequestsAtStartup,
   readRequests,
   removeRequest,
   type PendingRequest,
@@ -168,6 +167,7 @@ export type ServerOptions = {
   port?: number;
   /** Built shell to serve at the prefix. Null serves a placeholder instead. */
   shellDir?: string | null;
+  bundledShell?: boolean;
   /**
    * Stable project identity the interface keys saved layout on, so a different
    * port doesn't look like a different project and lose rail order and renames.
@@ -370,10 +370,6 @@ export function isTrustedMutation(req: http.IncomingMessage): boolean {
   }
 }
 
-function isEnded(request: PendingRequest, failedIds: readonly string[]): boolean {
-  return isTerminal(request.status) || failedIds.includes(request.id);
-}
-
 function jsonBody(body: string): JsonRecord | null {
   try {
     const parsed = parseJson(body || "{}");
@@ -382,6 +378,22 @@ function jsonBody(body: string): JsonRecord | null {
   } catch {
     return null;
   }
+}
+
+function readJsonBody(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  run: (body: JsonRecord) => void | Promise<void>,
+): void {
+  let body = "";
+  req.setEncoding("utf8");
+  req.on("data", (chunk: string) => (body += chunk));
+  req.once("end", () => {
+    const parsed = jsonBody(body);
+
+    if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
+    void run(parsed);
+  });
 }
 
 function requestIntent(value: JsonValue | undefined): string | null {
@@ -430,31 +442,79 @@ export function probe(target: string, timeoutMs = 1000): Promise<boolean> {
   });
 }
 
-function serveFrom(res: http.ServerResponse, dir: string, relativePath: string): boolean {
+const BUNDLED_ASSET = /^[/\\]?assets[/\\](?:index-[\w-]{8}\.(?:js|css)|[^/\\]+-[\w-]{8}\.woff2?)$/;
+
+async function sendBundledAsset(
+  res: http.ServerResponse,
+  path: string,
+  contentType: string,
+  startedAt: number,
+): Promise<void> {
+  await using file = await open(path, "r");
+  const body = await file.readFile();
+  const { mtimeMs, ctimeMs, size } = await file.stat();
+  const stable = mtimeMs < startedAt && ctimeMs < startedAt && size === body.length;
+
+  res.writeHead(200, {
+    "content-type": contentType,
+    "cache-control": stable ? "private, max-age=31536000, immutable" : "no-store",
+    "content-length": body.length,
+  });
+  res.end(body);
+}
+
+function serveFrom(
+  res: http.ServerResponse,
+  dir: string,
+  relativePath: string,
+  bundledBefore?: number,
+): boolean {
   const relative = normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
   const candidate = join(dir, relative);
 
   if (!candidate.startsWith(dir)) return false;
 
-  if (!existsSync(candidate) || !statSync(candidate).isFile()) return false;
+  let empty: boolean;
+
+  try {
+    const stat = statSync(candidate);
+
+    if (!stat.isFile()) return false;
+    empty = stat.size === 0;
+  } catch {
+    return false;
+  }
 
   const extension = extname(candidate);
-  res.writeHead(200, {
-    "content-type": isContentExtension(extension)
-      ? CONTENT_TYPES[extension]
-      : "application/octet-stream",
-    "cache-control": "no-store",
-  });
-  createReadStream(candidate).pipe(res);
+
+  const contentType = isContentExtension(extension)
+    ? CONTENT_TYPES[extension]
+    : "application/octet-stream";
+
+  if (!empty && bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
+    void sendBundledAsset(res, candidate, contentType, bundledBefore).catch(() => res.destroy());
+
+    return true;
+  }
+
+  res.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
+
+  if (empty) res.end();
+  else pipeline(createReadStream(candidate), res, () => {});
 
   return true;
 }
 
-function serveShellFile(res: http.ServerResponse, shellDir: string, urlPath: string): boolean {
+function serveShellFile(
+  res: http.ServerResponse,
+  shellDir: string,
+  urlPath: string,
+  bundledBefore?: number,
+): boolean {
   const relative = normalize(urlPath.slice(LEGLAS_PREFIX.length)).replace(/^(\.\.[/\\])+/, "");
   const isRoot = relative === "" || relative === "." || relative === "/";
 
-  return serveFrom(res, shellDir, isRoot ? "index.html" : relative);
+  return serveFrom(res, shellDir, isRoot ? "index.html" : relative, bundledBefore);
 }
 
 type ConfigSnapshot = { path: string; mtimeMs: number } | null;
@@ -821,6 +881,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   } = options;
 
   const browserPool = options.pool ?? createBrowserPool();
+  const bundledBefore = options.bundledShell ? Date.now() : undefined;
   let shares: ReturnType<typeof createShareManager> | null = null;
   let liveHealth: HealthWatch | null = null;
   const live: LiveHub = options.live ?? createLiveHub();
@@ -974,12 +1035,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     res: http.ServerResponse,
     run: (body: JsonRecord) => ShareResult | Promise<ShareResult> | undefined,
   ): void => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const parsed = jsonBody(body);
-
-      if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
+    readJsonBody(req, res, (parsed) => {
       void Promise.resolve(run(parsed)).then((result) => {
         if (result === undefined) {
           return sendJson(res, 500, { ok: false, error: "Sharing is not available." });
@@ -1001,13 +1057,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return sendJson(res, 400, { ok: false, error: "A generation request must be JSON." });
     }
 
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const parsed = jsonBody(body);
-
-      if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-
+    readJsonBody(req, res, (parsed) => {
       if (generations === null)
         return sendJson(res, 503, { ok: false, error: "Leglas is still starting." });
       void run(parsed, generations);
@@ -1244,14 +1294,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       }
 
       if (!hasJsonBody(req)) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
 
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isString(parsed.version) || parsed.version.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs a version." });
         }
@@ -1303,16 +1347,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Share details must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (
           parsed.discoverAssets === true &&
           parsed.reach === "listed" &&
@@ -1390,26 +1425,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Share details must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
-        const result = await shares?.update(parsed);
-
-        if (result === undefined) {
-          return sendJson(res, 500, { ok: false, error: "Sharing is not available." });
-        }
-
-        return result.ok
-          ? sendJson(res, 200, result)
-          : sendJson(res, result.status, { ok: false, error: result.error });
-      });
+      return readShareBody(req, res, (body) => shares?.update(body));
     }
 
     if (!context.remote && path === `${LEGLAS_PREFIX}/api/share/grants` && req.method === "POST") {
@@ -1497,16 +1513,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/start` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs a direction title." });
         }
@@ -1545,16 +1552,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/previews/delete` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         const titles = parsed.titles;
 
         if (
@@ -1586,10 +1584,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           await noteDirections(cwd, unique, "remove");
 
           return sendJson(res, 200, { ok: true, deleted: result.deleted });
-        } catch {
+        } catch (error) {
           return sendJson(res, 500, {
             ok: false,
-            error: "The directions could not be deleted from Leglas.",
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The directions could not be deleted from Leglas.",
           });
         }
       });
@@ -1668,16 +1669,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/request` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (parsed.mode !== undefined && parsed.mode !== "variant" && parsed.mode !== "replace") {
           return sendJson(res, 400, {
             ok: false,
@@ -1889,12 +1881,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
             ...composed,
             attachments: captured.attachments,
           });
-        } catch {
+        } catch (error) {
           return sendJson(res, 200, {
             ok: true,
             ...composed,
             attachments: captured.attachments,
             queued: false,
+            error: !context.remote && error instanceof LockPermissionError ? error.hint : undefined,
           });
         }
       });
@@ -1905,16 +1898,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Capture must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title === "") {
           return sendJson(res, 400, { ok: false, error: "Capture needs a direction title." });
         }
@@ -2070,16 +2054,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Agent choice must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isKnownAgent(parsed.agent) && parsed.agent !== "custom") {
           return sendJson(res, 400, { ok: false, error: "Body needs a known agent." });
         }
@@ -2150,16 +2125,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === `${LEGLAS_PREFIX}/api/watch` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isBoolean(parsed.watching)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a watching boolean." });
         }
@@ -2236,16 +2202,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 200, { ok: true, cancelled: runner?.cancel() ?? false });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (parsed.id !== undefined && !isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "The request id must be a string." });
         }
@@ -2259,75 +2216,40 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Retry must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a request id." });
         }
 
-        const request = (await readRequests(cwd)).find((entry) => entry.id === parsed.id);
-
-        if (request === undefined) {
-          return sendJson(res, 404, { ok: false, error: "No such request." });
-        }
-
-        if (!isEnded(request, runner?.snapshot().failedIds ?? [])) {
-          return sendJson(res, 400, {
-            ok: false,
-            error: "Only an ended request can be run again.",
-          });
-        }
-
         try {
-          const retryId = newRequestId();
-
-          const attachments = await rehomeCaptures(
+          const result = await retryRequest(
             cwd,
-            request.id,
-            retryId,
-            request.attachments ?? [],
-          ).catch(() => []);
+            parsed.id,
+            () => runner?.snapshot().failedIds ?? [],
+          );
 
-          if (!(await removeRequest(cwd, request.id))) {
+          if (result === "missing") {
             return sendJson(res, 404, { ok: false, error: "No such request." });
           }
 
-          const retry: Parameters<typeof appendRequest>[1] = {
-            title: request.title,
-            url: request.url,
-            intent: request.intent,
-            target: request.target,
-            prompt:
-              attachments.length === 0
-                ? request.prompt
-                : rehomeText(request.prompt, request.id, retryId),
-          };
+          if (result === "active") {
+            return sendJson(res, 400, {
+              ok: false,
+              error: "Only an ended request can be run again.",
+            });
+          }
 
-          if (request.mode !== undefined) retry.mode = request.mode;
-
-          if (request.notes !== undefined) retry.notes = request.notes;
-
-          if (attachments.length > 0) retry.attachments = attachments;
-
-          if (request.captureNote !== undefined) retry.captureNote = request.captureNote;
-
-          if (request.compare !== undefined) retry.compare = request.compare;
-
-          if (request.references !== undefined) retry.references = request.references;
-          await appendRequest(cwd, retry, retryId);
           runner?.nudge();
 
           return sendJson(res, 200, { ok: true });
-        } catch {
-          return sendJson(res, 500, { ok: false, error: "The request could not be retried." });
+        } catch (error) {
+          return sendJson(res, 500, {
+            ok: false,
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The request could not be retried.",
+          });
         }
       });
     }
@@ -2343,16 +2265,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "A note must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.title) || parsed.title.trim() === "") {
           return sendJson(res, 400, { ok: false, error: "A note needs a direction." });
         }
@@ -2382,16 +2295,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "A note must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id) || parsed.id === "") {
           return sendJson(res, 400, { ok: false, error: "Body needs the note to reword." });
         }
@@ -2419,16 +2323,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Delete must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         const ids = Array.isArray(parsed.ids)
           ? parsed.ids.filter((entry): entry is string => isString(entry))
           : [];
@@ -2450,16 +2345,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return sendJson(res, 400, { ok: false, error: "Dismiss must be JSON." });
       }
 
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", async () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, async (parsed) => {
         if (!isString(parsed.id)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a request id." });
         }
@@ -2479,23 +2365,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           }
 
           return sendJson(res, 200, { ok: true });
-        } catch {
-          return sendJson(res, 500, { ok: false, error: "The request could not be dismissed." });
+        } catch (error) {
+          return sendJson(res, 500, {
+            ok: false,
+            error:
+              error instanceof LockPermissionError
+                ? error.hint
+                : "The request could not be dismissed.",
+          });
         }
       });
     }
 
     if (path === `${LEGLAS_PREFIX}/api/renames` && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-
-      return void req.on("end", () => {
-        const parsed = jsonBody(body);
-
-        if (parsed === null) {
-          return sendJson(res, 400, { ok: false, error: "Body must be JSON." });
-        }
-
+      return readJsonBody(req, res, (parsed) => {
         if (!isJsonRecord(parsed.renames) && !Array.isArray(parsed.renames)) {
           return sendJson(res, 400, { ok: false, error: "Body needs a renames object." });
         }
@@ -2561,7 +2444,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
 
     if (path === LEGLAS_PREFIX || path.startsWith(`${LEGLAS_PREFIX}/`)) {
-      if (shellDir !== null && serveShellFile(res, shellDir, path)) return;
+      if (shellDir !== null && serveShellFile(res, shellDir, path, bundledBefore)) return;
 
       if (shellDir !== null) {
         res.writeHead(404, {
@@ -2646,16 +2529,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   options.updates?.setPort(port);
   const liveFiles = watchLiveFiles(cwd, bootConfigPath, live);
   liveHealth = watchHealth(target, live, healthProbeMs);
-  const waiting = await readRequests(cwd).catch(() => []);
+  const waiting = await readRequestsAtStartup(cwd);
 
   if (waiting.some((request) => request.status === "picked-up")) {
     hostsSeen.set(HOST_BEFORE_START, { at: Date.now() });
   }
 
-  await pruneCaptures(
-    cwd,
-    waiting.map((request) => request.id),
-  ).catch(() => {});
   await writeServerInfo(cwd, {
     port,
     url: `http://localhost:${port}`,

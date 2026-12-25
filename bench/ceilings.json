@@ -21,6 +21,9 @@
       "requests.interface": 0,
       "requests.other": 0,
       "sockets": 0
+    },
+    "reopen": {
+      "requests.interface": 1
     }
   },
   "raised": []
