@@ -34,9 +34,9 @@ Each entry ends with which of the three it reaches.
   Leglas puts the placeholder back before it reports the failure, so the
   other directions keep loading. (`leglas`)
 
-- **A stopped build still tells you which other files it changed.** If you
-  or a repeated failure stops a build after it edits a file outside its own,
-  Leglas names the file so you can check it. (`leglas`)
+- **A stopped build still warns you about files it changed.** If you or a
+  repeated failure stops a build after it edits a file outside its own,
+  Leglas names any file it couldn't put back so you can check it. (`leglas`)
 
 - **An interface file replaced as Leglas starts is loaded fresh.** Your
   browser could keep a half-written copy before. (`leglas`)
