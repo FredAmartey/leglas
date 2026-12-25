@@ -10,6 +10,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
   utimesSync,
@@ -20,7 +21,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { saveAgentChoice } from "./agents/agents.js";
 import { CAPTURES_DIR, REFERENCES_DIR } from "./requests/attachments.js";
@@ -2699,6 +2700,7 @@ describe("startServer", () => {
 
     const builtShell = async (): Promise<string> => {
       const dir = mkdtempSync(join(tmpdir(), "leglas-shell-cache-"));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
       mkdirSync(join(dir, "assets"));
 
       const files = [
