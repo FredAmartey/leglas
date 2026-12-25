@@ -5,7 +5,17 @@ import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 
 import { describeAnnotations, type Annotation } from "./annotations.js";
-import { capturedViewport, removeCaptures, type Attachment, type Captured } from "./attachments.js";
+import {
+  CAPTURES_DIR,
+  capturedViewport,
+  copyRetryCaptures,
+  pruneCaptures,
+  pruneReferences,
+  rehomeText,
+  removeCaptures,
+  type Attachment,
+  type Captured,
+} from "./attachments.js";
 import type { Preview } from "../config/config.js";
 import type { Failure, FailureCode } from "../agents/failure.js";
 
@@ -432,7 +442,7 @@ function isMissingFile(error: NodeJS.ErrnoException): boolean {
 
 const FALLBACK_INDEX = /^(0|[1-9][0-9]*)$/;
 
-export async function readQueue(cwd: string): Promise<Queue & { canPruneCaptures: boolean }> {
+async function readQueue(cwd: string): Promise<Queue & { canPruneCaptures: boolean }> {
   try {
     const raw = await readFile(join(cwd, REQUESTS_PATH), "utf8");
     const parsed = parseJson(raw);
@@ -520,6 +530,28 @@ export async function readRequests(cwd: string): Promise<PendingRequest[]> {
   return readQueue(cwd)
     .then((queue) => queue.requests)
     .catch(() => []);
+}
+
+export async function readRequestsAtStartup(cwd: string): Promise<PendingRequest[]> {
+  if (existsSync(join(cwd, CAPTURES_DIR))) {
+    const requests = await withFileLock(join(cwd, REQUESTS_PATH), QUEUE_PATIENCE_MS, async () => {
+      const queue = await readQueue(cwd);
+
+      if (!queue.canPruneCaptures) return null;
+      await pruneCaptures(
+        cwd,
+        queue.requests.map((request) => request.id),
+      );
+
+      return queue.requests;
+    }).catch(() => null);
+
+    if (requests) return requests;
+  }
+
+  await pruneReferences(cwd).catch(() => {});
+
+  return readRequests(cwd);
 }
 
 function verdict(receipts: readonly string[], receipt: string) {
@@ -682,6 +714,55 @@ export async function markFailed(cwd: string, id: string, failure: Failure): Pro
 
     return true;
   });
+}
+
+export function isEnded(request: PendingRequest, failedIds: readonly string[]): boolean {
+  return isTerminal(request.status) || failedIds.includes(request.id);
+}
+
+export async function retryRequest(cwd: string, id: string, failedIds: () => readonly string[]) {
+  let published = false;
+
+  try {
+    return await editQueue(cwd, async ({ requests }, save) => {
+      const request = requests.find((entry) => entry.id === id);
+
+      if (!request) return "missing";
+
+      if (!isEnded(request, failedIds())) return "active";
+
+      const retryId = newRequestId();
+      const { failure: _failure, attachments, ...fields } = request;
+      const retry: PendingRequest = { ...fields, id: retryId, status: "queued" };
+
+      if (attachments?.length) {
+        const prompt = rehomeText(request.prompt, id, retryId);
+        const copies = await copyRetryCaptures(cwd, id, retryId, attachments);
+
+        if (copies.length > 0) {
+          retry.attachments = copies;
+          retry.prompt = prompt;
+        }
+      }
+
+      try {
+        await save([...requests.filter((entry) => entry.id !== id), retry]);
+      } catch (error) {
+        if (retry.attachments) await removeCaptures(cwd, retryId).catch(() => {});
+        throw error;
+      }
+
+      published = true;
+      await removeCaptures(cwd, id).catch(() => {});
+
+      return "queued";
+    });
+  } catch (error) {
+    if (!published) throw error;
+    console.error("Leglas queued the retry but could not release the queue lock.", error);
+
+    return "queued";
+  }
 }
 
 /**
