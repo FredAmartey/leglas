@@ -22,7 +22,15 @@ A viewer can lose access while waiting. Recheck the grant when work starts. A st
 
 The CLI, the MCP server and a running Leglas share files. Inside each process, [the queue](packages/server/src/file-lock.ts) lets one writer per path try the file lock at a time. It hands the next writer its turn even after a failure. A waiter that sees no new acquisition for a full check interval leaves the queue and cannot write later. The interval is twice the file lock retry budget.
 
-Each writer still takes the same `proper-lockfile` lock with 60 retries spaced 200 ms apart for the registry or 40 ms for requests. Ordering applies only inside a process. Two processes racing to reclaim an abandoned lock can still overwrite each other's changes.
+A SQLite transaction on a separate empty `.guard` file gives each process one turn. SQLite releases the turn when the process exits. The queue and registry stay in JSON. The 60 retries wait 200 ms each for previews or 40 ms for requests. The transaction never waits on a busy database synchronously.
+
+While holding the turn, the writer links an empty `.writer` file at the old `.lock` path. This keeps older versions from making their lock directory there. A delayed directory removal cannot remove a file. If the writer dies, the next updated writer can reuse the link after matching the device and inode. This needs local storage with hard links and SQLite file locking. Leave the two empty files in place. The preview server returns an empty body for zero-byte files without opening them. This covers the guard under any file name. On POSIX, closing another descriptor for the guard in the same process can drop its SQLite lock. Never open the guard from other code in a writer process.
+
+### Recovering after a crash
+
+- If an updated writer died, retry with the updated CLI or MCP server. Do this before switching back to an older version. Version 1.5.1 cannot recover the new file lock.
+- If an older writer left a directory, stop every CLI, server and MCP host writing to this project first. Check the directory is empty. Only then use `rmdir` on the affected `.leglas/previews.json.lock` or `.leglas/requests.json.lock` and retry. Leave the JSON files alone. A paused writer looks just like a dead one until it resumes.
+- Two older processes can still lose a save if they reclaim the same directory. Upgrade all writers together when possible.
 
 ## Installing an update
 

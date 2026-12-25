@@ -1,9 +1,10 @@
-import { ChildProcess } from "node:child_process";
+import { ChildProcess, spawnSync } from "node:child_process";
 import { boundPort, detectNoAgents, readJson, required } from "./test-helpers.js";
 import http from "node:http";
 
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -29,6 +30,7 @@ import { NO_BROWSER, type Browser, type BrowserPool, type CdpPage } from "./capt
 import type { ClaudeTurnRunner } from "./agents/claude-agent-session.js";
 import { DEFAULT_INSTALL_COMMAND, type LeglasConfig, type Preview } from "./config/config.js";
 import { addLocalPreview } from "./config/local-previews.js";
+import { withFileLock } from "./file-lock.js";
 import { DEFAULT_LOG_DIR } from "./log.js";
 import { LIVE_DEBOUNCE_MS, type LiveChange, type LiveHub } from "./live.js";
 import {
@@ -2749,6 +2751,45 @@ describe("startServer", () => {
 
       return { shellDir, server };
     };
+
+    test("a file preview cannot release a running writer's lock", async () => {
+      const { shellDir, server } = await startBundled();
+      const file = join(shellDir, ".leglas", "requests.json");
+
+      await withFileLock(file, 500, async () => {
+        const alias = join(shellDir, "empty.txt");
+        linkSync(file + ".guard", alias);
+
+        for (const path of [".leglas/requests.json.guard", "empty.txt"]) {
+          const response = await fetch(`${server.url}/leglas/files/paper/${path}`);
+
+          expect(await response.text()).toBe("");
+          expect(response.status).toBe(200);
+        }
+
+        unlinkSync(alias);
+
+        const child = spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--experimental-strip-types",
+            "-e",
+            `import { withFileLock } from ${JSON.stringify(new URL("./file-lock.ts", import.meta.url).href)};
+          try {
+            await withFileLock(process.argv[1], 100, async () => console.log("entered"));
+          } catch (error) {
+            console.log(error.code);
+          }`,
+            file,
+          ],
+          { timeout: 8000, encoding: "utf8" },
+        );
+
+        expect(child.status).toBe(0);
+        expect(child.stdout.trim()).toBe("ELOCKED");
+      });
+    });
 
     test("keeps only the files whose names change with their contents", async () => {
       const { server } = await startBundled();

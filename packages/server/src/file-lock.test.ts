@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, rmdirSync, utimesSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  mkdtempSync,
+  rmdirSync,
+  utimesSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -77,12 +86,44 @@ test("a failed acquisition hands the next waiting writers their turns in order",
   expect(wrote).toEqual(["second", "third"]);
 });
 
-test("an abandoned file lock can still be reclaimed", async () => {
+test("an older writer can resume after its heartbeat stops", async () => {
   const file = scratchFile();
-  const lock = `${file}.lock`;
+  const lock = file + ".lock";
   const longAgo = new Date(Date.now() - 60_000);
   mkdirSync(lock);
   utimesSync(lock, longAgo, longAgo);
-  expect(await withFileLock(file, 100, async () => "wrote")).toBe("wrote");
-  expect(existsSync(lock)).toBe(false);
+  const save = () => withFileLock(file, 100, async () => writeFileSync(file, "second"));
+
+  await expect(save()).rejects.toMatchObject({ code: "ELOCKED", file });
+  expect(existsSync(file)).toBe(false);
+  writeFileSync(file, "first");
+  rmdirSync(lock);
+  await save();
+  expect(readFileSync(file, "utf8")).toBe("second");
+});
+
+test("the next process can write immediately after a writer dies", async () => {
+  const file = scratchFile();
+
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--experimental-strip-types",
+      "-e",
+      `import { withFileLock } from ${JSON.stringify(new URL("./file-lock.ts", import.meta.url).href)};
+     await withFileLock(process.argv[1], 500, async () => {
+       process.kill(process.pid, "SIGKILL");
+     });`,
+      file,
+    ],
+    { timeout: 8000 },
+  );
+
+  expect(child.error).toBeUndefined();
+  expect(child.signal).toBe("SIGKILL");
+
+  await withFileLock(file, 100, async () => writeFileSync(file, "saved"));
+  expect(readFileSync(file, "utf8")).toBe("saved");
+  expect(existsSync(file + ".lock")).toBe(false);
 });

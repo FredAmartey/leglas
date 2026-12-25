@@ -462,8 +462,13 @@ function serveFrom(
 
   if (!candidate.startsWith(dir)) return false;
 
+  let empty: boolean;
+
   try {
-    if (!statSync(candidate).isFile()) return false;
+    const stat = statSync(candidate);
+
+    if (!stat.isFile()) return false;
+    empty = stat.size === 0;
   } catch {
     return false;
   }
@@ -474,14 +479,16 @@ function serveFrom(
     ? CONTENT_TYPES[extension]
     : "application/octet-stream";
 
-  if (bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
+  if (!empty && bundledBefore !== undefined && BUNDLED_ASSET.test(relative)) {
     void sendBundledAsset(res, candidate, contentType, bundledBefore).catch(() => res.destroy());
 
     return true;
   }
 
   res.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
-  pipeline(createReadStream(candidate), res, () => {});
+
+  if (empty) res.end();
+  else pipeline(createReadStream(candidate), res, () => {});
 
   return true;
 }
