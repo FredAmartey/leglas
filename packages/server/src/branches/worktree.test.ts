@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { promisify } from "node:util";
@@ -94,6 +94,34 @@ describe("startWorktree", () => {
     expect(stdout).not.toContain(WORKTREES_DIR);
   }, 60_000);
 
+  test.each(["feature/other", "feature-other"])(
+    "keeps feature/other isolated when a second direction starts on %s",
+    async (secondBranch) => {
+      const { cwd, branch } = await repoWithBranch();
+
+      if (secondBranch !== branch) await run("git", ["branch", secondBranch, branch], { cwd });
+
+      const options = { cwd, installCommand: "true", devCommand: "node serve.mjs {port}" };
+      const first = await startWorktree({ ...options, branch });
+      cleanups.push(first.stop);
+      writeFileSync(join(first.path, "marker.txt"), "first");
+
+      const second = await startWorktree({ ...options, branch: secondBranch });
+      cleanups.push(second.stop);
+      expect(await (await fetch(first.url)).text()).toBe("first");
+      expect(await (await fetch(second.url)).text()).toBe("feature\n");
+
+      await first.stop();
+      expect(await (await fetch(second.url)).text()).toBe("feature\n");
+      await second.stop();
+
+      expect(readdirSync(join(cwd, WORKTREES_DIR))).toEqual([]);
+      const { stdout } = await run("git", ["worktree", "list"], { cwd });
+      expect(stdout).not.toContain(WORKTREES_DIR);
+    },
+    60_000,
+  );
+
   test("reports a branch that does not exist rather than hanging", async () => {
     const { cwd } = await repoWithBranch();
 
@@ -105,6 +133,9 @@ describe("startWorktree", () => {
         devCommand: "node serve.mjs {port}",
       }),
     ).rejects.toThrow(/no-such-branch/);
+
+    const directory = join(cwd, WORKTREES_DIR);
+    expect(existsSync(directory) ? readdirSync(directory) : []).toEqual([]);
   }, 60_000);
 
   test("reports a dev command that never answers, instead of waiting forever", async () => {
