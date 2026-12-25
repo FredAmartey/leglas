@@ -1,6 +1,9 @@
 import { boundPort, required } from "../test-helpers.js";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import {
   chmod,
   copyFile,
@@ -1647,14 +1650,58 @@ describe("a generation's lifecycle", () => {
   test("a failed draft goes back to the placeholder, so it cannot break the others' pages", async () => {
     const cwd = await project("claude");
 
-    const { generations } = orchestrator(cwd, LEDGER, ["fail"], clean);
+    const { generations, announced } = orchestrator(cwd, LEDGER, ["fail"], clean);
+    const sources: string[] = [];
+    const announce = announced.push.bind(announced);
+
+    announced.push = (...snapshots) => {
+      for (const slot of snapshots.flatMap((jobs) => jobs.flatMap((job) => job.slots))) {
+        if (slot.state === "failed") sources.push(readFileSync(join(cwd, slot.file), "utf8"));
+      }
+
+      return announce(...snapshots);
+    };
 
     await startSet(generations);
+    await firstSlot(generations, (value) => value.state === "failed");
 
-    const failed = await firstSlot(generations, (value) => value.state === "failed");
+    await settled(() => sources[0]);
+    expect(new Set(sources)).toEqual(new Set([placeholder("HeroLedger")]));
+  });
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(await readFile(join(cwd, failed.file), "utf8")).toBe(placeholder("HeroLedger"));
+  test("stopping while the placeholder goes back keeps the reason the draft failed", async () => {
+    const cwd = await project("claude");
+    const { generations, builds } = orchestrator(cwd, LEDGER, ["fail"], clean);
+    const write = fs.writeFile;
+    const stops: Promise<boolean>[] = [];
+
+    fs.writeFile = async (...args: Parameters<typeof write>) => {
+      const job = generations.snapshot()[0];
+
+      if (job !== undefined && builds.length > 0 && args[1] === placeholder("HeroLedger"))
+        stops.push(generations.stop(job.id));
+
+      return write(...args);
+    };
+
+    syncBuiltinESMExports();
+
+    try {
+      await startSet(generations);
+      await settled(() => stops[0]);
+      expect(await stops[0]).toBe(true);
+    } finally {
+      fs.writeFile = write;
+      syncBuiltinESMExports();
+    }
+
+    const slot = await firstSlot(generations, (value) => value.state !== "building");
+    expect(slot.state).toBe("failed");
+    expect(slot.failure?.message).toBeTruthy();
+    await settled(
+      () => generations.snapshot()[0],
+      (job) => job.state === "done",
+    );
   });
 
   test("two drafts that fail their render check do not stop the rest", async () => {

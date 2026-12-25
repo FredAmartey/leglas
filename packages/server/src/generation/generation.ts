@@ -633,6 +633,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const pendingRestoreBySlot = new WeakMap<GenerationSlot, Promise<void>>();
 
   const protectedSlots = new WeakSet<GenerationSlot>();
+  const failing = new Map<GenerationSlot, Promise<void>>();
 
   const restore = (slot: GenerationSlot): Promise<void> => {
     if (protectedSlots.has(slot)) return Promise.resolve();
@@ -658,10 +659,17 @@ export function createGenerations(deps: GenerationDeps): Generations {
   const owns = (live: Live, slot: GenerationSlot, attempt: number): boolean =>
     live.attempts.get(slot.key) === attempt;
 
-  const guarded = (work: Promise<void>, onError: (message: string) => void): Promise<void> =>
+  const guarded = (
+    work: Promise<void>,
+    onError: (message: string) => void | Promise<void>,
+  ): Promise<void> =>
     work.catch((error) => onError(error instanceof Error ? error.message : String(error)));
 
-  const detach = (live: Live, work: Promise<void>, onError: (message: string) => void): void => {
+  const detach = (
+    live: Live,
+    work: Promise<void>,
+    onError: (message: string) => void | Promise<void>,
+  ): void => {
     const kept = guarded(work, onError);
 
     live.pending.add(kept);
@@ -682,11 +690,21 @@ export function createGenerations(deps: GenerationDeps): Generations {
     if (running !== undefined && live.runs.get(slot.key) === running) live.runs.delete(slot.key);
   };
 
-  const fail = (live: Live, slot: GenerationSlot, failure: GenerationFailure): void => {
+  const fail = async (
+    live: Live,
+    slot: GenerationSlot,
+    attempt: number,
+    failure: GenerationFailure,
+  ): Promise<void> => {
+    const restoring = restore(slot);
+    failing.set(slot, restoring);
+    await restoring;
+    failing.delete(slot);
+
+    if (!owns(live, slot, attempt)) return;
     slot.state = "failed";
     slot.failure = failure;
     slot.endedAt = now();
-    detach(live, restore(slot), () => {});
 
     if (OWN_FAILURES.has(failure.code)) return;
 
@@ -703,7 +721,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
           continue;
         }
 
-        if (other.state !== "building") continue;
+        if (other.state !== "building" || failing.has(other)) continue;
         begin(live, other);
         other.state = "stopped";
         other.failure = {
@@ -716,9 +734,16 @@ export function createGenerations(deps: GenerationDeps): Generations {
     }
   };
 
-  const lost = (live: Live, slot: GenerationSlot, attempt: number, message: string): void => {
+  const lost = async (
+    live: Live,
+    slot: GenerationSlot,
+    attempt: number,
+    message: string,
+  ): Promise<void> => {
     if (!owns(live, slot, attempt)) return;
-    fail(live, slot, { code: "unexpected", message });
+    await fail(live, slot, attempt, { code: "unexpected", message });
+
+    if (!owns(live, slot, attempt)) return;
     settle(live);
     changed();
     saveRecord(live);
@@ -991,16 +1016,16 @@ export function createGenerations(deps: GenerationDeps): Generations {
     if (!owns(live, slot, attempt)) return;
 
     if (outside !== null) {
-      fail(live, slot, outside.failure);
+      await fail(live, slot, attempt, outside.failure);
     } else if (outcome.timedOut) {
-      fail(live, slot, {
+      await fail(live, slot, attempt, {
         code: "too-slow",
         message: `The build took longer than ${BUILD_DEADLINE_MS / 60_000} minutes, so Leglas stopped it.`,
       });
     } else if (outcome.error !== null || outcome.code !== 0) {
-      fail(live, slot, failureOf(live.agent, outcome));
+      await fail(live, slot, attempt, failureOf(live.agent, outcome));
     } else if (written === placeholderSource(pascal(slot.key))) {
-      fail(live, slot, {
+      await fail(live, slot, attempt, {
         code: "not-written",
         message: "The build finished without writing its file.",
       });
@@ -1105,7 +1130,10 @@ export function createGenerations(deps: GenerationDeps): Generations {
         }
 
         if (owns(live, slot, attempt))
-          fail(live, slot, { code: "broken", message: `${why} Draft saved in ${recovery}.` });
+          await fail(live, slot, attempt, {
+            code: "broken",
+            message: `${why} Draft saved in ${recovery}.`,
+          });
 
         return;
       }
@@ -1179,7 +1207,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
         }
 
         if (failure !== null) {
-          fail(live, slot, failure);
+          await fail(live, slot, attempt, failure);
 
           return;
         }
@@ -1389,11 +1417,14 @@ export function createGenerations(deps: GenerationDeps): Generations {
       return true;
     }
 
-    const targets = job.slots.filter(
+    const running = job.slots.filter(
       (slot) =>
         (key === undefined || slot.key === key) &&
         (slot.state === "building" || slot.state === "checking"),
     );
+
+    const targets = running.filter((slot) => !failing.has(slot));
+    const alreadyFailing = running.flatMap((slot) => failing.get(slot) ?? []);
 
     for (const slot of targets) {
       begin(live, slot);
@@ -1405,9 +1436,9 @@ export function createGenerations(deps: GenerationDeps): Generations {
     changed();
 
     if (targets.length > 0) noted(live, "stop", key ?? null);
-    await Promise.all(targets.map((slot) => release(live, slot)));
+    await Promise.all([...targets.map((slot) => release(live, slot)), ...alreadyFailing]);
 
-    return targets.length > 0;
+    return running.length > 0;
   };
 
   return {
@@ -1731,7 +1762,7 @@ export function createGenerations(deps: GenerationDeps): Generations {
           if (outcome.code !== 0) throw new Error(failureOf(live.agent, outcome).message);
           concept = parseConcepts(live.agent.result(outcome.lines) ?? "", 1)[0]!;
         } catch (error) {
-          fail(live, slot, {
+          await fail(live, slot, attempt, {
             code: "unreadable-plan",
             message: error instanceof Error ? error.message : String(error),
           });
