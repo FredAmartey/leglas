@@ -530,6 +530,20 @@ describe("activityFrom", () => {
   );
 });
 
+test.each(['{"run":"keep {prompt}",}\n', '["keep"]', "null"])(
+  "agent choice leaves invalid watch settings intact (%s)",
+  async (contents) => {
+    const cwd = mkdtempSync(join(tmpdir(), "leglas-agent-choice-"));
+    mkdirSync(join(cwd, ".leglas"));
+    const path = join(cwd, ".leglas/watch.json");
+    writeFileSync(path, contents);
+
+    expect(await readAgentChoice(cwd)).toEqual({ agent: null, effort: null, run: null });
+    await expect(saveAgentChoice(cwd, { agent: "codex" })).rejects.toThrow("watch.json");
+    expect(readFileSync(path, "utf8")).toBe(contents);
+  },
+);
+
 test("agent choice preserves the saved run template and unknown config fields", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "leglas-agent-choice-"));
   mkdirSync(join(cwd, ".leglas"));

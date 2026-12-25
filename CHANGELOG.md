@@ -8,6 +8,14 @@ Leglas ships as three things, released together under one version number:
 
 Each entry ends with which of the three it reaches.
 
+## Unreleased
+
+### Fixed
+
+- **Leglas leaves broken watch settings alone.** If picking an agent fails
+  or `watch --run` only remembers the command for one session, check that
+  `.leglas/watch.json` contains a valid JSON object and try again. (`leglas`)
+
 ## 1.5.3 (2026-12-25): Variations and safer request retries
 
 ### Fixed

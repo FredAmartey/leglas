@@ -1,7 +1,5 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 
 import {
   KNOWN_AGENTS,
@@ -14,12 +12,13 @@ import {
   readRequests,
   readServerInfo,
   removeRequest,
+  saveWatchTemplate,
   takeAgentTurn,
   type PendingRequest,
 } from "@leglas/server";
 
 import { WATCH_PATH, commandFor, nextRequest, parseTemplate, type WatchTemplate } from "./watch.js";
-import { bodyOf, isJsonObject, type JsonValue } from "./json.js";
+import { bodyOf, isJsonObject } from "./json.js";
 import { findLeglas } from "./running.js";
 
 export type WatchDeps = { log(line: string): void; error(line: string): void };
@@ -39,21 +38,6 @@ type WatchEvent =
   | { event: "failed"; id: string; title: string; code: string; reason: string }
   | { event: "error"; message: string }
   | { event: "stopped" };
-
-async function saveTemplate(cwd: string, run: string): Promise<void> {
-  const path = join(cwd, WATCH_PATH);
-  let config: { [key: string]: JsonValue } = {};
-
-  try {
-    const parsed: JsonValue = JSON.parse(await readFile(path, "utf8"));
-
-    if (isJsonObject(parsed)) config = parsed;
-  } catch {}
-
-  config.run = run;
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-}
 
 function spawnAgent(
   command: string,
@@ -141,7 +125,15 @@ export async function runWatch(
     );
   }
 
-  if (options.run !== undefined) await saveTemplate(options.cwd, options.run).catch(() => {});
+  if (options.run !== undefined) {
+    try {
+      await saveWatchTemplate(options.cwd, options.run);
+    } catch {
+      deps.error(
+        `Using --run for this session only. Check the permissions and JSON object in ${WATCH_PATH}.`,
+      );
+    }
+  }
 
   let base: string | null = null;
   const watcher = randomUUID();

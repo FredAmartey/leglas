@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { AGENTS_MARKER_END, AGENTS_MARKER_START, planInit } from "./init.js";
@@ -8,6 +12,27 @@ const plan = (over: Partial<Parameters<typeof planInit>[0]> = {}) =>
 function write(result: ReturnType<typeof planInit>, path: string) {
   return result.writes.find((entry) => entry.path === path);
 }
+
+test("init --force reports a missing end marker before writing any project files", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "leglas-init-"));
+  const path = join(cwd, "AGENTS.md");
+  const notes = "# Project\n<!-- leglas:start -->\nold text\n## Our notes\nKeep this.\n";
+  writeFileSync(path, notes);
+
+  const result = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "../dist/bin.js"), "init", "--force", "--json"],
+    { cwd, encoding: "utf8" },
+  );
+
+  expect(readFileSync(path, "utf8")).toBe(notes);
+  expect(readdirSync(cwd)).toEqual(["AGENTS.md"]);
+  expect(result.status).toBe(2);
+  expect(JSON.parse(result.stdout)).toEqual({
+    ok: false,
+    error: expect.stringContaining("leglas:end"),
+  });
+});
 
 describe("planInit", () => {
   test("the section it writes into a new AGENTS.md teaches the loop an agent follows", () => {
