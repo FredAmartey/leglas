@@ -13,6 +13,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -39,6 +40,7 @@ import {
   markFailed,
   readRequests,
   removeRequest,
+  REQUESTS_PATH,
 } from "./requests/requests.js";
 import { isTrustedMutation, startServer, type RunningServer } from "./server.js";
 import { SERVER_INFO_PATH } from "./server-info.js";
@@ -1720,6 +1722,54 @@ describe("startServer", () => {
     const idle = await fetch(`${server.url}/leglas/api/requests/cancel`, { method: "POST" });
     expect(await idle.json()).toEqual({ ok: true, cancelled: false });
   });
+
+  const missingId = '{"requests":[{"title":"Hero"}]}';
+
+  test.each(['{"requests":[', '{"requests":null}', missingId, null])(
+    "startup keeps captures until the queue is repaired (%s)",
+    async (damage) => {
+      const cwd = mkdtempSync(join(tmpdir(), "leglas-queue-repair-"));
+      const queue = join(cwd, REQUESTS_PATH);
+      const frame = join(cwd, CAPTURES_DIR, "hero", "frame.png");
+      const stale = join(cwd, REFERENCES_DIR, "stale.png");
+      mkdirSync(join(cwd, CAPTURES_DIR, "hero"), { recursive: true });
+      mkdirSync(join(cwd, REFERENCES_DIR), { recursive: true });
+      writeFileSync(frame, TWO_BY_THREE_PNG);
+      writeFileSync(stale, TWO_BY_THREE_PNG);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      utimesSync(stale, twoHoursAgo, twoHoursAgo);
+
+      if (damage === null) symlinkSync("missing.json", queue);
+      else writeFileSync(queue, damage);
+
+      const options = { config: configFor(await startOrigin()), port: 0, cwd };
+      const server = await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(stale)).toBe(false);
+      await server.close();
+
+      if (damage === null) {
+        const next = { title: "Other", url: "/", intent: "x", target: null, prompt: "x" };
+        await expect(appendRequest(cwd, next)).rejects.toMatchObject({ code: "ENOENT" });
+      }
+
+      if (damage === missingId) await collectRequests(cwd);
+
+      if (damage === missingId || damage === null) {
+        const restarted = await start(options);
+        expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+        await restarted.close();
+      }
+
+      unlinkSync(queue);
+      writeFileSync(queue, '{"requests":[{"id":"hero"}]}');
+      const orphan = join(cwd, CAPTURES_DIR, "orphan");
+      mkdirSync(orphan);
+      await start(options);
+      expect(readFileSync(frame)).toEqual(TWO_BY_THREE_PNG);
+      expect(existsSync(orphan)).toBe(false);
+    },
+  );
 
   test("a retry is a fresh queued copy that keeps the failed request's captures", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "leglas-retry-captures-"));
