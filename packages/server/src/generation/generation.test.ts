@@ -2563,6 +2563,7 @@ describe("a set built with Codex", () => {
       cwd,
       codexHome: await codexHome(),
       spawn: codex.spawn,
+      record: () => false,
       render: async () => {
         renders += 1;
 
@@ -2579,6 +2580,8 @@ describe("a set built with Codex", () => {
         if (activity !== null && activity !== undefined) codex.announced.push(activity);
       },
     });
+
+    cleanups.push(() => generations.close());
 
     const set = await startSet(generations, { agent: { agent: "codex", effort: null, run: null } });
 
