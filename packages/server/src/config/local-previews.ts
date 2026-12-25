@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, realpath, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import lockfile from "proper-lockfile";
 
 import { normalizeConfig, type Preview } from "./config.js";
 
+import { withFileLock } from "../file-lock.js";
 import { isJsonRecord, isString, parseJson, type JsonValue, type JsonRecord } from "../json.js";
 
 /**
@@ -16,6 +16,8 @@ export const LOCAL_PREVIEWS_PATH = ".leglas/previews.json";
 
 export type LocalPreview = Preview & { local: true };
 
+const REGISTRY_PATIENCE_MS = 12_000;
+
 async function writeRegistry(path: string, stored: readonly object[]): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
@@ -26,20 +28,8 @@ async function writeRegistry(path: string, stored: readonly object[]): Promise<v
   });
 }
 
-async function withRegistryLock<T>(cwd: string, mutate: () => Promise<T>): Promise<T> {
-  const path = join(cwd, LOCAL_PREVIEWS_PATH);
-  await mkdir(dirname(path), { recursive: true });
-
-  const release = await lockfile.lock(path, {
-    realpath: false,
-    retries: { retries: 60, factor: 1, minTimeout: 200, maxTimeout: 200 },
-  });
-
-  try {
-    return await mutate();
-  } finally {
-    await release();
-  }
+function withRegistryLock<T>(cwd: string, mutate: () => Promise<T>): Promise<T> {
+  return withFileLock(join(cwd, LOCAL_PREVIEWS_PATH), REGISTRY_PATIENCE_MS, mutate);
 }
 
 export type AddInput = {

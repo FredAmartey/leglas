@@ -10,7 +10,23 @@ Each entry ends with which of the three it reaches.
 
 ## Unreleased
 
+### Changed
+
+- **Opening Leglas again is quicker over a slow connection.** Your browser now
+  keeps the interface's script, styles and fonts, so reloading or reopening a
+  share link downloads about 2 KB instead of 660 KB. The first visit costs the
+  same as before. (`leglas`)
+
 ### Fixed
+
+- **Parallel saves spend less time waiting.** When one Leglas process adds
+  directions or queues requests at once, writes to the same file take turns
+  in the order they reach the file queue. Each writer can start as soon as
+  the previous one finishes. (`leglas`, `leglas-mcp`)
+
+- **Previews no longer hang when your dev server disconnects.** If it stops
+  halfway through sending a page or file, Leglas now closes the connection
+  to your browser. Reload the preview once the server is back. (`leglas`)
 
 - **A change shows right away on a slow or dropped connection.** When two
   changes landed close together, someone on a share link over a slow network
